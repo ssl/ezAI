@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest Node that package.json allows, and the newest 24 on both systems
+        include:
+          - { os: macos-latest, node: "24.11.0" }
+          - { os: macos-latest, node: "24" }
+          - { os: ubuntu-latest, node: "24" }
+    name: check (${{ matrix.os }}, Node ${{ matrix.node }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Unit tests
+        run: npm test
+      - name: Built CLI starts
+        run: |
+          node daemon/dist/daemon/src/cli.js token > /dev/null
+          node --input-type=module -e "await import('./daemon/dist/daemon/src/daemon.js')"
+        env:
+          EZAI_HOME: ${{ runner.temp }}/ezai-build-check
+      - name: End-to-end tests
+        # Electron needs a display on Linux
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a npm run test:web' || 'npm run test:web' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-traces-${{ matrix.os }}-node-${{ matrix.node }}
+          path: test-results/
+          retention-days: 7
