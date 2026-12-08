@@ -11,7 +11,9 @@ import type {
   FileReadResult,
   HelloResult,
   LocalModel,
+  McpServer,
   McpServerInfo,
+  McpTestResult,
   MemoryBlock,
   MessagePage,
   ModelOption,
@@ -22,10 +24,14 @@ import type {
   ProviderStatus,
   RewindResult,
   Routine,
+  SavedPrompt,
   SessionDetail,
   SessionInfo,
   SessionMcpServer,
   Settings,
+  Skill,
+  SkillDetail,
+  SkillsList,
   SystemStats,
   TaskInfo,
   Theme,
@@ -76,6 +82,25 @@ export interface OpResults {
   /** The whole list in its new order. */
   'memory.reorder': MemoryBlock[];
   'memory.update': MemoryBlock;
+
+  'prompts.create': SavedPrompt;
+  'prompts.delete': Empty;
+  'prompts.list': SavedPrompt[];
+  'prompts.update': SavedPrompt;
+
+  'skills.create': Skill;
+  'skills.delete': Empty;
+  'skills.get': SkillDetail;
+  'skills.import': Skill;
+  'skills.list': SkillsList;
+  'skills.update': Skill;
+
+  'mcp.create': McpServer;
+  'mcp.delete': Empty;
+  'mcp.list': McpServer[];
+  /** Starts or connects to the server and lists its tools; `ok: false` with `error` when that failed. */
+  'mcp.test': McpTestResult;
+  'mcp.update': McpServer;
 
   'models.claude': ModelOption[];
   'models.delete': Empty;

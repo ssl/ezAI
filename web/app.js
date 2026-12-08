@@ -3,16 +3,19 @@
 import { accountsView } from './components/accounts-view.js';
 import { agentsView } from './components/agents.js';
 import { filesView } from './components/files.js';
+import { mcpView } from './components/mcp.js';
 import { memoryView } from './components/memory.js';
 import { modelsView } from './components/models.js';
 import { newSessionView } from './components/new-session.js';
 import { mountNotifications } from './components/notifications.js';
 import { bindPaletteKey } from './components/palette.js';
+import { promptsView } from './components/prompts.js';
 import { routinesView } from './components/routines.js';
 import { desktop } from './components/session/browser-pane.js';
 import { sessionView } from './components/session.js';
 import { settingsView } from './components/settings.js';
 import { mountSidebar } from './components/sidebar.js';
+import { skillsView } from './components/skills.js';
 import { usageView } from './components/usage.js';
 import { forgetSession } from './core/drafts.js';
 import { createSettingsSync } from './core/settings-sync.js';
@@ -57,6 +60,7 @@ async function boot() {
       update: null,
       updating: false,
       memory: null,
+      prompts: null,
     }),
   );
 
@@ -122,6 +126,12 @@ async function boot() {
       .then((memory) => state.set({ memory }))
       .catch(() => {});
   client.on('memory.updated', (e) => state.set({ memory: e.blocks }));
+  const refreshPrompts = () =>
+    client
+      .request('prompts.list')
+      .then((prompts) => state.set({ prompts }))
+      .catch(() => {});
+  client.on('prompts.updated', (e) => state.set({ prompts: e.prompts }));
   client.on('session.updated', (e) =>
     state.set((s) => {
       const i = s.sessions.findIndex((x) => x.id === e.session.id);
@@ -186,9 +196,11 @@ async function boot() {
     refreshProfiles();
     refreshSessions();
     refreshMemory();
+    refreshPrompts();
   });
   await Promise.all([refreshProfiles(), refreshSessions()]);
   refreshMemory();
+  refreshPrompts();
 
   let routesSet = false;
   /** @type {(() => void)[]} listeners of the shell on screen, removed before it is drawn again */
@@ -270,6 +282,9 @@ async function boot() {
       route('/routines', (p, o) => routinesView(p, o, ctx));
       route('/usage', (p, o) => usageView(p, o, ctx));
       route('/memory', (p, o) => memoryView(p, o, ctx));
+      route('/mcp', (p, o) => mcpView(p, o, ctx));
+      route('/skills', (p, o) => skillsView(p, o, ctx));
+      route('/prompts', (p, o) => promptsView(p, o, ctx));
       route('/settings', (p, o) => settingsView(p, o, ctx));
       route('/accounts', (p, o) => accountsView(p, o, ctx));
       bindPaletteKey(ctx);

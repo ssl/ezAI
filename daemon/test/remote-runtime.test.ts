@@ -37,6 +37,7 @@ function runtime(
     engine: () => engine,
     sessionHost: () => sessionHost,
     env: async () => ({}),
+    mcp: async () => [],
     browserTool,
     settle() {},
     resume: () => null,

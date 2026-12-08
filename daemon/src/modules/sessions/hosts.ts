@@ -627,6 +627,10 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
       const row = mustGet(ctx, sid);
       return profiles.envFor(row.profileId, { model: row.model });
     },
+    mcp: async (sid) => {
+      const row = mustGet(ctx, sid);
+      return row.kind === 'code' ? (app.services.mcp?.launchFor(row.profileId) ?? []) : [];
+    },
     browserTool: (sid, name, args) => app.service('browser').callTool(sid, name, args),
     settle: (sid, err) => lives.get(sid)?.finish(err),
     resume: (sid) => {

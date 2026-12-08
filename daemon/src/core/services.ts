@@ -2,10 +2,12 @@
 
 import type { BrowserService } from '../modules/browser.ts';
 import type { PreviewService } from '../modules/files.ts';
+import type { McpService } from '../modules/mcp.ts';
 import type { MemoryService } from '../modules/memory.ts';
 import type { ProfilesService } from '../modules/profiles.ts';
 import type { RoutinesService } from '../modules/routines.ts';
 import type { SessionsService } from '../modules/sessions.ts';
+import type { SkillsService } from '../modules/skills.ts';
 import type { TasksService } from '../modules/tasks.ts';
 import type { UpdateService } from '../modules/update.ts';
 
@@ -18,4 +20,6 @@ export interface Services {
   preview: PreviewService;
   update: UpdateService;
   memory: MemoryService;
+  mcp: McpService;
+  skills: SkillsService;
 }

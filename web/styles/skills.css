@@ -1,0 +1,137 @@
+/* Skills and saved prompts: the same rows as Memory */
+:is([data-part="skills-error"], [data-part="prompts-error"]):empty {
+  display: none;
+}
+:is([data-part="skills-error"], [data-part="prompts-error"]) {
+  margin: 0;
+}
+:is([data-part="skills-intro"], [data-part="prompts-intro"]) {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text-faint);
+}
+[data-part="skills-dir"] {
+  display: block;
+  margin-top: var(--ez-s1);
+  font-size: var(--ez-fs-xs);
+  overflow-wrap: anywhere;
+}
+:is([data-part="skills-list"], [data-part="prompts-list"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--ez-border);
+}
+:is([data-part="skill-item"], [data-part="prompt-item"]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--ez-s3) var(--ez-s4);
+  padding: var(--ez-s4) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="prompt-item"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:is([data-part="skills-list"], [data-part="prompts-list"]) > :last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+/* the switch, the name and the buttons share one centre line */
+[data-part="skill-item"] > .ez-switch {
+  margin-top: 6px;
+}
+:is([data-part="skill-main"], [data-part="prompt-main"]) {
+  display: grid;
+  justify-items: start;
+  gap: var(--ez-s1);
+  min-width: 0;
+  padding-top: 5px;
+}
+:is([data-part="skill-name"], [data-part="prompt-name"]) {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+:is([data-part="skill-description"], [data-part="prompt-description"], [data-part="prompt-text"]) {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--ez-fs-sm);
+  line-height: 1.5;
+  color: var(--ez-text-muted);
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+[data-part="prompt-text"] {
+  white-space: pre-line;
+  color: var(--ez-text-faint);
+}
+:is([data-part="skill-folder"], [data-part="skill-sheet-folder"]) {
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-faint);
+  overflow-wrap: anywhere;
+}
+:is([data-part="skill-scope"], [data-part="prompt-scope"]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ez-s1) var(--ez-s3);
+  margin-top: var(--ez-s1);
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-faint);
+}
+:is([data-part="skill-scope-account"], [data-part="prompt-scope-account"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ez-s2);
+}
+[data-part="skill-item"][data-enabled="false"] :is([data-part="skill-name"], [data-part="skill-description"]) {
+  color: var(--ez-text-faint);
+}
+[data-part="page-empty"]:is([data-empty="skills"], [data-empty="prompts"]) .ez-btn {
+  margin-top: var(--ez-s3);
+}
+
+/* sheets */
+:is([data-part="skill-text-input"], [data-part="skill-instructions-input"], [data-part="prompt-text-input"]) {
+  min-height: 200px;
+  resize: vertical;
+  line-height: 1.6;
+}
+[data-part="skill-text-input"] {
+  min-height: 320px;
+  font-size: var(--ez-fs-sm);
+}
+[data-part="skill-path"] {
+  display: flex;
+  gap: var(--ez-s2);
+}
+[data-part="skill-path"] > .ez-input {
+  flex: 1;
+  min-width: 0;
+}
+:is([data-part="skill-accounts"], [data-part="prompt-accounts"]) {
+  display: grid;
+  justify-items: start;
+  gap: var(--ez-s2);
+  padding-left: var(--ez-s5);
+}
+:is([data-part="skill-accounts"], [data-part="prompt-accounts"])[hidden] {
+  display: none;
+}
+[data-part="skill-enabled"] {
+  justify-self: start;
+  gap: var(--ez-s3);
+}
+
+/* a saved prompt in the "/" suggestions */
+[data-part="suggest-prompt"] {
+  flex: none;
+  color: var(--ez-accent);
+}

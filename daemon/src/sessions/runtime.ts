@@ -9,6 +9,7 @@ import type {
   SessionKind,
   SessionMessage,
 } from '../../../protocol/index.ts';
+import type { McpLaunch } from '../lib/mcp-client.ts';
 
 export interface TurnInput {
   credentialVersion?: number; // changes when the account's token changes
@@ -27,6 +28,14 @@ export interface TurnInput {
   messageId?: string;
   /** The user's memory blocks for this account, formatted (see modules/memory.ts); absent when none applies. */
   memory?: string;
+  /** Code sessions on Claude Code and Codex: identifies the account's skills (modules/skills.ts), so a change starts a new process. */
+  skills?: string;
+  /** Codex: the SKILL.md files of ezAI's skills this account must not load. */
+  skillsOff?: string[];
+  /** Changes with the user's MCP servers this account gets (see modules/mcp.ts), so a change starts a new process; absent when none. */
+  mcpKey?: string;
+  /** Code sessions: those servers with the values of their secrets, asked for when the engine starts, like `env`. */
+  mcpServers?: () => Promise<McpLaunch[]>;
   /** SDK `effort` ('default' = leave unset). */
   effort: Effort;
   /** The side browser is exposed to Claude as mcp__browser__*. */

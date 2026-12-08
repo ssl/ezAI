@@ -3,7 +3,7 @@
 import { fileToImage, isImageFile, MAX_IMAGES } from '../../core/images.js';
 import { h, t } from '../../core/ui.js';
 
-/** @typedef {{ name: string, description: string }} SlashCommand */
+/** `prompt`: a saved prompt, `shadows`: it takes the place of a command of that name. @typedef {{ name: string, description: string, prompt?: boolean, shadows?: boolean }} SlashCommand */
 /**
  * @typedef {object} InputExtrasOptions
  * @property {HTMLTextAreaElement} ta
@@ -27,7 +27,7 @@ import { h, t } from '../../core/ui.js';
  */
 /**
  * `replace` is how many typed characters before the caret a file row replaces.
- * @typedef {{ label: string, hint: string, value: string, replace?: number }} Suggestion
+ * @typedef {{ label: string, hint: string, value: string, replace?: number, badge?: string }} Suggestion
  */
 
 let suggestSeq = 0;
@@ -169,6 +169,7 @@ export function attachInputExtras({
             },
           },
           h('span', { 'data-part': 'suggest-name', class: 'ez-mono' }, it.label),
+          it.badge ? h('span', { class: 'ez-badge', 'data-part': 'suggest-prompt' }, it.badge) : null,
           it.hint ? h('span', { 'data-part': 'suggest-hint', class: 'ez-faint' }, it.hint) : null,
         ),
       ),
@@ -184,7 +185,12 @@ export function attachInputExtras({
       const q = (cmd[1] ?? '').toLowerCase();
       const list = getCommands().filter((c) => c.name.toLowerCase().startsWith(q) || (q.length > 1 && c.name.toLowerCase().includes(q)));
       mode = 'cmd';
-      items = list.slice(0, 40).map((c) => ({ label: `/${c.name}`, hint: c.description, value: `/${c.name} ` }));
+      items = list.slice(0, 40).map((c) => ({
+        label: `/${c.name}`,
+        hint: c.description,
+        value: `/${c.name} `,
+        ...(c.prompt ? { badge: t(c.shadows ? 'prompts.badgeShadows' : 'prompts.badge') } : {}),
+      }));
       active = 0;
     } else if (file) {
       const typed = file[1] ?? '';

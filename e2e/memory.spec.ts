@@ -20,17 +20,22 @@ async function send(page: Page, prompt: string) {
   await expect(page.locator('[data-part="message-assistant"]')).toHaveCount(before + 1);
 }
 
-test('memory: create a block from the example, a session gets it; off and scoped to another account it does not', async ({ page }) => {
+test('memory: create a block from the empty page, a session gets it; off and scoped to another account it does not', async ({ page }) => {
   await page.goto('/#/memory');
   await expect(page.locator('[data-part="page-empty"][data-empty="memory"]')).toBeVisible();
-  await page.locator('[data-part="memory-example"]').click();
-  await expect(page.locator('[data-part="memory-title-input"]')).toHaveValue('Commits');
+  await expect(page.locator('[data-part="memory-intro"]')).toBeHidden();
+  await page.locator('[data-part="memory-empty-new"]').click();
+  await expect(page.locator('[data-part="memory-title-input"]')).toHaveValue('');
+  await expect(page.locator('[data-part="memory-enabled-input"]')).toBeChecked();
+  await page.locator('[data-part="memory-title-input"]').fill('Commits');
   await page.locator('[data-part="memory-text-input"]').fill('Short messages.\nNever push yourself.');
   await expect(page.locator('[data-part="memory-scope-all"]')).toBeChecked();
   await page.locator('[data-part="memory-save"]').click();
   const item = page.locator('[data-part="memory-item"]', { hasText: 'Commits' });
   await expect(item).toBeVisible();
   await expect(item.locator('[data-part="memory-scope"]')).toHaveAttribute('data-scope', 'all');
+  await expect(item.locator('[data-part="memory-scope"]')).toHaveText('All accounts');
+  await expect(page.locator('[data-part="memory-intro"]')).toBeVisible();
 
   await startSession(page, 'what do you know [memory]');
   const reply = page.locator('[data-part="message-assistant"]').last();
@@ -68,17 +73,35 @@ test('memory: create a block from the example, a session gets it; off and scoped
   await expect(page.locator('[data-part="session-memory-count"]')).toHaveText('1');
 });
 
-test('memory: blocks can be reordered and deleted', async ({ page }) => {
+test('memory: blocks are reordered and deleted from the row menu', async ({ page }) => {
   await daemonRequest('memory.create', { title: 'First', text: 'one' });
   await daemonRequest('memory.create', { title: 'Second', text: 'two' });
   await page.goto('/#/memory');
   const titles = page.locator('[data-part="memory-title"]');
   await expect(titles).toHaveText(['First', 'Second']);
-  await expect(page.locator('[data-part="memory-item"]').first().locator('[data-part="memory-up"]')).toBeDisabled();
-  await page.locator('[data-part="memory-item"]', { hasText: 'Second' }).locator('[data-part="memory-up"]').click();
+  const row = (title: string) => page.locator('[data-part="memory-item"]', { hasText: title });
+  const menuItem = (name: string) => page.getByRole('menuitem', { name });
+
+  await row('First').locator('[data-part="memory-menu"]').click();
+  await expect(menuItem('Move up')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  await row('Second').locator('[data-part="memory-menu"]').click();
+  await menuItem('Move up').click();
   await expect(titles).toHaveText(['Second', 'First']);
-  await page.locator('[data-part="memory-item"]', { hasText: 'First' }).locator('[data-part="memory-edit"]').click();
-  await page.locator('[data-part="memory-delete"]').click();
+  // the focus stays on the moved row, so it can be moved again from the keyboard
+  await expect(row('Second').locator('[data-part="memory-menu"]')).toBeFocused();
+
+  // from the row menu, after a confirm
+  await row('First').locator('[data-part="memory-menu"]').click();
+  await menuItem('Delete').click();
   await page.locator('[data-part="dialog-confirm"]').click();
   await expect(titles).toHaveText(['Second']);
+
+  // and from the sheet
+  await row('Second').locator('[data-part="memory-edit"]').click();
+  await page.locator('[data-part="memory-delete"]').click();
+  await page.locator('[data-part="dialog-confirm"]').click();
+  await expect(page.locator('[data-part="page-empty"][data-empty="memory"]')).toBeVisible();
 });

@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import type { AgentTask, SessionGoal } from '../../../protocol/index.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord } from '../lib/guards.ts';
+import type { McpLaunch } from '../lib/mcp-client.ts';
 import type { Engine } from '../lib/providers.ts';
 import { buildBrowserMcp, type ToolResult } from '../sessions/browser-tools.ts';
 import type { Engines } from '../sessions/engines.ts';
@@ -249,6 +250,17 @@ export async function runHost(opts: HostOptions): Promise<void> {
     });
   }
 
+  function mcpServers(): Promise<McpLaunch[]> {
+    return new Promise((resolve, reject) => {
+      ask({ t: 'req', id: nextRequest++, method: 'mcp', params: {} }, (a) => {
+        if (a.why !== 'res') reject(new Error('the turn ended before the MCP servers could be read'));
+        else if (!a.res.ok) reject(new Error(a.res.error.message));
+        else if (reqResultGuards.mcp(a.res.result)) resolve(a.res.result);
+        else reject(new Error('the daemon answered the mcp request with something else'));
+      });
+    });
+  }
+
   function browserTool(name: string, args: unknown): Promise<ToolResult> {
     return new Promise((resolve, reject) => {
       ask({ t: 'req', id: nextRequest++, method: 'browser.tool', params: { name, args } }, (a) => {
@@ -360,6 +372,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       ...wire,
       env,
       host: sessionHost,
+      ...(wire.kind === 'code' ? { mcpServers } : {}),
       ...(wire.browser ? { browserServer: () => browserServer(browserTool) } : {}),
     };
     // inside a promise chain, so a runtime that throws before its first await ends the turn as well

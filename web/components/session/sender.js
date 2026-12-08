@@ -33,7 +33,11 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
       fail(new Error(t('session.composer.imagesIgnored')));
       if (!text) return true;
     }
-    if (!images.length && text.startsWith('/') && runBuiltin(text)) return true;
+    const raw = text;
+    // a saved prompt goes out as its text, so every engine gets it; the app's own commands cannot be one
+    const expanded = text.startsWith('/') ? data.expand(text) : null;
+    if (expanded !== null) text = expanded;
+    else if (!images.length && text.startsWith('/') && runBuiltin(text)) return true;
     const wasRunning = data.running();
     const entry = transcript.addPending(text, images);
     toBottom(true);
@@ -48,7 +52,7 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
       if (wasRunning) {
         // the engine cannot take a message mid-turn
         if (code === 'conflict') {
-          queue.push(text, images);
+          queue.push(raw, images);
           return true;
         }
         fail(e);

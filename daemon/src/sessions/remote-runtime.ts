@@ -16,6 +16,7 @@ import type {
 } from '../host/protocol.ts';
 import { wireError } from '../host/protocol.ts';
 import { errText } from '../lib/errors.ts';
+import type { McpLaunch } from '../lib/mcp-client.ts';
 import type { Engine } from '../lib/providers.ts';
 import type { ToolResult } from './browser-tools.ts';
 import type { Runtime, SessionHost, TurnInput, TurnSink } from './runtime.ts';
@@ -41,6 +42,8 @@ export interface RemoteDeps {
   engine(sid: string): Engine;
   sessionHost(sid: string): SessionHost;
   env(sid: string): Promise<Record<string, string>>;
+  /** The user's MCP servers for the session's account, secrets included. */
+  mcp(sid: string): Promise<McpLaunch[]>;
   browserTool(sid: string, name: string, args: unknown): Promise<ToolResult>;
   /** Settles the turn the sessions module has open for the session, here and now. */
   settle(sid: string, err?: unknown): void;
@@ -118,7 +121,7 @@ export class RemoteRuntime implements Runtime {
     const sid = input.sid;
     const port = this.port(sid);
     if (port.run) return Promise.reject(new ProtoErr('conflict', 'session is already running'));
-    const { env, host, browserServer, ...wire } = input;
+    const { env, host, browserServer, mcpServers, ...wire } = input;
     return new Promise((resolve, reject) => {
       const run: Run = {
         id: randomUUID(),
@@ -397,6 +400,11 @@ export class RemoteRuntime implements Runtime {
         // inside a promise chain: a profile that is gone throws before there is a promise
         Promise.resolve()
           .then(() => this.deps.env(sid))
+          .then(ok, failed);
+        return;
+      case 'mcp':
+        Promise.resolve()
+          .then(() => this.deps.mcp(sid))
           .then(ok, failed);
         return;
       case 'browser.tool': {

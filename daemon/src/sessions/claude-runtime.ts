@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type {
   CanUseTool,
   McpSdkServerConfigWithInstance,
+  McpServerConfig,
   NonNullableUsage,
   Options,
   Query,
@@ -19,6 +20,7 @@ import type { AgentTask, ImageData, MessagePart, PermissionMode } from '../../..
 import { ezaiHome } from '../core/config.ts';
 import { findOnPath } from '../lib/bin-path.ts';
 import { errText as thrownText } from '../lib/errors.ts';
+import type { McpLaunch } from '../lib/mcp-client.ts';
 import {
   contextOf,
   looksLikeLimit,
@@ -128,7 +130,21 @@ function processKey(i: TurnInput): string {
     i.credentialVersion ?? 0,
     i.envModel ?? null,
     memoryKey(i.memory),
+    i.mcpKey ?? null,
+    i.skills ?? null,
   ]);
+}
+
+/** The user's MCP servers from ezAI's MCP page, as the SDK takes them. */
+export function sdkMcpServers(list: McpLaunch[]): Record<string, McpServerConfig> {
+  return Object.fromEntries(
+    list.map((s): [string, McpServerConfig] => [
+      s.name,
+      s.transport === 'stdio'
+        ? { type: 'stdio', command: s.command, args: s.args, env: s.env }
+        : { type: s.transport, url: s.url, headers: s.headers },
+    ]),
+  );
 }
 
 /** One long-lived Claude Code process for one ezAI session (streaming input). */
@@ -159,6 +175,7 @@ class ClaudeProcess {
   ): Promise<ClaudeProcess> {
     const env = await input.env();
     const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
+    const userMcp = input.kind === 'code' && input.mcpServers ? sdkMcpServers(await input.mcpServers()) : {};
     const claudeBin = resolveClaudeBinary(env.PATH);
     // the SDK's callbacks need the process and the process needs the SDK's query: they meet here
     let proc: ClaudeProcess | null = null;
@@ -199,10 +216,11 @@ class ClaudeProcess {
               ...(input.memory ? { append: input.memory } : {}),
             },
             ...sdkExtras(input),
-            // browserServer() is typed unknown in TurnInput; it returns what createSdkMcpServer() built
-            ...(browser
-              ? { mcpServers: { browser: browser as McpSdkServerConfigWithInstance }, allowedTools: input.autoAllowTools ?? [] }
+            // next to the servers of the account's own settings; browserServer() is typed unknown in TurnInput, it returns what createSdkMcpServer() built
+            ...(browser || Object.keys(userMcp).length
+              ? { mcpServers: { ...userMcp, ...(browser ? { browser: browser as McpSdkServerConfigWithInstance } : {}) } }
               : {}),
+            ...(browser ? { allowedTools: input.autoAllowTools ?? [] } : {}),
             // bypass must be allowed at launch so it can be switched to later without a restart
             allowDangerouslySkipPermissions: true,
             // CLAUDE.md, skills, commands, hooks and project MCP servers, as in Claude Code itself

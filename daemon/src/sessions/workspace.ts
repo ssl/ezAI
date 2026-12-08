@@ -3,6 +3,7 @@
 import type { Stats } from 'node:fs';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { parseFrontmatter } from '../lib/frontmatter.ts';
 
 export interface CommandInfo {
   name: string;
@@ -13,17 +14,7 @@ export interface CommandInfo {
 
 function frontmatter(file: string): Record<string, string> {
   try {
-    const m = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, 'utf8').slice(0, 4000));
-    const out: Record<string, string> = {};
-    for (const line of (m?.[1] ?? '').split('\n')) {
-      const i = line.indexOf(':');
-      if (i > 0)
-        out[line.slice(0, i).trim()] = line
-          .slice(i + 1)
-          .trim()
-          .replace(/^["']|["']$/g, '');
-    }
-    return out;
+    return parseFrontmatter(readFileSync(file, 'utf8').slice(0, 8000)).fields;
   } catch {
     return {};
   }
@@ -138,17 +129,19 @@ export function createFileSearch(opts: { ttlMs?: number; maxRoots?: number } = {
   };
 }
 
-/** Every profile config dir gets a symlink per global skill, so each session sees them. */
-export function syncGlobalSkills(skillsDir: string, configDir: string): void {
+/** A config dir gets a symlink per global skill that `wanted` lets through (default every one), and loses the links to the others. */
+export function syncGlobalSkills(skillsDir: string, configDir: string, wanted: (name: string) => boolean = () => true): void {
   try {
     mkdirSync(skillsDir, { recursive: true });
     const target = join(configDir, 'skills');
+    const linked = new Set(
+      readdirSync(skillsDir).filter((n) => !n.startsWith('.') && existsSync(join(skillsDir, n, 'SKILL.md')) && wanted(n)),
+    );
+    // an engine without skills gets no folder for them
+    if (!linked.size && !existsSync(target)) return;
     mkdirSync(target, { recursive: true });
-    const wanted = new Set<string>();
-    for (const name of readdirSync(skillsDir)) {
+    for (const name of linked) {
       const src = join(skillsDir, name);
-      if (name.startsWith('.') || !existsSync(join(src, 'SKILL.md'))) continue;
-      wanted.add(name);
       const link = join(target, name);
       let st: Stats | null;
       try {
@@ -167,7 +160,7 @@ export function syncGlobalSkills(skillsDir: string, configDir: string): void {
     for (const name of readdirSync(target)) {
       const link = join(target, name);
       try {
-        if (lstatSync(link).isSymbolicLink() && readlinkSync(link).startsWith(join(skillsDir, sep)) && !wanted.has(name)) unlinkSync(link);
+        if (lstatSync(link).isSymbolicLink() && readlinkSync(link).startsWith(join(skillsDir, sep)) && !linked.has(name)) unlinkSync(link);
       } catch {
         /* raced */
       }

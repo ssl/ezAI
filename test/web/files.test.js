@@ -32,6 +32,7 @@ test('the answer for a folder the user already left does not replace the list of
         update: null,
         updating: false,
         memory: null,
+        prompts: null,
       }),
     ),
     config: {},

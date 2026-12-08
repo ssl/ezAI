@@ -1,6 +1,7 @@
 // Stand-in for `agy acp` (EZAI_AGY_BIN), speaking the subset of ACP ezAI uses.
 // A file `slow-start` in the agent home holds how many ms the answer to initialize waits.
-// Prompt markers: [tool] asks to run a command, [always] asks with only a lasting allow option, [read] asks to read and names only the call id, [other] asks for a call of kind other, [edit] asks to edit a file in the working folder ([edit:outside] one outside it), [pause] streams a first chunk and waits half a second before it asks, [limit] hits the usage limit, [slow] streams slowly.
+// Prompt markers: [tool] asks to run a command, [always] asks with only a lasting allow option, [read] asks to read and names only the call id, [other] asks for a call of kind other, [edit] asks to edit a file in the working folder ([edit:outside] one outside it), [pause] streams a first chunk and waits half a second before it asks, [limit] hits the usage limit, [slow] streams slowly, [mcp] answers with the mcpServers of session/new (values hashed). It runs MCP servers over HTTP, not over SSE.
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -18,7 +19,7 @@ interface Incoming {
   id?: number;
   method?: string;
   result?: PermissionAnswer;
-  params?: { methodId?: string; sessionId?: string; prompt?: { text?: string }[] };
+  params?: { methodId?: string; sessionId?: string; prompt?: { text?: string }[]; mcpServers?: unknown };
 }
 
 const home = process.env.EZAI_AGENT_HOME ?? '.';
@@ -34,6 +35,18 @@ const ask = (method: string, params: object) =>
   });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let sessions = 0;
+let mcpServers: unknown = null;
+const hashed = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(hashed)
+    : typeof v === 'object' && v !== null
+      ? Object.fromEntries(
+          Object.entries(v).map(([k, x]) => [
+            k,
+            k === 'value' ? `sha:${createHash('sha256').update(String(x)).digest('hex').slice(0, 12)}` : hashed(x),
+          ]),
+        )
+      : v;
 let cancelled = false;
 
 async function prompt(requestId: number, sessionId: string | undefined, text: string): Promise<void> {
@@ -43,6 +56,7 @@ async function prompt(requestId: number, sessionId: string | undefined, text: st
     return;
   }
   let reply = `Google: ${text}`;
+  if (text.includes('[mcp]')) reply = JSON.stringify(hashed(mcpServers));
   if (text.includes('[pause]')) {
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking. ' } });
     await sleep(500);
@@ -162,7 +176,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         () =>
           reply({
             protocolVersion: 1,
-            agentCapabilities: { loadSession: false, auth: { logout: {} } },
+            agentCapabilities: { loadSession: false, auth: { logout: {} }, mcpCapabilities: { http: true, sse: false } },
             authMethods: [
               { id: 'gemini-api-key', name: 'API key' },
               { id: 'oauth-personal', name: 'Google OAuth' },
@@ -194,6 +208,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         send({ id: m.id, error: { code: -32000, message: 'authentication required' } });
         break;
       }
+      mcpServers = p.mcpServers ?? null;
       reply({
         sessionId: `agy_${process.pid}_${++sessions}`,
         configOptions: [

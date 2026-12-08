@@ -34,6 +34,11 @@ type UsageRow = import('../../protocol/index.ts').UsageRow;
 type Routine = import('../../protocol/index.ts').Routine;
 type MemoryBlock = import('../../protocol/index.ts').MemoryBlock;
 type MemoryScope = import('../../protocol/index.ts').MemoryScope;
+type McpServer = import('../../protocol/index.ts').McpServer;
+type McpTestResult = import('../../protocol/index.ts').McpTestResult;
+type Skill = import('../../protocol/index.ts').Skill;
+type SkillDetail = import('../../protocol/index.ts').SkillDetail;
+type SavedPrompt = import('../../protocol/index.ts').SavedPrompt;
 type TaskInfo = import('../../protocol/index.ts').TaskInfo;
 type Agent = import('../../protocol/index.ts').Agent;
 type AgentJob = import('../../protocol/index.ts').AgentJob;
@@ -130,6 +135,8 @@ interface AppState {
   updating: boolean;
   /** The user's memory blocks, in order; null until the daemon answered. */
   memory: MemoryBlock[] | null;
+  /** Saved prompts by name, for /name in every composer; null until the daemon answered. */
+  prompts: SavedPrompt[] | null;
 }
 type AppStateStore = StateStore<AppState>;
 

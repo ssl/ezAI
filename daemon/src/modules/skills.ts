@@ -1,0 +1,367 @@
+// Skills: the folders in ezAI's skills folder (one per skill, with a SKILL.md). The folder holds the skills themselves, the
+// database only whether each is on and for which accounts. Claude Code and Codex find them through links in each account's
+// config dir (profiles.configDirFor syncs them); the other engines have no skills.
+import { createHash } from 'node:crypto';
+import {
+  type Dirent,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, join } from 'node:path';
+import type { MemoryScope, Skill, SkillDetail } from '../../../protocol/index.ts';
+import { S } from '../../../protocol/schema.ts';
+import { type App, type Module, ProtoErr } from '../core/app.ts';
+import { skillsDir } from '../core/config.ts';
+import { migrate, rows } from '../core/db.ts';
+import { parseFrontmatter, skillMarkdown } from '../lib/frontmatter.ts';
+import { isWithin } from '../lib/paths.ts';
+import { syncGlobalSkills } from '../sessions/workspace.ts';
+import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } from './scope.ts';
+import { resolveCwd } from './sessions/cwd.ts';
+
+export interface SkillsService {
+  /** Links the skills of these accounts (they share the dir) into a config dir and takes the others out. */
+  sync(configDir: string, profileIds: string[]): void;
+  /** Changes when the skills of an account change: part of a warm process's key. Null when there are none. */
+  keyFor(profileId: string): string | null;
+  /** The SKILL.md of each of ezAI's skills this account must not load (Codex also reads ~/.agents/skills on its own). */
+  offFor(profileId: string): string[];
+}
+
+export const SKILL_LIMITS = {
+  skills: 500,
+  name: 64,
+  description: 1024,
+  text: 100_000,
+  importFiles: 500,
+  importBytes: 20 * 1024 * 1024,
+} as const;
+/** What Claude Code and Codex accept as a skill's name. */
+export const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
+const SKIP = new Set(['.git', 'node_modules', '.DS_Store']);
+
+interface Found {
+  id: string;
+  folder: string;
+  file: string;
+  text: string;
+  mtime: Date;
+}
+
+/** The skill folders, by name: a folder (or a link to one) with a SKILL.md, not hidden. */
+export function scanSkills(dir: string): Found[] {
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: Found[] = [];
+  for (const id of names.sort()) {
+    if (id.startsWith('.') || out.length >= SKILL_LIMITS.skills) continue;
+    const folder = join(dir, id);
+    const file = join(folder, 'SKILL.md');
+    try {
+      if (!statSync(folder).isDirectory()) continue;
+      const st = statSync(file);
+      if (!st.isFile()) continue;
+      out.push({ id, folder, file, text: readFileSync(file, 'utf8').slice(0, SKILL_LIMITS.text * 2), mtime: st.mtime });
+    } catch {
+      /* not a skill */
+    }
+  }
+  return out;
+}
+
+interface Row {
+  id: string;
+  enabled: number;
+  scope: string;
+}
+
+/** Copies a folder without links, hidden files of git and node_modules; refuses one that is too big. */
+function copySkill(from: string, to: string): void {
+  let files = 0,
+    bytes = 0;
+  const plan: Array<[string, string | null]> = []; // [relative path, null for a folder]
+  const walk = (rel: string, depth: number) => {
+    if (depth > 8) throw new ProtoErr('bad_request', 'the folder is nested too deep for a skill');
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(from, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const r = join(rel, e.name);
+      // a link could point out of the file roots
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) {
+        plan.push([r, null]);
+        walk(r, depth + 1);
+      } else if (e.isFile()) {
+        files++;
+        bytes += statSync(join(from, r)).size;
+        if (files > SKILL_LIMITS.importFiles || bytes > SKILL_LIMITS.importBytes)
+          throw new ProtoErr('bad_request', `a skill to import is limited to ${SKILL_LIMITS.importFiles} files and 20 MB`);
+        plan.push([r, r]);
+      }
+    }
+  };
+  walk('', 0);
+  const tmp = `${to}.${process.pid}.tmp`;
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp, { recursive: true });
+  try {
+    for (const [rel, file] of plan) {
+      if (file === null) mkdirSync(join(tmp, rel), { recursive: true });
+      else writeFileSync(join(tmp, rel), readFileSync(join(from, file)));
+    }
+    renameSync(tmp, to);
+  } catch (e) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+}
+
+interface CreateParams {
+  name: string;
+  description: string;
+  instructions?: string;
+  enabled?: boolean;
+  scope?: MemoryScope;
+}
+interface ImportParams {
+  path: string;
+  enabled?: boolean;
+  scope?: MemoryScope;
+}
+interface UpdateParams {
+  id: string;
+  text?: string;
+  enabled?: boolean;
+  scope?: MemoryScope;
+}
+
+export const skillsModule: Module = {
+  name: 'skills',
+  init(app: App) {
+    migrate(app.db, [
+      {
+        name: 'skills_001',
+        sql: `CREATE TABLE skill_settings (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, scope TEXT NOT NULL DEFAULT '"all"')`,
+      },
+    ]);
+    const settings = () => new Map(rows<Row>(app.db, 'SELECT * FROM skill_settings').map((r) => [r.id, r]));
+    const toSkill = (f: Found, r: Row | undefined): Skill => {
+      const fm = parseFrontmatter(f.text).fields;
+      return {
+        id: f.id,
+        name: fm.name || f.id,
+        description: fm.description ?? '',
+        folder: f.folder,
+        enabled: r ? !!r.enabled : true,
+        scope: r ? parseScope(r.scope) : 'all',
+        updatedAt: f.mtime.toISOString(),
+      };
+    };
+    const found = () => scanSkills(skillsDir());
+    const all = (): Skill[] => {
+      const s = settings();
+      return found().map((f) => toSkill(f, s.get(f.id)));
+    };
+    const applies = (r: Row | undefined, profileId: string) => !r || (!!r.enabled && inScope(parseScope(r.scope), profileId));
+    const mustFind = (id: string): Found => {
+      const f = found().find((x) => x.id === id);
+      if (!f) throw new ProtoErr('not_found', `unknown skill ${id}`);
+      return f;
+    };
+    const one = (id: string): Skill => toSkill(mustFind(id), settings().get(id));
+
+    /** Every account's config dir gets the new set at once, so Claude Code outside ezAI sees it too. */
+    const resync = () => {
+      const profiles = app.services.profiles;
+      if (!profiles) return;
+      for (const p of profiles.list()) {
+        try {
+          profiles.configDirFor(p.id);
+        } catch (e) {
+          app.log.warn(`skills: could not update the skills of ${p.id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    };
+    const changed = () => {
+      resync();
+      app.emit('skills.updated', { skills: all() }, 'sessions');
+    };
+    forgetRemovedAccounts(app, 'skill_settings', changed);
+
+    const saveSettings = (id: string, enabled: boolean | undefined, scope: MemoryScope | undefined) => {
+      const cur = settings().get(id);
+      const sc = checkScope(app, scope) ?? cur?.scope ?? JSON.stringify('all');
+      const en = enabled ?? (cur ? !!cur.enabled : true);
+      app.db
+        .prepare(
+          'INSERT INTO skill_settings (id, enabled, scope) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, scope = excluded.scope',
+        )
+        .run(id, en ? 1 : 0, sc);
+    };
+    const freshFolder = (id: string): string => {
+      if (!SKILL_NAME.test(id) || id.length > SKILL_LIMITS.name)
+        throw new ProtoErr('bad_request', 'name: lower-case letters, digits and -, starting with a letter or digit, at most 64');
+      const dir = skillsDir();
+      mkdirSync(dir, { recursive: true });
+      const folder = join(dir, id);
+      if (lstatOrNull(folder)) throw new ProtoErr('conflict', `a skill named ${id} exists already`);
+      if (found().length >= SKILL_LIMITS.skills) throw new ProtoErr('bad_request', `at most ${SKILL_LIMITS.skills} skills`);
+      // settings of an earlier skill of this name do not carry over
+      app.db.prepare('DELETE FROM skill_settings WHERE id = ?').run(id);
+      return folder;
+    };
+
+    const svc: SkillsService = {
+      sync(configDir, profileIds) {
+        const s = settings();
+        syncGlobalSkills(skillsDir(), configDir, (name) => profileIds.some((id) => applies(s.get(name), id)));
+      },
+      keyFor(profileId) {
+        const s = settings();
+        const list = found();
+        if (!list.length) return null;
+        // the skills that are off count as well: Codex is told which of them to leave out
+        const h = createHash('sha256');
+        for (const f of list) h.update(applies(s.get(f.id), profileId) ? `+${f.id}\0${f.text}\0` : `-${f.id}\0`);
+        return h.digest('hex').slice(0, 16);
+      },
+      offFor(profileId) {
+        const s = settings();
+        return found()
+          .filter((f) => !applies(s.get(f.id), profileId))
+          .map((f) => f.file);
+      },
+    };
+    app.services.skills = svc;
+
+    const id = S.str({ minLength: 1, maxLength: 255 });
+
+    app.op('skills.list', { scope: 'sessions', handler: () => ({ dir: skillsDir(), skills: all() }) });
+
+    app.op('skills.get', {
+      scope: 'sessions',
+      params: S.obj({ id }),
+      handler: ({ id }: { id: string }): SkillDetail => {
+        const f = mustFind(id);
+        return { ...toSkill(f, settings().get(id)), text: readFileSync(f.file, 'utf8') };
+      },
+    });
+
+    app.op('skills.create', {
+      scope: 'sessions',
+      params: S.obj({
+        name: S.str({ minLength: 1, maxLength: SKILL_LIMITS.name }),
+        description: S.str({ minLength: 1, maxLength: SKILL_LIMITS.description }),
+        instructions: S.optStr({ maxLength: SKILL_LIMITS.text - 2000 }),
+        enabled: S.optBool(),
+        scope: scopeSchema,
+      }),
+      audit: (p: CreateParams) => `create skill ${p.name.slice(0, 80)}`,
+      handler: (p: CreateParams) => {
+        const name = p.name.trim();
+        if (!p.description.trim()) throw new ProtoErr('bad_request', 'description: empty');
+        checkScope(app, p.scope);
+        const folder = freshFolder(name);
+        mkdirSync(folder);
+        writeAtomic(join(folder, 'SKILL.md'), skillMarkdown(name, p.description, p.instructions ?? ''));
+        saveSettings(name, p.enabled, p.scope);
+        changed();
+        return one(name);
+      },
+    });
+
+    app.op('skills.import', {
+      // it reads a folder of the file roots
+      scope: 'files',
+      params: S.obj({ path: S.str({ minLength: 1, maxLength: 4096 }), enabled: S.optBool(), scope: scopeSchema }),
+      audit: (p: ImportParams) => `import skill from ${p.path.slice(0, 200)}`,
+      handler: (p: ImportParams) => {
+        const from = resolveCwd(app, p.path, false);
+        if (!from) throw new ProtoErr('bad_request', 'path: empty');
+        if (!statSync(from).isDirectory()) throw new ProtoErr('bad_request', 'path: not a folder');
+        if (isWithin(realOr(skillsDir()), from)) throw new ProtoErr('bad_request', 'path: this folder is in the skills folder already');
+        const md = join(from, 'SKILL.md');
+        if (!existsSync(md) || lstatSync(md).isSymbolicLink()) throw new ProtoErr('bad_request', 'path: the folder has no SKILL.md');
+        const fm = parseFrontmatter(readFileSync(md, 'utf8').slice(0, 8000)).fields;
+        const named = fm.name && SKILL_NAME.test(fm.name) ? fm.name : basename(from).toLowerCase();
+        checkScope(app, p.scope);
+        const folder = freshFolder(named);
+        copySkill(from, folder);
+        saveSettings(named, p.enabled, p.scope);
+        changed();
+        return one(named);
+      },
+    });
+
+    app.op('skills.update', {
+      scope: 'sessions',
+      params: S.obj({ id, text: S.optStr({ minLength: 1, maxLength: SKILL_LIMITS.text }), enabled: S.optBool(), scope: scopeSchema }),
+      audit: (p: UpdateParams) => `update skill ${p.id}`,
+      handler: (p: UpdateParams) => {
+        const f = mustFind(p.id);
+        if (p.text !== undefined) {
+          if (!p.text.trim()) throw new ProtoErr('bad_request', 'text: empty');
+          writeAtomic(f.file, p.text);
+        }
+        if (p.enabled !== undefined || p.scope !== undefined) saveSettings(p.id, p.enabled, p.scope);
+        changed();
+        return one(p.id);
+      },
+    });
+
+    app.op('skills.delete', {
+      scope: 'sessions',
+      params: S.obj({ id }),
+      audit: (p: { id: string }) => `delete skill ${p.id}`,
+      handler: ({ id }: { id: string }) => {
+        const f = mustFind(id);
+        // a link someone put in the folder goes, not what it points to
+        if (lstatSync(f.folder).isSymbolicLink()) unlinkSync(f.folder);
+        else rmSync(f.folder, { recursive: true, force: true });
+        app.db.prepare('DELETE FROM skill_settings WHERE id = ?').run(id);
+        changed();
+        return {};
+      },
+    });
+  },
+};
+
+function realOr(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function lstatOrNull(p: string) {
+  try {
+    return lstatSync(p);
+  } catch {
+    return null;
+  }
+}

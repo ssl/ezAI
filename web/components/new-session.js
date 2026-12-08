@@ -3,6 +3,7 @@ import { EFFORTS, MODES } from '../core/constants.js';
 import { readMessageDraft, writeMessageDraft } from '../core/drafts.js';
 import { errText } from '../core/errors.js';
 import { loadLast, saveLast } from '../core/last-choices.js';
+import { expandPrompt, promptsFor, withPrompts } from '../core/prompts.js';
 import { selectField } from '../core/select.js';
 import { KINDS, pickKind, reasonText, startKind } from '../core/session-kind.js';
 import { h, icon, navigate, t } from '../core/ui.js';
@@ -316,7 +317,9 @@ export function newSessionView(_params, outlet, ctx) {
       err.textContent = t('newSession.noToken');
       return;
     }
-    const text = prompt.value.trim();
+    const typed = prompt.value.trim();
+    // a saved prompt's /name goes out as its text, so every engine gets it
+    const text = expandPrompt(typed, promptsFor(state.get().prompts, p.id)) ?? typed;
     if (!text && !extras.hasImages()) {
       err.textContent = t('newSession.promptRequired');
       prompt.focus();
@@ -391,13 +394,16 @@ export function newSessionView(_params, outlet, ctx) {
     suggest,
     takesImages: () => takesImages(profile(), modelOption(), kind),
     getCommands: () =>
-      kind === 'code' && profile()?.type === 'claude'
-        ? [
-            { name: 'compact', description: t('session.cmd.compact') },
-            { name: 'goal', description: t('session.cmd.goal') },
-            ...custom.map((c) => ({ name: c.name, description: c.description || t(`session.cmd.${c.kind}`) })),
-          ].sort((a, b) => a.name.localeCompare(b.name))
-        : [],
+      withPrompts(
+        kind === 'code' && profile()?.type === 'claude'
+          ? [
+              { name: 'compact', description: t('session.cmd.compact') },
+              { name: 'goal', description: t('session.cmd.goal') },
+              ...custom.map((c) => ({ name: c.name, description: c.description || t(`session.cmd.${c.kind}`) })),
+            ].sort((a, b) => a.name.localeCompare(b.name))
+          : [],
+        promptsFor(state.get().prompts, profileId),
+      ),
     searchFiles: (q) =>
       kind === 'code' && cwd.value ? client.request('sessions.files', { cwd: cwd.value, q }).then((r) => r.files) : Promise.resolve([]),
     onChange: () => {

@@ -28,6 +28,7 @@ test('Files opens in the folder the last session was started in', async () => {
         update: null,
         updating: false,
         memory: null,
+        prompts: null,
       }),
     ),
     config: {},

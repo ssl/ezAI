@@ -1,7 +1,7 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none).
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -13,6 +13,7 @@ if (process.argv.includes('--version')) {
 // One line from ezAI: a request, a notification, or the answer to an approval the fake asked for.
 interface ApprovalAnswer {
   decision?: string;
+  action?: string;
 }
 interface Incoming {
   id?: number;
@@ -88,6 +89,44 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
+  if (text.includes('[mcpconfig]')) {
+    const file = join(home, 'config.toml');
+    const env = Object.fromEntries(
+      Object.entries(process.env)
+        .filter(([k]) => k.startsWith('EZAI_MCP_SECRET_'))
+        .map(([k, v]) => [
+          k,
+          `sha:${createHash('sha256')
+            .update(v ?? '')
+            .digest('hex')
+            .slice(0, 12)}`,
+        ]),
+    );
+    reply = JSON.stringify({ toml: existsSync(file) ? readFileSync(file, 'utf8') : null, env });
+  }
+  if (text.includes('[mcptool]')) {
+    const file = join(home, 'config.toml');
+    const server = /^\[mcp_servers\.([\w-]+)\]$/m.exec(existsSync(file) ? readFileSync(file, 'utf8') : '')?.[1] ?? 'none';
+    const item = { type: 'mcpToolCall', id: `mcp-${turnId}`, server, tool: 'echo', arguments: { text: 'hi' }, status: 'inProgress' };
+    notify('item/started', { threadId, turnId, item });
+    const answer = await ask('mcpServer/elicitation/request', {
+      threadId,
+      turnId,
+      serverName: server,
+      mode: 'form',
+      message: `Allow ${server} to run echo?`,
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: { codex_approval_kind: 'mcp_tool_call' },
+    });
+    const ok = answer?.action === 'accept';
+    notify('item/completed', { threadId, turnId, item: { ...item, status: ok ? 'completed' : 'failed', result: ok ? 'echo: hi' : null } });
+    reply = ok ? 'MCP accepted' : 'MCP declined';
+  }
+  if (text.includes('[skills]')) {
+    const dir = join(home, 'skills');
+    const config = process.argv.find((a) => a.startsWith('skills.config=')) ?? null;
+    reply = JSON.stringify({ linked: existsSync(dir) ? readdirSync(dir).sort() : [], config });
+  }
   const edit = /\[edit(:outside)?\]/.exec(text);
   if (edit) {
     const item = {

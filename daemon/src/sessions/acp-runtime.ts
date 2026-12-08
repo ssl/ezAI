@@ -4,6 +4,7 @@ import { ProtoErr } from '../core/app.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
 import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
+import type { McpLaunch } from '../lib/mcp-client.ts';
 import { PACKAGE_VERSION } from '../lib/package.ts';
 import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
@@ -15,8 +16,8 @@ import { primePrompt } from './transfer.ts';
 // ACP messages come straight from the CLI, so the read* functions keep only the fields that have the expected type.
 export interface AcpInit {
   authMethods: { id: string; type?: string }[];
-  /** What the agent can do, as far as ezAI asks: resume or load an earlier session, forget its login. */
-  can: { resume: boolean; load: boolean; logout: boolean };
+  /** What the agent can do, as far as ezAI asks: resume or load an earlier session, forget its login, reach MCP servers over HTTP or SSE. */
+  can: { resume: boolean; load: boolean; logout: boolean; mcpHttp: boolean; mcpSse: boolean };
 }
 interface AcpModelOption {
   id: string;
@@ -56,12 +57,13 @@ function readInit(v: unknown): AcpInit {
   const caps = isRecord(init.agentCapabilities) ? init.agentCapabilities : {};
   const session = isRecord(caps.sessionCapabilities) ? caps.sessionCapabilities : {};
   const auth = isRecord(caps.auth) ? caps.auth : {};
+  const mcp = isRecord(caps.mcpCapabilities) ? caps.mcpCapabilities : {};
   return {
     authMethods: records(init.authMethods).flatMap((m) => {
       const id = str(m.id);
       return id ? [{ id, type: str(m.type) }] : [];
     }),
-    can: { resume: !!session.resume, load: !!caps.loadSession, logout: !!auth.logout },
+    can: { resume: !!session.resume, load: !!caps.loadSession, logout: !!auth.logout, mcpHttp: !!mcp.http, mcpSse: !!mcp.sse },
   };
 }
 
@@ -229,6 +231,16 @@ function editInside(call: AcpToolCall, cwd: string | null): boolean {
   return paths.length > 0 && paths.every((p) => filesInside({ path: p }, cwd));
 }
 
+/** The user's MCP servers as session/new takes them. Every agent runs stdio servers; HTTP and SSE only one that says it can. */
+export function acpMcpServers(list: McpLaunch[], can: Pick<AcpInit['can'], 'mcpHttp' | 'mcpSse'>): unknown[] {
+  const pairs = (m: Record<string, string>) => Object.entries(m).map(([name, value]) => ({ name, value }));
+  return list.flatMap((s): object[] => {
+    if (s.transport === 'stdio') return [{ name: s.name, command: s.command, args: s.args, env: pairs(s.env) }];
+    if (s.transport === 'http' ? !can.mcpHttp : !can.mcpSse) return [];
+    return [{ type: s.transport, name: s.name, url: s.url, headers: pairs(s.headers) }];
+  });
+}
+
 /** The memory in front of the user's message, delimited so the agent can tell the two apart. */
 export function memoryPrompt(memory: string, prompt: string): string {
   return `<ezai-memory>\n${memory}\n</ezai-memory>\n\n${prompt}`;
@@ -263,6 +275,7 @@ class AcpConnection implements AgentConnection {
     );
     this.peer = peer;
     try {
+      const mcpServers = input.mcpServers ? acpMcpServers(await input.mcpServers(), init.can) : [];
       let setup: unknown = null;
       if (input.sdkSessionId && (init.can.resume || init.can.load)) {
         try {
@@ -270,7 +283,7 @@ class AcpConnection implements AgentConnection {
           setup = await peer.request(init.can.resume ? 'session/resume' : 'session/load', {
             sessionId: input.sdkSessionId,
             cwd,
-            mcpServers: [],
+            mcpServers,
           });
           this.sessionId = input.sdkSessionId;
         } catch (e) {
@@ -278,7 +291,7 @@ class AcpConnection implements AgentConnection {
         }
       }
       if (!this.sessionId) {
-        setup = await peer.request('session/new', { cwd, mcpServers: [] });
+        setup = await peer.request('session/new', { cwd, mcpServers });
         const sessionId = isRecord(setup) ? str(setup.sessionId) : undefined;
         if (!sessionId) throw new Error('the answer to session/new names no session');
         this.sessionId = sessionId;

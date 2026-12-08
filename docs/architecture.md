@@ -43,7 +43,7 @@ The daemon keeps one row per host in the table `session_hosts`: its pid, its soc
 1. A daemon that stops for a restart closes its connections and leaves the sessions `running` in the database.
 2. The next daemon connects to every host in the table before it accepts clients, and says which event it applied last. The host sends everything after that again.
 3. Each event is applied in one database transaction together with the new number in `session_hosts`. Clients are told after the commit, and the host gets the confirmation after that. An event that arrives twice is recognised by its number, so a message or a usage record is never stored twice, also when the daemon dies between two of these steps.
-4. Requests the host was waiting for (an approval, the credentials of the account, a browser tool) are asked again under the same id and answered once.
+4. Requests the host was waiting for (an approval, the credentials of the account, the user's MCP servers with their secrets, a browser tool) are asked again under the same id and answered once.
 5. Streaming text is not stored event by event. After a reconnect the host sends what the message has so far, and the daemon passes on the part its clients have not seen. A client that connects in the middle of a message gets the text up to that point with `sessions.get` and the rest as `session.delta` (see [protocol.md](protocol.md)).
 
 Tasks and agent jobs follow their session: after a restart a task whose session is still at work is followed to its end, the others are recorded as "interrupted by daemon restart".

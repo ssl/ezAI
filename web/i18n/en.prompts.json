@@ -1,0 +1,26 @@
+{
+  "new": "New prompt",
+  "newTitle": "New prompt",
+  "editTitle": "Edit prompt",
+  "create": "Create",
+  "intro": "Type /name in any session, on every engine. Text after the name takes the place of $ARGUMENTS. A prompt goes before a Claude Code command of the same name.",
+  "emptyTitle": "No prompts yet",
+  "empty": "A prompt is text you send often, called with /name in any session.",
+  "edit": "Edit",
+  "delete": "Delete",
+  "deleteTitle": "Delete prompt",
+  "confirmDelete": "Delete /{name}?",
+  "actions": "More actions",
+  "badge": "Prompt",
+  "badgeShadows": "Prompt, instead of the command",
+  "f": {
+    "name": "Name",
+    "nameHint": "You call it with /name: lower-case letters, digits, - and _.",
+    "namePlaceholder": "e.g. review",
+    "description": "Description",
+    "descriptionPlaceholder": "Shown next to /name in the list",
+    "text": "Text",
+    "textHint": "$ARGUMENTS takes what you type after the name. Without it, that text follows the prompt.",
+    "textPlaceholder": "e.g. Review $ARGUMENTS for bugs and missing tests."
+  }
+}

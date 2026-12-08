@@ -458,6 +458,78 @@ export interface MemoryBlock {
   updatedAt: string;
 }
 
+// skills
+/** A folder in ezAI's skills folder with a SKILL.md, linked into the config dir of each account in `scope` while enabled. */
+export interface Skill {
+  /** The folder's name. */
+  id: string;
+  /** `name` of the SKILL.md frontmatter, else the folder's name. */
+  name: string;
+  description: string;
+  /** Absolute path of the folder. */
+  folder: string;
+  enabled: boolean;
+  scope: MemoryScope;
+  /** When SKILL.md last changed. */
+  updatedAt: string;
+}
+/** `skills.get`: a skill with the text of its SKILL.md. */
+export interface SkillDetail extends Skill {
+  text: string;
+}
+export interface SkillsList {
+  /** The skills folder. */
+  dir: string;
+  skills: Skill[];
+}
+
+// saved prompts
+/** Text the user calls with `/name` in any session; the app puts it in the message before sending. */
+export interface SavedPrompt {
+  id: string;
+  /** Lower-case slug, unique: what follows the `/`. */
+  name: string;
+  description: string;
+  /** May hold `$ARGUMENTS`, which takes what is typed after the name. */
+  text: string;
+  scope: MemoryScope;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// MCP servers
+export type McpTransport = 'stdio' | 'http' | 'sse';
+/**
+ * An MCP server the user added in ezAI, given to the code sessions of the accounts in `scope` while enabled. Values of
+ * `env` and `headers` are secrets: kept in the secret store, never sent back; only their names are here.
+ */
+export interface McpServer {
+  id: string;
+  /** The server's key: tools are called `mcp__<name>__<tool>`. */
+  name: string;
+  transport: McpTransport;
+  /** stdio: the program and its arguments. */
+  command?: string;
+  args?: string[];
+  /** stdio: names of the environment variables it gets. */
+  env?: string[];
+  /** http and sse: the endpoint. */
+  url?: string;
+  /** http and sse: names of the headers sent with every request. */
+  headers?: string[];
+  enabled: boolean;
+  scope: MemoryScope;
+  createdAt: string;
+  updatedAt: string;
+}
+/** `mcp.test`: what the server said when ezAI connected and listed its tools. */
+export interface McpTestResult {
+  ok: boolean;
+  error?: string;
+  serverInfo?: { name: string; version: string };
+  tools: { name: string; description?: string }[];
+}
+
 // routines & tasks
 export interface Routine {
   id: string;

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentTask } from '../../../protocol/index.ts';
 import type { Runtime, SessionHost, TurnInput, TurnSink } from '../../src/sessions/runtime.ts';
@@ -23,7 +23,7 @@ function cwdSlug(cwd: string): string {
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [cost] reports a price with the usage.
+ * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, [cost] reports a price with the usage.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -107,6 +107,19 @@ export class FakeRuntime implements Runtime {
 
     if (prompt.includes('[memory]')) {
       await this.reply(input, sink, signal, `Memory: ${input.memory ?? 'none'}`, delay);
+      return;
+    }
+
+    if (prompt.includes('[skills]')) {
+      const dir = join(input.configDir, 'skills');
+      const linked = existsSync(dir) ? readdirSync(dir).sort() : [];
+      await this.reply(input, sink, signal, `Skills: ${linked.join(', ') || 'none'} key: ${input.skills ?? 'none'}`, delay);
+      return;
+    }
+
+    if (prompt.includes('[mcp]')) {
+      const names = ((await input.mcpServers?.()) ?? []).map((m) => `${m.name}(${m.transport})`);
+      await this.reply(input, sink, signal, `MCP: ${names.join(', ') || 'none'} key: ${input.mcpKey ?? 'none'}`, delay);
       return;
     }
 

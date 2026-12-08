@@ -59,7 +59,7 @@ Maximum frame size is 8 MiB.
 
 ## 3. Scopes
 
-`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory and settings events use `sessions`, `models.pull` and `models.setup` use `models`. The tables below show the scope each op requires.
+`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory, skill, prompt and settings events use `sessions`, `models.pull` and `models.setup` use `models`. The tables below show the scope each op requires.
 
 ## 4. Operations
 
@@ -181,7 +181,7 @@ An API account (type `api`) uses a pay-per-token key. The preset decides the pro
 | `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `archived?` | `SessionInfo`. A new `model` must be available for the session's kind (`bad_request` with `details: {reason}`) |
 | `sessions.delete` | sessions | `id` | `{}` |
 | `sessions.transfer` | sessions | `id`, `toProfileId`, `model?` | new `SessionInfo` with `transferredFrom = id`. The session's kind must be available on the target (`bad_request` with `details: {reason}`). The transcript carries over (same conversation, other token) for code between Claude Code accounts on the same backend (Claude and Ollama accounts, or API accounts with the same code base URL) and for chat between Claude accounts; everywhere else the history goes along as text with the next turn |
-| `sessions.commands` | sessions | `id`, or `cwd?`, `profileId?` | `{commands: CommandInfo[]}` `{name, description, kind:'command'\|'skill', hint?}`: custom commands and skills from the profile's config dir and `cwd/.claude` |
+| `sessions.commands` | sessions | `id`, or `cwd?`, `profileId?` | `{commands: CommandInfo[]}` `{name, description, kind:'command'\|'skill', hint?}`: custom commands and skills from the profile's config dir (with the skills of section 4.11 that apply to it) and `cwd/.claude` |
 | `sessions.files` | sessions | `id, q`, or `cwd?, q` | `{files: string[]}` (@-mention search under the session's cwd) |
 | `sessions.rewind` | sessions | `id`, `messageId`, `dryRun?` | `RewindResult` `{canRewind, error?, filesChanged?, insertions?, deletions?}` (Claude Code: puts the files back as they were at a user message) |
 | `sessions.mcp` | sessions | `id` | `{alive, servers: {name, status, error?, tools?}[]}` (the MCP servers of the live process; `tools` is a count) |
@@ -350,6 +350,67 @@ It is read at the start of every turn, so a change counts from the next message;
 
 Handover documents, limit refreshes and model lists run without memory.
 
+### 4.11 Skills (scope `sessions`; `skills.import` needs `files`)
+
+A skill is a folder with a `SKILL.md` in ezAI's skills folder (`~/.agents/skills`, see `EZAI_SKILLS_DIR` in section 6), as Claude Code and Codex define it: frontmatter with `name` and `description`, then the instructions. The folder is the list: skills put there by hand or by another tool show up as well, a folder without `SKILL.md` or whose name starts with a dot does not. The database holds only whether a skill is on and its `scope` (as for memory: `'all'` or profile ids; removing an account takes it out of every list). `Skill` is `{id, name, description, folder, enabled, scope, updatedAt}`: `id` is the folder's name, `name` and `description` come from the frontmatter (`name` falls back to the folder), `updatedAt` is when `SKILL.md` changed.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `skills.list` | | `{dir, skills: Skill[]}` by folder name |
+| `skills.get` | `id` | `Skill` with `text`, the whole `SKILL.md` |
+| `skills.create` | `name` (lower-case letters, digits and `-`, at most 64), `description` (1..1024), `instructions?`, `enabled?` (default true), `scope?` (default `'all'`) | `Skill`; writes `<dir>/<name>/SKILL.md` |
+| `skills.import` | `path` (a folder inside `fileRoots`), `enabled?`, `scope?` | `Skill`; the folder is copied in under the frontmatter `name` (or its own name), without symbolic links, `.git` and `node_modules`, at most 500 files and 20 MB |
+| `skills.update` | `id`, `text?` (the new `SKILL.md`, 1..100000), `enabled?`, `scope?` | `Skill` |
+| `skills.delete` | `id` | `{}`; removes the folder (a symbolic link in the skills folder is removed, not what it points to) |
+
+Each op that changes something emits `skills.updated {skills}`. Errors: `not_found` for an unknown skill or a profile id in `scope` that is no account; `conflict` for a name that is taken; `bad_request` for a name that is no slug, an empty description or text, an empty `scope` list, an import folder without `SKILL.md`, one in the skills folder already, or one that is too big; `forbidden` for an import path outside `fileRoots`.
+
+Per engine, from the next message (a running turn keeps what it started with):
+
+| Engine | How |
+| --- | --- |
+| Claude Code (Claude, Ollama and Anthropic-compatible API code) | a symbolic link per skill in `CLAUDE_CONFIG_DIR/skills`, made when the account's config dir is used and right after each change. Only skills that are on and whose scope has the account are linked; links to the others are removed, folders of the account's own are left alone. Accounts that share a config dir (Claude accounts that are not isolated, Ollama) get what any of them has. The set of skills and their text are part of what decides whether a warm process is reused, so a change starts a new process that resumes the conversation. `sessions.commands` lists them with `kind: 'skill'` |
+| Codex (ChatGPT, OpenAI-compatible API code) | the same links in `CODEX_HOME/skills`, which current Codex still reads (as a deprecated user location next to `~/.agents/skills`). Codex also reads `~/.agents/skills` itself, so every skill that is off or not for the account is switched off with `codex -c 'skills.config=[{path="<dir>/<id>/SKILL.md",enabled=false}, …]' app-server` (a path selector matches the real path, through links). A change starts a new Codex that resumes the thread |
+| ACP (Google) and every chat | no skills: nothing is linked, links an earlier ezAI made are removed, and a Claude chat runs with `skills: []` |
+
+### 4.12 Saved prompts (scope `sessions`)
+
+A saved prompt is text the user calls with `/name` in the composer of any session or at New. The app expands it before sending, so every engine, chats included, gets an ordinary message; the daemon only stores the prompts. `SavedPrompt` is `{id, name, description, text, scope, createdAt, updatedAt}`.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `prompts.list` | | `SavedPrompt[]` by name |
+| `prompts.create` | `name` (lower-case letters, digits, `-` and `_`, at most 64; a leading `/` is dropped), `description?` (up to 300), `text` (1..20000), `scope?` (default `'all'`) | `SavedPrompt` |
+| `prompts.update` | `id`, any create field | `SavedPrompt` |
+| `prompts.delete` | `id` | `{}` |
+
+Each op that changes something emits `prompts.updated {prompts}`. Errors: `conflict` for a name that is taken; `bad_request` for a name that is no slug or is one of the app's own commands (`clear`, `model`, `mode`, `effort`, `rename`, `archive`, `export`, `cost`, `mcp`, `help`), an empty text, an empty `scope` list; `not_found` as for memory.
+
+How the app expands a line that starts with `/name` of a prompt whose scope has the session's account: what follows the name (trimmed, newlines kept) replaces every `$ARGUMENTS` in the text; a text without `$ARGUMENTS` gets it after a blank line. The expanded text is what is stored and shown. In the `/` suggestions the prompts of the account come with a "Prompt" label; a prompt with the name of a Claude Code command (a custom command, a skill, `/compact`) takes its place and is labelled "Prompt, instead of the command", so `/name` then always sends the prompt.
+
+### 4.13 MCP servers (`mcp.list` scope `sessions`, the others `admin`)
+
+MCP servers the user adds in ezAI, given to the code sessions of the accounts in their `scope` (as for memory: `'all'` or profile ids; removing an account takes it out of every list). `McpServer` is `{id, name, transport, command?, args?, env?, url?, headers?, enabled, scope, createdAt, updatedAt}`: `transport` is `stdio` (a program ezAI's engines start: `command`, `args`) or `http` / `sse` (a server at `url`, streamable HTTP or the older HTTP with server-sent events). The values of `env` (stdio) and `headers` (http, sse) are secrets: they go into the secret store (the Keychain on macOS, see [security](security.md#mcp-servers)) and are never sent back; `McpServer` has only their names. Changing or testing a server needs `admin`, since it is a program ezAI starts or a URL it sends secrets to.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `mcp.list` | | `McpServer[]` by name |
+| `mcp.create` | `name` (letters, digits, `-` and `_`, at most 64; not `browser`), `transport`, `command` and `args?` (stdio) or `url` (http, sse; `http:` or `https:`), `env?` or `headers?` (`{name: value}`, at most 50, values up to 8192 characters), `enabled?` (default true), `scope?` (default `'all'`) | `McpServer` |
+| `mcp.update` | `id`, any create field. `env` and `headers` are the whole new set: a string sets a value, `null` keeps the stored one of that name, a name left out is removed; left out altogether, the stored values stay. Another `transport` drops the values of the old one | `McpServer` |
+| `mcp.delete` | `id` | `{}`; its stored values go too |
+| `mcp.test` | `id` | `McpTestResult` `{ok, error?, serverInfo?, tools: {name, description?}[]}`: ezAI starts the program (with its env, the usual folders on `PATH`, `HOME`) or connects, sends `initialize` and lists the tools, and gives up after 20 s. A failure is `ok: false` with the reason, in which any stored value is replaced by `***` |
+
+Each op that changes something emits `mcp.updated {servers}`. Errors: `conflict` for a name that is taken (in any case); `not_found` for an unknown server or a profile id in `scope` that is no account; `bad_request` for a name that is no slug or `browser`, an empty command, a URL that is not http or https, an env or header name that is not one (env: `[A-Za-z_][A-Za-z0-9_]*`), a `null` for a name with no stored value, a control character, an empty `scope` list, more than 50 servers; `unavailable` when the secret store cannot be read or written. The audit log gets the name of a server that is made and the id of one that changes, never a value.
+
+The servers are read at the start of every turn: a change counts from the next message, and the servers of the account (their ids and when each last changed, no values) are part of what decides whether a warm process is reused, so a change starts a new process that resumes the conversation. A session host asks the daemon for them with the values, as it asks for the account's credentials, and keeps them nowhere. Calls of their tools go through the approval of the session's permission mode and its allow rules like any other tool, named `mcp__<name>__<tool>` where the engine says so. Per engine:
+
+| Engine | How |
+| --- | --- |
+| Claude Code (Claude, Ollama and Anthropic-compatible API code) | the SDK's `mcpServers` (`{type: 'stdio', command, args, env}`, `{type: 'http' \| 'sse', url, headers}`), next to the side browser's `browser`; the account's own servers from its Claude Code settings still load. `sessions.mcp` lists them with the others |
+| Codex (ChatGPT, OpenAI-compatible API code) | one block `[mcp_servers.<name>]` per server at the end of `CODEX_HOME/config.toml`, between two comment lines, rewritten before Codex starts; the rest of the file (the `ezai` model provider of an API account) stays. The file names variables, never values: an http server gets `url` and `env_http_headers = {"<header>" = "EZAI_MCP_SECRET_<n>"}`; a stdio server without env gets `command` and `args`, one with env runs through `/bin/sh -c 'export NAME="$EZAI_MCP_SECRET_<n>" …; unset …; exec "$0" "$@"' <command> <args>` with `env_vars = ["EZAI_MCP_SECRET_<n>", …]`, so it sees its variables under their own names. The values are in the environment of that Codex process only. Every server gets `default_tools_approval_mode = "prompt"`; Codex asks with an `mcpServer/elicitation/request` marked `_meta.codex_approval_kind = "mcp_tool_call"`, which ezAI answers from its approval (`accept` or `decline`; other elicitations are declined). Codex has no client for the older SSE transport: `sse` servers are left out |
+| ACP (Google) | `mcpServers` of `session/new`, `session/load` and `session/resume`: stdio servers as `{name, command, args, env: [{name, value}]}`, http and sse ones as `{type, name, url, headers: [{name, value}]}` only when the agent says it can in `agentCapabilities.mcpCapabilities` (`http`, `sse`). The agent asks for its tool calls with `session/request_permission` as for its own tools, by tool kind |
+| Chats (every account) | none: a chat has no tools |
+
 ## 5. Events
 
 | Event | Scope | Payload |
@@ -373,6 +434,9 @@ Handover documents, limit refreshes and model lists run without memory.
 | `session.deleted` | sessions | `{id}` |
 | `settings.updated` | sessions | `{settings}` |
 | `memory.updated` | sessions | `{blocks: MemoryBlock[]}` every block in order, after any change (also when a removed account left a block's scope) |
+| `skills.updated` | sessions | `{skills: Skill[]}` every skill, after a change made through ezAI (also when a removed account left a skill's scope) |
+| `mcp.updated` | sessions | `{servers: McpServer[]}` every MCP server, after any change (also when a removed account left a server's scope) |
+| `prompts.updated` | sessions | `{prompts: SavedPrompt[]}` every saved prompt, after any change (also when a removed account left a prompt's scope) |
 | `update.progress` | sessions | `{phase: 'fetch'\|'merge'\|'install'\|'preflight'\|'rollback'\|'restart', message?}` a step of a running `update.apply` begins |
 | `update.applied` | sessions | `{rev, web, desktop, daemon}` an update is in place, see "4.9 Update" |
 | `update.status` | sessions | `UpdateStatus` (as the op `update.status` returns it): a check the daemon ran on its own found a different `state`, `rev` or `behind` than before |
@@ -397,7 +461,7 @@ The daemon has no test mode: no code path asks whether a test runs it. It does r
 * `startDaemon({ update: { run, root } })` replaces how the update ops run git, npm and the trial start (`daemon/src/lib/run.ts`); `fakeGit()` is a scripted checkout that is some commits behind. The e2e daemon uses one that is 2 commits behind and updates as web-only.
 * `EZAI_CLAUDE_BIN`, `EZAI_CODEX_BIN` and `EZAI_AGY_BIN` point the daemon at another executable than the `claude`, `codex` or `agy` on the PATH (for tests and unusual installs). `fakeEngines()` sets them to `fake-claude.ts` (only `setup-token` and `--version`), `fake-codex.ts` and `fake-agy.ts`.
 
-For chatgpt and google profiles the real runtimes talk to `fake-codex.ts` and `fake-agy.ts`. They speak the subset of the protocol ezAI uses, reply `Codex: <prompt>` / `Google: <prompt>` and know the same markers (`EZAI_FAKE_LOGIN_MS`, read by the stand-ins themselves, sets how long a sign-in takes).
+For chatgpt and google profiles the real runtimes talk to `fake-codex.ts` and `fake-agy.ts`. They speak the subset of the protocol ezAI uses, reply `Codex: <prompt>` / `Google: <prompt>` and know the same markers (`EZAI_FAKE_LOGIN_MS`, read by the stand-ins themselves, sets how long a sign-in takes); `fake-codex.ts` also knows `[mcpconfig]` and `[mcptool]`, `fake-agy.ts` `[mcp]` (see their first lines). `fake-mcp.ts` is a stand-in MCP server on stdio, with the tool `echo` and one named after a hash of `FAKE_MCP_TOKEN`.
 
 With the fake engines every `code` session on a Claude or Ollama profile uses a scripted runtime instead of the Agent SDK:
 
@@ -407,6 +471,8 @@ With the fake engines every `code` session on a Claude or Ollama profile uses a 
 * A prompt containing `[slow]` waits 300 ms between chunks (for interrupt tests).
 * A prompt containing `[long]` waits 1 s between chunks (for restart tests).
 * A prompt containing `[memory]` answers `Memory: <the memory it was given>` (`none` without one).
+* A prompt containing `[mcp]` answers `MCP: <name>(<transport>), … key: <the MCP key of the turn>` (`none` for either) with the servers it was given.
+* A prompt containing `[skills]` answers `Skills: <the folders in its config dir's skills> key: <the skills key of the turn>` (`none` for either).
 
 `chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`).
 Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
@@ -432,7 +498,7 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 
 ## 8. One Claude Code process per session
 
-A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort, extra directories or the memory text (see 4.10) change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process. A chat session on a Claude account keeps a Claude Code process the same way (without tools), always inside the daemon; a daemon restart ends it and the next turn resumes the conversation.
+A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort, extra directories, the memory text (see 4.10), the account's skills (see 4.11) or its MCP servers (see 4.13) change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process. A chat session on a Claude account keeps a Claude Code process the same way (without tools), always inside the daemon; a daemon restart ends it and the next turn resumes the conversation.
 
 ## 9. Side browser
 

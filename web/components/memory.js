@@ -1,6 +1,6 @@
 // Route /memory: text every session of the chosen accounts is told, such as how to write commits.
 
-import { confirmDialog } from '../core/dialogs.js';
+import { confirmDialog, openMenu } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { moveId, scopeIds } from '../core/memory.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
@@ -20,14 +20,15 @@ export function memoryView(_params, outlet, ctx) {
     ),
   );
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'memory-error' });
+  // the empty state explains memory itself; the intro is for a list that is there
+  const intro = h('p', { 'data-part': 'memory-intro', hidden: true }, t('memory.intro'));
   const listBox = h('div', { 'data-part': 'memory-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
   outlet.append(
     h(
       'div',
       { 'data-part': 'page', 'data-page': 'memory' },
-      h('p', { 'data-part': 'memory-intro', class: 'ez-muted' }, t('memory.intro')),
       err,
-      listBox,
+      h('section', { 'data-part': 'page-section', 'data-section': 'memory' }, intro, listBox),
     ),
   );
 
@@ -43,7 +44,11 @@ export function memoryView(_params, outlet, ctx) {
   function scopeNode(b) {
     if (b.scope === 'all') return h('span', { 'data-part': 'memory-scope', 'data-scope': 'all' }, t('memory.allAccounts'));
     if (!b.scope.length)
-      return h('span', { class: 'ez-badge', 'data-tone': 'warning', 'data-part': 'memory-scope' }, t('memory.noAccounts'));
+      return h(
+        'span',
+        { class: 'ez-badge', 'data-tone': 'warning', 'data-part': 'memory-scope', 'data-scope': 'none' },
+        t('memory.noAccounts'),
+      );
     return h(
       'span',
       { 'data-part': 'memory-scope', 'data-scope': 'some' },
@@ -76,6 +81,20 @@ export function memoryView(_params, outlet, ctx) {
     } catch (e) {
       fail(e);
     }
+    controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
+  }
+
+  /** @param {MemoryBlock} b */
+  async function remove(b) {
+    const sure = await confirmDialog({
+      title: t('memory.deleteTitle'),
+      message: t('memory.confirmDelete', { title: b.title }),
+      confirmLabel: t('memory.delete'),
+      danger: true,
+    });
+    if (!sure) return false;
+    await client.request('memory.delete', { id: b.id });
+    return true;
   }
 
   /** @type {[MemoryBlock[] | null, Profile[]] | null} what is on screen: other state changes leave the list alone */
@@ -84,6 +103,7 @@ export function memoryView(_params, outlet, ctx) {
     const { memory: list, profiles } = state.get();
     if (!list || (shown && shown[0] === list && shown[1] === profiles)) return;
     shown = [list, profiles];
+    intro.hidden = !list.length;
     if (!list.length) {
       listBox.replaceChildren(
         h(
@@ -91,16 +111,11 @@ export function memoryView(_params, outlet, ctx) {
           { 'data-part': 'page-empty', 'data-empty': 'memory' },
           h('strong', {}, t('memory.emptyTitle')),
           h('p', {}, t('memory.empty')),
-          h('pre', { 'data-part': 'memory-example-text' }, `${t('memory.exampleTitle')}\n${t('memory.exampleText')}`),
           h(
             'button',
-            {
-              class: 'ez-btn',
-              type: 'button',
-              'data-part': 'memory-example',
-              onclick: () => openForm(null, { title: t('memory.exampleTitle'), text: t('memory.exampleText') }),
-            },
-            t('memory.useExample'),
+            { class: 'ez-btn', type: 'button', 'data-part': 'memory-empty-new', onclick: () => openForm(null) },
+            icon('plus'),
+            t('memory.new'),
           ),
         ),
       );
@@ -116,9 +131,8 @@ export function memoryView(_params, outlet, ctx) {
      * @param {IconName} name
      * @param {string} label
      * @param {() => void} onclick
-     * @param {boolean} [disabled]
      */
-    const iconBtn = (part, name, label, onclick, disabled = false) =>
+    const iconBtn = (part, name, label, onclick) =>
       h(
         'button',
         {
@@ -129,7 +143,6 @@ export function memoryView(_params, outlet, ctx) {
           'data-part': part,
           'aria-label': label,
           title: label,
-          disabled,
           onclick,
         },
         icon(name),
@@ -152,6 +165,26 @@ export function memoryView(_params, outlet, ctx) {
             }
           },
         });
+        const more = iconBtn('memory-menu', 'more', `${t('memory.actions')}: ${b.title}`, () =>
+          openMenu(more, [
+            { label: t('memory.up'), disabled: i === 0, onSelect: () => move(b, -1) },
+            { label: t('memory.down'), disabled: i === list.length - 1, onSelect: () => move(b, 1) },
+            { separator: true },
+            {
+              label: t('memory.delete'),
+              danger: true,
+              onSelect: () =>
+                remove(b)
+                  .then((gone) => {
+                    if (!gone) controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
+                  })
+                  .catch(fail),
+            },
+          ]),
+        );
+        more.setAttribute('aria-haspopup', 'menu');
+        more.setAttribute('aria-expanded', 'false');
+        more.dataset.menuAlign = 'end';
         return h(
           'article',
           { 'data-part': 'memory-item', 'data-memory': b.id, 'data-enabled': String(b.enabled) },
@@ -159,42 +192,53 @@ export function memoryView(_params, outlet, ctx) {
           h(
             'div',
             { 'data-part': 'memory-main' },
-            h('div', { 'data-part': 'memory-head' }, h('strong', { 'data-part': 'memory-title' }, b.title), scopeNode(b)),
+            h('strong', { 'data-part': 'memory-title' }, b.title),
             h('p', { 'data-part': 'memory-text' }, b.text),
+            scopeNode(b),
           ),
           h(
             'div',
             { 'data-part': 'row-actions' },
-            iconBtn('memory-up', 'up', `${t('memory.up')}: ${b.title}`, () => move(b, -1), i === 0),
-            iconBtn('memory-down', 'down', `${t('memory.down')}: ${b.title}`, () => move(b, 1), i === list.length - 1),
             iconBtn('memory-edit', 'edit', `${t('memory.edit')}: ${b.title}`, () => openForm(b)),
+            more,
           ),
         );
       }),
     );
   }
 
-  /**
-   * @param {MemoryBlock | null} b null makes a new one
-   * @param {{ title: string, text: string }} [start] what a new one begins with
-   */
-  function openForm(b, start) {
+  /** @param {MemoryBlock | null} b null makes a new one */
+  function openForm(b) {
     err.textContent = '';
     const title = h('input', {
       class: 'ez-input',
       id: 'mem-title',
       'data-part': 'memory-title-input',
-      value: b?.title ?? start?.title ?? '',
+      value: b?.title ?? '',
       required: true,
       maxlength: 200,
       placeholder: t('memory.f.titlePlaceholder'),
     });
     const text = h(
       'textarea',
-      { class: 'ez-textarea', id: 'mem-text', 'data-part': 'memory-text-input', rows: 8, required: true, maxlength: 10000 },
-      b?.text ?? start?.text ?? '',
+      {
+        class: 'ez-textarea',
+        id: 'mem-text',
+        'data-part': 'memory-text-input',
+        rows: 10,
+        required: true,
+        maxlength: 10000,
+        placeholder: t('memory.f.textPlaceholder'),
+      },
+      b?.text ?? '',
     );
-    const enabled = h('input', { type: 'checkbox', 'data-part': 'memory-enabled-input', checked: b?.enabled ?? true });
+    const enabled = h('input', {
+      class: 'ez-switch',
+      type: 'checkbox',
+      role: 'switch',
+      'data-part': 'memory-enabled-input',
+      checked: b?.enabled ?? true,
+    });
     const profiles = state.get().profiles;
     const current = b ? scopeIds(b.scope, profiles) : 'all';
     /**
@@ -246,16 +290,8 @@ export function memoryView(_params, outlet, ctx) {
             type: 'button',
             'data-part': 'memory-delete',
             onclick: async () => {
-              const sure = await confirmDialog({
-                title: t('memory.deleteTitle'),
-                message: t('memory.confirmDelete', { title: b.title }),
-                confirmLabel: t('memory.delete'),
-                danger: true,
-              });
-              if (!sure) return;
               try {
-                await client.request('memory.delete', { id: b.id });
-                sheet.close();
+                if (await remove(b)) sheet.close();
               } catch (e) {
                 ferr.textContent = errText(e);
               }
@@ -273,7 +309,6 @@ export function memoryView(_params, outlet, ctx) {
       body: [
         field(t('memory.f.title'), title),
         field(t('memory.f.text'), text, { hint: t('memory.f.textHint') }),
-        h('label', { class: 'ez-check', 'data-part': 'memory-enabled' }, enabled, t('memory.enabled')),
         h(
           'fieldset',
           { 'data-part': 'field', 'data-field': 'scope' },
@@ -282,6 +317,7 @@ export function memoryView(_params, outlet, ctx) {
           h('label', { class: 'ez-check' }, some, t('memory.someAccounts')),
           accounts,
         ),
+        h('label', { class: 'ez-check', 'data-part': 'memory-enabled' }, enabled, t('memory.f.enabled')),
         ferr,
       ],
       foot: [

@@ -37,6 +37,9 @@
     "routines": "Routines",
     "usage": "Verbruik",
     "memory": "Geheugen",
+    "skills": "Skills",
+    "prompts": "Prompts",
+    "mcp": "MCP-servers",
     "settings": "Instellingen",
     "accounts": "Accounts",
     "update": "Bijwerken"
@@ -615,16 +618,13 @@
     }
   },
   "memory": {
-    "new": "Nieuw blok",
-    "newTitle": "Nieuw geheugenblok",
-    "editTitle": "Geheugenblok bewerken",
+    "new": "Nieuw geheugen",
+    "newTitle": "Nieuw geheugen",
+    "editTitle": "Geheugen bewerken",
     "create": "Aanmaken",
-    "intro": "Geheugenblokken zijn tekst die elke sessie kent, op elke engine. Een blok geldt voor alle accounts (ook accounts die je later toevoegt) of voor de accounts die je kiest. Een wijziging telt vanaf het volgende bericht van een sessie.",
+    "intro": "Elke sessie krijgt het geheugen dat aan staat voor zijn account, op elke engine. Een wijziging telt vanaf het volgende bericht.",
     "emptyTitle": "Nog geen geheugen",
-    "empty": "Schrijf op wat elke sessie moet weten, bijvoorbeeld hoe je commits wilt:",
-    "exampleTitle": "Commits",
-    "exampleText": "Altijd een korte commit-message, geen beschrijving, geen co-author. Push nooit zelf.",
-    "useExample": "Begin met dit voorbeeld",
+    "empty": "Geheugen is tekst die elke sessie meekrijgt, zoals hoe je commit-messages wilt.",
     "enabled": "Aan",
     "allAccounts": "Alle accounts",
     "allHint": "ook accounts die je later toevoegt",
@@ -635,8 +635,8 @@
     "down": "Omlaag",
     "edit": "Bewerken",
     "delete": "Verwijderen",
-    "deleteTitle": "Geheugenblok verwijderen",
-    "confirmDelete": "Geheugenblok \"{title}\" verwijderen? Sessies krijgen het vanaf hun volgende bericht niet meer.",
+    "deleteTitle": "Geheugen verwijderen",
+    "confirmDelete": "\"{title}\" verwijderen? Sessies krijgen het vanaf hun volgende bericht niet meer.",
     "appliesOne": "{count} geheugenblok geldt voor deze sessie",
     "appliesMany": "{count} geheugenblokken gelden voor deze sessie",
     "f": {
@@ -644,7 +644,10 @@
       "titlePlaceholder": "bijv. Commits",
       "text": "Tekst",
       "textHint": "Gewone tekst of Markdown. Sessies krijgen de titel en de tekst.",
-      "accounts": "Accounts"
-    }
+      "accounts": "Accounts",
+      "textPlaceholder": "bijv. Altijd een korte commit-message, geen beschrijving. Push nooit zelf.",
+      "enabled": "Gebruiken in sessies"
+    },
+    "actions": "Meer acties"
   }
 }

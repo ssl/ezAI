@@ -83,6 +83,7 @@ export const ICONS = {
   pause: '<path d="M9 6v12M15 6v12"/>',
   code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
   chat: '<path d="M5 5h14v10H9l-4 4z"/>',
+  plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.2 2.5 13.8 0 16M12 4c-2.5 2.2-2.5 13.8 0 16"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
   forward: '<path d="m9 6 6 6-6 6"/>',
@@ -92,10 +93,12 @@ export const ICONS = {
   minusCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
   archive: '<path d="M4 8h16v11H4zM3 4h18v4H3zM10 12h4"/>',
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  skill: '<path d="M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/>',
+  prompt: '<path d="M5 5h14v10H9l-4 4z"/><path d="m13.5 7.5-3 5"/>',
 };
 
 // i18n
-export const I18N_NAMESPACES = ['files', 'models', 'usage', 'routines', 'agents', 'notify'];
+export const I18N_NAMESPACES = ['files', 'models', 'usage', 'routines', 'agents', 'notify', 'skills', 'prompts', 'mcp'];
 /** @typedef {Record<string, unknown>} I18nDict */
 /** @type {I18nDict} */
 let dict = {};

@@ -74,6 +74,8 @@ export class AgentRuntime implements Runtime {
       input.effort,
       input.credentialVersion ?? 0,
       memoryKey(input.memory),
+      input.mcpKey ?? null,
+      input.skills ?? null,
     ]);
     let slot = this.slots.get(input.sid);
     if (slot && (slot.key !== key || slot.conn.closed)) {

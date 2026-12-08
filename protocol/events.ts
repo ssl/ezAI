@@ -4,6 +4,7 @@ import type {
   AgentJob,
   AgentTask,
   ErrorCode,
+  McpServer,
   MemoryBlock,
   MessagePart,
   ModelPullProgress,
@@ -11,12 +12,14 @@ import type {
   Profile,
   ProfileLimits,
   Routine,
+  SavedPrompt,
   Scope,
   SessionGoal,
   SessionInfo,
   SessionMessage,
   SessionUsage,
   Settings,
+  Skill,
   TaskInfo,
   UpdatePhase,
   UpdateStatus,
@@ -73,6 +76,15 @@ export interface EventPayloads {
   // memory
   /** Every block, in order, after any change (also when a removed account left a block's scope). */
   'memory.updated': { blocks: MemoryBlock[] };
+
+  // MCP servers
+  /** Every server, after any change (also when a removed account left a server's scope). */
+  'mcp.updated': { servers: McpServer[] };
+
+  // skills and saved prompts
+  /** The whole list after a change made through ezAI. */
+  'skills.updated': { skills: Skill[] };
+  'prompts.updated': { prompts: SavedPrompt[] };
 
   // settings
   'settings.updated': { settings: Settings };

@@ -76,6 +76,13 @@ function startTurn(
       const browser = app.services.browser;
       const keepsProcess = ownsTranscript(ctx, cur);
       const memory = app.services.memory?.textFor(cur.profileId);
+      // a chat has no tools, so no MCP servers either
+      const mcp = cur.kind === 'code' ? app.services.mcp : undefined;
+      const mcpKey = mcp?.keyFor(cur.profileId);
+      // ACP has no skills, a chat runs without them
+      const skills = cur.kind === 'code' && engineOf(profile) !== 'acp' ? app.services.skills : undefined;
+      const skillsKey = skills?.keyFor(cur.profileId);
+      const skillsOff = skills?.offFor(cur.profileId) ?? [];
       const input: TurnInput = {
         sid: id,
         kind: cur.kind,
@@ -87,6 +94,10 @@ function startTurn(
         ...(images?.length ? { images } : {}),
         ...(messageId ? { messageId } : {}),
         ...(memory ? { memory } : {}),
+        ...(mcpKey ? { mcpKey } : {}),
+        ...(mcp ? { mcpServers: () => mcp.launchFor(cur.profileId) } : {}),
+        ...(skillsKey ? { skills: skillsKey } : {}),
+        ...(skillsOff.length ? { skillsOff } : {}),
         sdkSessionId: cur.sdkSessionId,
         configDir: profiles.configDirFor(cur.profileId),
         credentialVersion: profiles.credentialVersion(cur.profileId),

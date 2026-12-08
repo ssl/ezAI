@@ -42,7 +42,7 @@ import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
 import { Ollama, type OllamaModelFacts } from '../lib/ollama.ts';
 import { isWithin } from '../lib/paths.ts';
-import { agentCommand, PROVIDERS } from '../lib/providers.ts';
+import { agentCommand, engineOf, PROVIDERS } from '../lib/providers.ts';
 import { acpSignedIn } from '../sessions/acp-runtime.ts';
 import { resolveClaudeBinary } from '../sessions/claude-runtime.ts';
 import { codexAccount, codexModels } from '../sessions/codex-runtime.ts';
@@ -333,6 +333,15 @@ function createProfilesService(app: App): ProfilesService & ModelLists {
     const { protocol, baseUrl } = apiSettingsOf(p);
     return { protocol, baseUrl, key, auth: protocol === 'openai' ? 'bearer' : def.auth, images: def.images, maxTokens: def.maxTokens };
   };
+  /** Accounts of one kind may share a dir (Ollama, Claude accounts that are not isolated). */
+  const dirOf = (p: ProfileConfig): string =>
+    p.type === 'ollama'
+      ? ollamaConfigDir()
+      : p.type === 'chatgpt' || p.type === 'google' || p.type === 'api'
+        ? join(ezaiHome(), `${p.type}-${p.id}`)
+        : p.isolated
+          ? join(ezaiHome(), `claude-${p.id}`)
+          : resolve(expandHome(app.config.claudeConfigDir));
   const svc: ProfilesService & ModelLists = {
     credentialVersion: (id) => versions.get(id) ?? 0,
     list: () => app.config.profiles,
@@ -343,16 +352,12 @@ function createProfilesService(app: App): ProfilesService & ModelLists {
     },
     configDirFor(id) {
       const p = svc.get(id);
-      const dir =
-        p.type === 'ollama'
-          ? ollamaConfigDir()
-          : p.type === 'chatgpt' || p.type === 'google' || p.type === 'api'
-            ? join(ezaiHome(), `${p.type}-${p.id}`)
-            : p.isolated
-              ? join(ezaiHome(), `claude-${p.id}`)
-              : resolve(expandHome(app.config.claudeConfigDir));
+      const dir = dirOf(p);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      syncGlobalSkills(skillsDir(), dir);
+      // Claude Code reads CLAUDE_CONFIG_DIR/skills, Codex CODEX_HOME/skills; the Google agent has no skills
+      const sharing = app.config.profiles.filter((x) => engineOf(x) !== 'acp' && dirOf(x) === dir).map((x) => x.id);
+      if (app.services.skills) app.services.skills.sync(dir, sharing);
+      else syncGlobalSkills(skillsDir(), dir, () => sharing.length > 0);
       return dir;
     },
     defaultModel(id, kind = 'code') {

@@ -37,6 +37,9 @@
     "routines": "Routines",
     "usage": "Usage",
     "memory": "Memory",
+    "skills": "Skills",
+    "prompts": "Prompts",
+    "mcp": "MCP servers",
     "settings": "Settings",
     "accounts": "Accounts",
     "update": "Update"
@@ -615,16 +618,13 @@
     }
   },
   "memory": {
-    "new": "New block",
-    "newTitle": "New memory block",
-    "editTitle": "Edit memory block",
+    "new": "New memory",
+    "newTitle": "New memory",
+    "editTitle": "Edit memory",
     "create": "Create",
-    "intro": "Memory blocks are text every session knows, on every engine. A block applies to all accounts (also ones you add later) or to the accounts you pick. A change counts from the next message of a session.",
+    "intro": "Every session gets the memory that is on for its account, on every engine. A change counts from the next message.",
     "emptyTitle": "No memory yet",
-    "empty": "Write down what every session should know, for example how you want commits:",
-    "exampleTitle": "Commits",
-    "exampleText": "Always a short commit message, no description, no co-author. Never push yourself.",
-    "useExample": "Start from this example",
+    "empty": "Memory is text every session gets, such as how you want commit messages written.",
     "enabled": "On",
     "allAccounts": "All accounts",
     "allHint": "also accounts added later",
@@ -635,8 +635,8 @@
     "down": "Move down",
     "edit": "Edit",
     "delete": "Delete",
-    "deleteTitle": "Delete memory block",
-    "confirmDelete": "Delete memory block \"{title}\"? Sessions no longer get it from their next message.",
+    "deleteTitle": "Delete memory",
+    "confirmDelete": "Delete \"{title}\"? Sessions no longer get it from their next message.",
     "appliesOne": "{count} memory block applies to this session",
     "appliesMany": "{count} memory blocks apply to this session",
     "f": {
@@ -644,7 +644,10 @@
       "titlePlaceholder": "e.g. Commits",
       "text": "Text",
       "textHint": "Plain text or Markdown. Sessions get the title and the text.",
-      "accounts": "Accounts"
-    }
+      "accounts": "Accounts",
+      "textPlaceholder": "e.g. Always a short commit message, no description. Never push yourself.",
+      "enabled": "Use in sessions"
+    },
+    "actions": "More actions"
   }
 }

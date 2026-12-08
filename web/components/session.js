@@ -35,7 +35,10 @@ import { createWorkingRow } from './session/working-row.js';
 export function sessionView(params, outlet, ctx) {
   const id = params.id ?? ''; // the route always carries it
   const { client, state, store } = ctx;
-  const data = createSessionData(() => state.get().profiles ?? []);
+  const data = createSessionData(
+    () => state.get().profiles ?? [],
+    () => state.get().prompts,
+  );
   let disposed = false;
   let loadSeq = 0;
   /** Whether the session has been drawn once. */

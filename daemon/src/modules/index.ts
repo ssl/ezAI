@@ -4,11 +4,14 @@ import { agentsModule } from './agents.ts';
 import { browserModule } from './browser.ts';
 import { auditModule, settingsModule, storeModule } from './core-modules.ts';
 import { filesModule } from './files.ts';
+import { mcpModule } from './mcp.ts';
 import { memoryModule } from './memory.ts';
 import { modelsModule } from './models.ts';
 import { profilesModule } from './profiles.ts';
+import { promptsModule } from './prompts.ts';
 import { routinesModule } from './routines.ts';
 import { sessionsModule } from './sessions.ts';
+import { skillsModule } from './skills.ts';
 import { tasksModule } from './tasks.ts';
 import { themesModule } from './themes.ts';
 import { updateModule } from './update.ts';
@@ -22,6 +25,9 @@ export const MODULES: Module[] = [
   profilesModule,
   accountsModule,
   memoryModule,
+  mcpModule,
+  skillsModule,
+  promptsModule,
   browserModule,
   sessionsModule,
   themesModule,

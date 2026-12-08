@@ -16,6 +16,7 @@ import {
   type SessionMessage,
 } from '../../../protocol/index.ts';
 import { isRecord } from '../lib/guards.ts';
+import type { McpLaunch, McpRemoteLaunch, McpStdioLaunch } from '../lib/mcp-client.ts';
 import type { Engine } from '../lib/providers.ts';
 import type { ToolContent, ToolResult } from '../sessions/browser-tools.ts';
 import type { ApprovalDecision, ApprovalRequest, Runtime, SessionHost, TurnInput, UsageData } from '../sessions/runtime.ts';
@@ -23,8 +24,8 @@ import type { ApprovalDecision, ApprovalRequest, Runtime, SessionHost, TurnInput
 /** Raised when the meaning of a frame changes. `hello`, `hello.ok` and `shutdown` (layer 0) never change, so a daemon can always tell a host of another version to stop. */
 export const HOST_PROTO = 1;
 
-/** A turn's input without the three members that are functions, which the host builds itself. */
-export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer'>;
+/** A turn's input without the members that are functions, which the host builds itself. */
+export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers'>;
 
 export interface WireError {
   code?: ErrorCode;
@@ -59,12 +60,15 @@ export interface ReqParams {
   approval: ApprovalRequest;
   env: Record<string, never>;
   'browser.tool': { name: string; args: unknown };
+  mcp: Record<string, never>;
 }
 export interface ReqResults {
   approval: ApprovalDecision;
   /** Holds the account's credentials: the host hands it to the engine and keeps it nowhere. */
   env: Record<string, string>;
   'browser.tool': ToolResult;
+  /** Holds the secrets of the user's MCP servers, kept nowhere either. */
+  mcp: McpLaunch[];
 }
 export type ReqMethod = keyof ReqParams;
 
@@ -322,6 +326,9 @@ const isTurnInput = obj<WireTurnInput>({
   images: opt(list(isImage)),
   messageId: opt(isString),
   memory: opt(isString),
+  mcpKey: opt(isString),
+  skills: opt(isString),
+  skillsOff: opt(list(isString)),
   effort: among(EFFORTS),
   browser: isBoolean,
   autoAllowTools: opt(list(isString)),
@@ -367,12 +374,30 @@ const isReq = variants<'method', ReqFrame>('method', {
     method: exactly('browser.tool'),
     params: obj({ name: isString, args: isAnything }),
   }),
+  mcp: obj({ t: exactly('req'), id: isCount, method: exactly('mcp'), params: isEmpty }),
 });
 /** What the host accepts as the answer to each of its requests. */
 export const reqResultGuards: { [M in ReqMethod]: Guard<ReqResults[M]> } = {
   approval: obj<ApprovalDecision>({ allow: isBoolean, remember: opt(exactly('session')), updatedInput: opt(isObject) }),
   env: isStringMap,
   'browser.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
+  mcp: list(
+    either(
+      obj<McpStdioLaunch>({
+        name: isString,
+        transport: exactly('stdio'),
+        command: isString,
+        args: list(isString),
+        env: isStringMap,
+      }),
+      obj<McpRemoteLaunch>({
+        name: isString,
+        transport: oneOf({ http: true, sse: true }),
+        url: isString,
+        headers: isStringMap,
+      }),
+    ),
+  ),
 };
 
 const isCall = variants<'method', CallFrame>('method', {

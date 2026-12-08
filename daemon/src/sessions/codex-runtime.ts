@@ -1,6 +1,7 @@
 // ChatGPT sessions run in OpenAI's Codex CLI (`codex app-server`). Codex keeps its own login in CODEX_HOME.
 import type { ModelOption, PermissionMode } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
+import { writeCodexMcp } from '../lib/codex-config.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
 import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
@@ -150,14 +151,27 @@ function codexLimitInfo(
   return Object.keys(windows).length ? { unifiedWindows: windows } : null;
 }
 
+/**
+ * `-c` overrides that switch skills off: Codex reads ~/.agents/skills (ezAI's default skills folder) on its own, so a skill that
+ * is off or meant for other accounts has to be named. A path selector matches the skill's real path, through any link.
+ */
+export function codexSkillArgs(off: string[] | undefined): string[] {
+  if (!off?.length) return [];
+  return ['-c', `skills.config=[${off.map((p) => `{path=${JSON.stringify(p)},enabled=false}`).join(',')}]`];
+}
+
 export async function openCodex(
   env: Record<string, string>,
   handlers: ConstructorParameters<typeof RpcPeer>[1],
   cwd?: string,
+  extraArgs: string[] = [],
 ): Promise<RpcPeer> {
   const cmd = agentCommand('chatgpt', env.PATH);
   if (!cmd) throw new ProtoErr('unavailable', `Codex CLI is not installed (run: ${PROVIDERS.chatgpt.install})`);
-  const peer = new RpcPeer({ command: cmd.command, args: [...cmd.args, ...PROTOCOL_ARGS.chatgpt], env, cwd, jsonrpc: false }, handlers);
+  const peer = new RpcPeer(
+    { command: cmd.command, args: [...cmd.args, ...extraArgs, ...PROTOCOL_ARGS.chatgpt], env, cwd, jsonrpc: false },
+    handlers,
+  );
   try {
     await peer.request('initialize', { clientInfo: { name: 'ezai', title: 'ezAI', version: PACKAGE_VERSION } });
     peer.notify('initialized');
@@ -218,14 +232,18 @@ class CodexConnection implements AgentConnection {
   }
 
   async open(input: TurnInput, sink: TurnSink): Promise<void> {
+    const env = await input.env();
+    // the user's MCP servers go into the account's config.toml before Codex reads it; their secrets only into Codex's env
+    const mcpEnv = input.mcpServers && env.CODEX_HOME ? writeCodexMcp(env.CODEX_HOME, await input.mcpServers()) : {};
     this.peer = await openCodex(
-      await input.env(),
+      { ...env, ...mcpEnv },
       {
         notification: (method, params) => this.onNotification(method, params),
         request: (method, params) => this.onRequest(method, params),
         exit: (error) => this.cur?.done(error),
       },
       input.cwd ?? undefined,
+      codexSkillArgs(input.skillsOff),
     );
     const policy = codexPolicy(input.permissionMode);
     const params = {
@@ -420,6 +438,7 @@ class CodexConnection implements AgentConnection {
   private async onRequest(method: string, params: unknown): Promise<unknown> {
     const p = isRecord(params) ? params : {};
     const t = this.cur;
+    if (method === 'mcpServer/elicitation/request') return this.onElicitation(t, p);
     const command = method === 'item/commandExecution/requestApproval';
     if (!command && method !== 'item/fileChange/requestApproval') throw new RpcError(-32601, `ezAI does not support ${method}`);
     if (!t) return { decision: 'decline' };
@@ -441,7 +460,30 @@ class CodexConnection implements AgentConnection {
     // "for this session" is a rule ezAI keeps itself: Codex would remember more than that rule covers
     return { decision: decision.allow ? 'accept' : 'decline' };
   }
+
+  /**
+   * Codex asks to approve an MCP tool call (`default_tools_approval_mode = "prompt"`, see lib/codex-config.ts) as an elicitation
+   * marked in `_meta`. It goes through ezAI's approval as `mcp__<server>__<tool>`, so allow rules apply. Other elicitations
+   * (a server asking the user for input) are declined: ezAI has no form for them.
+   */
+  private async onElicitation(t: Turn | null, p: Record<string, unknown>): Promise<unknown> {
+    const decline = { action: 'decline', content: null };
+    const meta = isRecord(p._meta) ? p._meta : {};
+    if (!t || meta.codex_approval_kind !== MCP_APPROVAL) return decline;
+    const server = str(p.serverName) ?? str(meta.server_name) ?? '';
+    // the call is the newest MCP item of this server that has not ended; _meta may name it as well
+    const item = [...this.items.values()]
+      .reverse()
+      .find((i) => i.type === 'mcpToolCall' && i.server === server && i.status !== 'completed' && i.status !== 'failed');
+    const tool = str(meta.tool_name) ?? str(meta.toolName) ?? item?.tool ?? 'tool';
+    const input = meta.tool_params ?? meta.arguments ?? item?.arguments ?? {};
+    const decision = await t.sink.approval({ tool: `mcp__${server}__${tool}`, input });
+    return decision.allow ? { action: 'accept', content: {} } : decline;
+  }
 }
+
+/** The `_meta` Codex puts on the elicitation that asks to approve an MCP tool call. */
+const MCP_APPROVAL = 'mcp_tool_call';
 
 function toolCall(item: CodexItem | undefined): { name: string; input: unknown; result: string } | null {
   switch (item?.type) {

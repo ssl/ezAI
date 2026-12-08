@@ -1,12 +1,16 @@
 // What a session view knows. Its parts read it; only ../session.js writes it.
 import { kindsFor, usable } from '../../core/accounts-data.js';
 import { headlineWindow, pct, relReset, shownWindows, windowLabel } from '../../core/limits.js';
+import { expandPrompt, promptsFor, withPrompts } from '../../core/prompts.js';
 import { commandList } from './commands.js';
 
 /** @typedef {ReturnType<typeof createSessionData>} SessionData */
 
-/** @param {() => Profile[]} profiles */
-export function createSessionData(profiles) {
+/**
+ * @param {() => Profile[]} profiles
+ * @param {() => SavedPrompt[] | null} [prompts] the saved prompts of every account
+ */
+export function createSessionData(profiles, prompts = () => []) {
   /** Null until the first load; never null again after that. @type {Session | null} */
   let session = null;
   /** The status before the last change of the session. @type {SessionStatus} */
@@ -91,7 +95,9 @@ export function createSessionData(profiles) {
     transferTargets: () => profiles().filter((p) => p.id !== session?.profileId && usable(p) && kindsFor(p)[session?.kind ?? 'code'].ok),
     /** The model option of the session, when the account lists it. */
     currentModel: () => models.find((m) => m.id === session?.model) ?? null,
-    commands: () => commandList({ claude: isClaude(), custom: customCommands }),
+    commands: () => withPrompts(commandList({ claude: isClaude(), custom: customCommands }), promptsFor(prompts(), session?.profileId)),
+    /** What a typed line sends: a saved prompt's /name becomes its text; null when it calls none. */
+    expand: (/** @type {string} */ text) => expandPrompt(text, promptsFor(prompts(), session?.profileId)),
     /** Every limit window of the account of this session, one per line. */
     limitTitle() {
       const windows = ownWindows() ?? [];
