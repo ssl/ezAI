@@ -1,0 +1,208 @@
+// The Electron app against the e2e daemon.
+
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { _electron as electron, expect, test } from '@playwright/test';
+import { CDP_PORT, E2E_DIR, E2E_HOST, E2E_URL } from './env.ts';
+import { e2eInfo, setFolder } from './helpers.ts';
+
+const require = createRequire(import.meta.url);
+
+/** `require('electron')` in plain Node resolves to the path of the Electron binary. */
+const electronPath: string = require('electron');
+
+/** The part of `window.ezaiDesktop` these tests call (the web types do not cover e2e). */
+type Bridge = {
+  browser: {
+    activate(sid: string, tabId: string): Promise<void>;
+    closeTab(sid: string, tabId: string): Promise<void>;
+    tabs(sid: string): Promise<unknown>;
+  };
+};
+
+/** Starts the desktop app against the e2e daemon, on the given profile folder; `switches` are extra Chromium switches. */
+const launch = (userData: string, switches: string[] = []) =>
+  electron.launch({
+    executablePath: electronPath,
+    args: ['desktop/main.cjs', ...switches],
+    env: {
+      ...process.env,
+      EZAI_URL: E2E_URL,
+      EZAI_TOKEN: e2eInfo().token,
+      EZAI_DESKTOP_CDP_PORT: String(CDP_PORT),
+      // the app is single-instance per profile folder, and an installed ezAI may be running
+      EZAI_DESKTOP_USER_DATA: userData,
+    },
+  });
+
+let userData = '';
+test.beforeEach(() => {
+  mkdirSync(E2E_DIR, { recursive: true });
+  userData = mkdtempSync(join(E2E_DIR, 'desktop-'));
+});
+test.afterEach(() => {
+  rmSync(userData, { recursive: true, force: true });
+});
+
+test('desktop app: session with browser shows a native view; URL bar drives it; daemon binding works', async () => {
+  const app = await launch(userData);
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    expect(await win.evaluate(() => !!(window as Window & { ezaiDesktop?: { browser?: unknown } }).ezaiDesktop?.browser)).toBe(true);
+    await win.evaluate(() => {
+      location.hash = '#/new';
+    });
+    await win.locator('[data-part="ns-profile"]').click();
+    await win.locator('[data-part="choice-row"][data-value="personal"]').click();
+    await setFolder(win, e2eInfo().work);
+    await win.locator('[data-part="ns-prompt"]').fill('desktop browser');
+    await win.locator('[data-part="ns-submit"]').click();
+    await expect(win.locator('[data-part="message-assistant"]').last()).toContainText('Echo: desktop browser');
+    await win.locator('[data-part="browser-toggle"]').click();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    await expect(pane).toBeVisible();
+    await expect(pane.locator('[data-part="browser-stage"]')).toBeVisible();
+    await expect(pane.locator('[data-part="browser-error"]')).toHaveText('');
+    await pane.locator('[data-part="browser-url"]').fill(`${E2E_HOST}/healthz`);
+    await pane.locator('[data-part="browser-url"]').press('Enter');
+    await expect
+      .poll(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())), { timeout: 15_000 })
+      .toContain(`${E2E_URL}/healthz`);
+    await expect(pane.locator('[data-part="browser-url"]')).toHaveValue(`${E2E_URL}/healthz`);
+    await expect(pane.locator('[data-part="browser-tab"]')).toHaveCount(1);
+    await pane.locator('[data-part="browser-tab-new"]').click();
+    await expect(pane.locator('[data-part="browser-tab"]')).toHaveCount(2);
+    await expect(pane.locator('[data-part="browser-tab"][data-active="true"]')).toHaveCount(1);
+    await expect(pane.locator('[data-part="browser-url"]')).toHaveValue('');
+    await pane.locator('[data-part="browser-tab-select"]').first().click();
+    await expect(pane.locator('[data-part="browser-url"]')).toHaveValue(`${E2E_URL}/healthz`);
+    await pane.locator('[data-part="browser-tab"]').nth(1).locator('[data-part="browser-tab-close"]').click();
+    await expect(pane.locator('[data-part="browser-tab"]')).toHaveCount(1);
+    const stage = await pane.locator('[data-part="browser-stage"]').boundingBox();
+    const bounds = await app.evaluate(({ BrowserWindow }) => {
+      const v = BrowserWindow.getAllWindows()[0]?.contentView.children.find((c) => c.getVisible?.());
+      return v ? v.getBounds() : null;
+    });
+    expect(bounds).not.toBeNull();
+    if (!bounds || !stage) throw new Error('the native view or the stage has no bounds');
+    expect(Math.abs(bounds.x - stage.x)).toBeLessThan(2);
+    expect(Math.abs(bounds.height - stage.height)).toBeLessThan(2);
+
+    // the native view is drawn above the page, so a toast has to sit beside it while the view stays up
+    await win.evaluate(() => {
+      const toast = document.createElement('div');
+      toast.dataset.part = 'toast';
+      toast.textContent = 'The model was switched';
+      document.querySelector('[data-part="toasts"]')?.append(toast);
+    });
+    const toast = win.locator('[data-part="toast"]');
+    await expect
+      .poll(async () => ((await toast.boundingBox())?.x ?? 1e9) + ((await toast.boundingBox())?.width ?? 0))
+      .toBeLessThanOrEqual(bounds.x);
+    const shown = await app.evaluate(({ BrowserWindow }) => {
+      const v = BrowserWindow.getAllWindows()[0]?.contentView.children.find((c) => c.getVisible?.());
+      return v ? v.getBounds() : null;
+    });
+    expect(shown).toEqual(bounds);
+  } finally {
+    await app.close();
+  }
+});
+
+test('desktop app: permissions are denied unless the app uses them; asking about an unknown session creates nothing', async () => {
+  const app = await launch(userData);
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    const state = (name: string) =>
+      win.evaluate(async (n) => (await navigator.permissions.query({ name: n as PermissionName })).state, name);
+    expect(await state('geolocation')).toBe('denied');
+    expect(await state('camera')).toBe('denied');
+    expect(await state('notifications')).toBe('granted');
+    // a session nobody opened has no tabs, and activating one there must not create an entry
+    const tabs = await win.evaluate(async () => {
+      const d = (window as Window & { ezaiDesktop?: Bridge }).ezaiDesktop;
+      if (!d) throw new Error('no desktop bridge');
+      await d.browser.activate('no-such-session', 't1');
+      await d.browser.closeTab('no-such-session', 't1');
+      return d.browser.tabs('no-such-session');
+    });
+    expect(tabs).toEqual({ active: null, tabs: [] });
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.contentView.children.length ?? -1)).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('desktop app: a second start on the same profile folder quits and leaves the first running', async () => {
+  const app = await launch(userData);
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    // the second instance quits either before Playwright has hold of it (launch rejects) or right after
+    const second = await launch(userData).catch(() => null);
+    if (second) {
+      try {
+        await second.waitForEvent('close', { timeout: 15_000 });
+      } catch (e) {
+        await second.close();
+        throw e;
+      }
+    }
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+/** One request to the debugging port with the given headers; the status, 101 when it became a WebSocket. */
+const cdpStatus = (path: string, headers: Record<string, string>) =>
+  new Promise<number>((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: CDP_PORT, path, headers, agent: false }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('upgrade', (_res, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+test('desktop app: the debugging port is for this machine and not for web pages, whatever switches the app was started with', async () => {
+  const app = await launch(userData, ['--remote-allow-origins=*', '--remote-debugging-address=0.0.0.0']);
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    const switches = await app.evaluate(({ app: a }) => ({
+      port: a.commandLine.getSwitchValue('remote-debugging-port'),
+      address: a.commandLine.getSwitchValue('remote-debugging-address'),
+      origins: a.commandLine.hasSwitch('remote-allow-origins'),
+    }));
+    expect(switches).toEqual({ port: String(CDP_PORT), address: '127.0.0.1', origins: false });
+
+    // DNS rebinding: a request with a foreign Host header gets nothing
+    expect(await cdpStatus('/json/list', { Host: `127.0.0.1:${CDP_PORT}` })).toBe(200);
+    expect(await cdpStatus('/json/list', { Host: `evil.example:${CDP_PORT}` })).toBe(500);
+    // a WebSocket from a page carries an Origin and is refused; the daemon sends none
+    const targets: { webSocketDebuggerUrl: string }[] = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+    const path = new URL(targets[0]?.webSocketDebuggerUrl ?? '').pathname;
+    const upgrade = {
+      Connection: 'Upgrade',
+      Upgrade: 'websocket',
+      'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    };
+    for (const origin of ['https://evil.example', 'http://localhost:3000', E2E_URL]) {
+      expect(await cdpStatus(path, { ...upgrade, Origin: origin }), origin).toBe(403);
+    }
+    expect(await cdpStatus(path, upgrade)).toBe(101);
+  } finally {
+    await app.close();
+  }
+});
