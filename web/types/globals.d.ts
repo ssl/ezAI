@@ -1,8 +1,15 @@
 // The bridge desktop/preload.cjs exposes; absent in a normal browser.
 // desktop/tsconfig.json checks preload.cjs and main.cjs against these types, so the two sides cannot drift apart.
+/** An alert or confirm a page waits on; the panel shows it in place of the view. */
+interface EzaiBrowserDialog {
+  id: number;
+  type: 'alert' | 'confirm';
+  message: string;
+  origin: string;
+}
 interface EzaiBrowserTabs {
   active: string | null;
-  tabs: { id: string; url: string; title: string }[];
+  tabs: { id: string; url: string; title: string; dialog?: EzaiBrowserDialog | null }[];
 }
 interface EzaiBrowserAttached extends EzaiBrowserTabs {
   tabId: string;
@@ -27,6 +34,8 @@ interface EzaiDesktopBrowser {
   activate(sid: string, tabId: string): Promise<void>;
   closeTab(sid: string, tabId: string): Promise<void>;
   close(sid: string): Promise<void>;
+  /** Absent in a desktop app from before the panel showed page dialogs. */
+  answerDialog?(sid: string, tabId: string, id: number, accept: boolean): Promise<void>;
   onTabs(fn: (state: EzaiBrowserTabs & { sid: string }) => void): () => void;
   onState(fn: (state: EzaiBrowserState) => void): () => void;
 }
@@ -51,6 +60,7 @@ interface EzaiInvokeChannels {
   'ezai:browser-close-tab': (sid: string, tabId: string) => void;
   'ezai:browser-nav': (sid: string, action: string, url?: string) => void;
   'ezai:browser-close': (sid: string) => void;
+  'ezai:browser-dialog': (sid: string, tabId: string, id: number, accept: boolean) => void;
 }
 /** ipcRenderer.send to ipcMain.on. */
 interface EzaiSendChannels {

@@ -197,17 +197,23 @@ export const COMMANDS: Record<string, Command> = {
     console.log('preflight ok');
     return 0;
   },
-  /** The token goes in the URL fragment, which is never sent to the server. */
+  /** The token goes in the URL fragment, which is never sent to the server, and never on a command line, which other users can read. */
   async open() {
     const url = localUrl(loadConfig());
+    const refusal = await (await import('./lib/listener.ts')).tokenRefusal(url);
+    if (refusal) {
+      console.error(refusal);
+      return 1;
+    }
+    const { openPage } = await import('./lib/open-page.ts');
+    const page = openPage(ezaiHome(), `${url}/#token=${encodeURIComponent(mainToken())}`);
     const { spawn } = await import('node:child_process');
-    const opener = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [`${url}/#token=${mainToken()}`], {
-      stdio: 'ignore',
-      detached: true,
-    });
+    const opener = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [page.path], { stdio: 'ignore', detached: true });
     opener.on('error', () => console.error(`could not open a browser; open ${url}/#token=… yourself (ezai token prints the token)`));
     opener.on('spawn', () => console.log(`opened ${url}`));
     opener.unref();
+    await page.removed;
+    return 0;
   },
   async desktop() {
     const { launchDesktop } = await import('./lib/desktop.ts');
@@ -226,11 +232,13 @@ export const COMMANDS: Record<string, Command> = {
     }
     const token = rotateMainToken();
     console.log(token);
+    const config = loadConfig();
+    const refusal = await (await import('./lib/listener.ts')).tokenRefusal(localUrl(config));
     // stderr, so stdout stays the token alone
     console.error(
-      (await signIn(loadConfig(), token))
+      !refusal && (await signIn(config, token))
         ? 'The running daemon closed every connection made with the old token.'
-        : 'No daemon answered on the configured port. One on another port refuses the old token from now on, and closes its open connections at the next sign-in.',
+        : `${refusal ?? 'No daemon answered on the configured port.'} A daemon refuses the old token from now on, and closes its open connections at the next sign-in.`,
     );
   },
   async status() {

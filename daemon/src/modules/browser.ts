@@ -3,6 +3,7 @@
 import type { App, Module } from '../core/app.ts';
 import { buildBrowserMcp, READ_ONLY_BROWSER_TOOLS, type ToolResult } from '../sessions/browser-tools.ts';
 import { createConnections, type PWPage } from './browser/connections.ts';
+import { createDialogs } from './browser/dialogs.ts';
 import { registerBrowserOps } from './browser/ops.ts';
 import { createTabs } from './browser/tabs.ts';
 import { createToolCaller } from './browser/tools.ts';
@@ -27,7 +28,8 @@ export const browserModule: Module = {
   init(app: App) {
     // the callback only runs once a browser is up, long after `tabs` exists
     const connections = createConnections((kind) => tabs.dropAll(kind === 'desktop'));
-    const tabs = createTabs(app, () => connections.headless());
+    const dialogs = createDialogs();
+    const tabs = createTabs(app, () => connections.headless(), dialogs);
     app.onStop(() => connections.close());
 
     app.bus.on('session.deleted', (e: { id: string }) => {
@@ -35,7 +37,7 @@ export const browserModule: Module = {
     });
     registerBrowserOps(app, tabs, connections);
 
-    const callTool = createToolCaller(app, tabs);
+    const callTool = createToolCaller(app, tabs, dialogs);
 
     app.services.browser = {
       autoAllowed: READ_ONLY_BROWSER_TOOLS,

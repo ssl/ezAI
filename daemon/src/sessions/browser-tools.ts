@@ -80,6 +80,11 @@ export function browserToolSpecs(z: Zod) {
       description: 'Wait for text to appear (max 30 s) or a number of ms.',
       shape: { text: z.string().optional(), ms: z.number().optional() },
     },
+    dialog: {
+      description:
+        'Answer the next JavaScript dialog of the side browser (confirm, prompt or leave-page), or one open now: accept=true clicks OK, with text for a prompt; false cancels. Holds for your next browser tool call. Unanswered, such dialogs are dismissed and alerts accepted.',
+      shape: { accept: z.boolean(), text: z.string().optional() },
+    },
     tabs: { description: 'List the open tabs of the side browser and which one the other tools act on.', shape: {} },
     new_tab: {
       description: 'Open a new tab (optionally at a URL) and make it the current one. Use it to keep one page while you look at another.',

@@ -16,6 +16,16 @@ test.describe('login', () => {
     await expect(page.locator('[data-part="app"]')).toBeVisible();
   });
 
+  test('a token link the daemon refuses leaves the stored token in place', async ({ page }) => {
+    await login(page);
+    await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
+    await page.goto('/#token=planted-by-a-site');
+    await page.reload();
+    await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
+    await expect(page).not.toHaveURL(/token=/);
+    expect(await page.evaluate(() => localStorage.getItem('ezai:token'))).toBe(e2eInfo().token);
+  });
+
   test('wrong token shows an error', async ({ page }) => {
     await page.goto('/');
     await page.locator('#token').fill('definitely-wrong');

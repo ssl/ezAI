@@ -448,7 +448,8 @@
     "tabs": "Tabs",
     "newTab": "New tab",
     "closeTab": "Close tab",
-    "resize": "Drag to resize, double-click to reset"
+    "resize": "Drag to resize, double-click to reset",
+    "dialogOk": "OK"
   },
   "pane": {
     "tabs": "Browser and open files",

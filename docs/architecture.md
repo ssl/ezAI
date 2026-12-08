@@ -81,3 +81,5 @@ A turn that is cut off again while it is being continued is not continued a seco
 | `~/.ezai/hosts/*.sock` | the socket of a session host |
 | `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events; read once by the next daemon and removed |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |
+| `~/.ezai/open-*.html` | the page `ezai open` hands the browser, which redirects to the app with the token; removed after 10 seconds |
+| `~/.ezai/skills-staged/<name>` | a skill installed from skills.sh or GitHub that was never turned on; moved into the skills folder when it is |

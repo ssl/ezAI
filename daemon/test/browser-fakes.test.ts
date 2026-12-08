@@ -81,7 +81,7 @@ test('a new headless tab reuses only the blank page the browser started with, an
     pages: () => pages,
     newPage: async () => blank(`new${++made}`),
   };
-  const tabs = createTabs(app, async () => ctx as never);
+  const tabs = createTabs(app, async () => ctx as never, { watch() {} });
   const first = await tabs.newHeadless('a');
   assert.equal(first.page, start);
   // a window the first tab's page opened is blank as well, and still reachable from that page

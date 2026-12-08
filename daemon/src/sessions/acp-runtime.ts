@@ -10,7 +10,7 @@ import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
 import { looksLikeLimit } from './claude-sdk-mapping.ts';
 import type { TurnInput, TurnSink } from './runtime.ts';
-import { filesInside, toolFilePaths } from './tool-paths.ts';
+import { editsInside, filesInside, toolFilePaths } from './tool-paths.ts';
 import { primePrompt } from './transfer.ts';
 
 // ACP messages come straight from the CLI, so the read* functions keep only the fields that have the expected type.
@@ -140,8 +140,10 @@ function readPermissionRequest(params: unknown): AcpPermissionRequest {
 }
 
 const AUTH_REQUIRED = -32000;
-/** Tool kinds that cannot change anything. */
-const READ_ONLY = new Set(['read', 'search', 'fetch', 'think']);
+/** Tool kinds that only read files: in plan they run unasked inside the working folder. */
+const READS = new Set(['read', 'search']);
+/** Tool kinds plan leaves to the user: a fetch can carry what a read found. */
+const PLAN_ASKS = new Set(['read', 'search', 'fetch']);
 const TOOL_NAMES: Record<string, string> = {
   read: 'Read',
   edit: 'Edit',
@@ -219,8 +221,8 @@ function mergeCall(known: AcpToolCall | undefined, update: AcpToolCall): AcpTool
   };
 }
 
-/** Every file an edit names lies inside `cwd`; false when it names none, or when its input has a shape whose files cannot be read. */
-function editInside(call: AcpToolCall, cwd: string | null): boolean {
+/** Every file a call names passes `inside`; false when it names none, or when its input has a shape whose files cannot be read. */
+function callInside(call: AcpToolCall, inside: (input: unknown) => boolean): boolean {
   const named = call.rawInput == null ? [] : toolFilePaths(call.rawInput);
   if (!named) return false;
   const paths = [
@@ -228,7 +230,7 @@ function editInside(call: AcpToolCall, cwd: string | null): boolean {
     ...(call.locations ?? []),
     ...(call.content ?? []).flatMap((c) => (c.type === 'diff' && c.path ? [c.path] : [])),
   ];
-  return paths.length > 0 && paths.every((p) => filesInside({ path: p }, cwd));
+  return paths.length > 0 && paths.every((p) => inside({ path: p }));
 }
 
 /** The user's MCP servers as session/new takes them. Every agent runs stdio servers; HTTP and SSE only one that says it can. */
@@ -423,11 +425,17 @@ class AcpConnection implements AgentConnection {
     if (!t || t.signal.aborted) return { outcome: { outcome: 'cancelled' } };
     const call = p.toolCall ? mergeCall(t.calls.get(p.toolCall.toolCallId), p.toolCall) : undefined;
     if (t.mode === 'bypass') return select('allow_once');
-    if (t.mode === 'plan') return READ_ONLY.has(call?.kind ?? '') ? select('allow_once') : select('reject_once', 'reject_always');
-    if (t.mode === 'accept-edits' && call?.kind === 'edit' && editInside(call, t.cwd)) return select('allow_once');
+    const callKind = call?.kind ?? '';
+    if (t.mode === 'plan') {
+      if (callKind === 'think' || (call && READS.has(callKind) && callInside(call, (i) => filesInside(i, t.cwd))))
+        return select('allow_once');
+      if (!PLAN_ASKS.has(callKind)) return select('reject_once', 'reject_always');
+    }
+    if (t.mode === 'accept-edits' && call && callKind === 'edit' && callInside(call, (i) => editsInside(i, t.cwd)))
+      return select('allow_once');
     const decision = await t.sink.approval({
       // the title is free text from the agent: a rule remembered under it would hold for any call with that title
-      tool: TOOL_NAMES[call?.kind ?? ''] ?? 'Tool',
+      tool: TOOL_NAMES[callKind] ?? 'Tool',
       input: call?.rawInput ?? { description: call?.title ?? '' },
     });
     if (t.signal.aborted) return { outcome: { outcome: 'cancelled' } };

@@ -9,7 +9,7 @@ import { PACKAGE_VERSION } from '../lib/package.ts';
 import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
 import type { TurnInput, TurnSink } from './runtime.ts';
-import { filesInside } from './tool-paths.ts';
+import { editsInside } from './tool-paths.ts';
 import { primePrompt } from './transfer.ts';
 
 // Codex app-server messages come straight from the CLI, so the read* functions keep only the fields that have the expected type.
@@ -443,7 +443,7 @@ class CodexConnection implements AgentConnection {
     if (!command && method !== 'item/fileChange/requestApproval') throw new RpcError(-32601, `ezAI does not support ${method}`);
     if (!t) return { decision: 'decline' };
     const item = this.items.get(str(p.itemId) ?? '');
-    if (!command && t.mode === 'accept-edits' && filesInside({ changes: item?.changes }, t.cwd)) return { decision: 'accept' };
+    if (!command && t.mode === 'accept-edits' && editsInside({ changes: item?.changes }, t.cwd)) return { decision: 'accept' };
     const cwd = str(p.cwd);
     const reason = str(p.reason);
     const request = command

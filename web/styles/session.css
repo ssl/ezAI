@@ -1698,6 +1698,40 @@ a[data-file] {
   min-height: 0;
   background: var(--ez-well);
 }
+[data-part="browser-stage"]:has([data-part="browser-dialog"]) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px 16px 16px;
+}
+[data-part="browser-dialog"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border: 1px solid var(--ez-border-strong);
+  border-radius: var(--ez-radius);
+  background: var(--ez-surface);
+  box-shadow: var(--ez-shadow);
+}
+[data-part="browser-dialog-origin"] {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-part="browser-dialog-message"] {
+  margin: 0;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-part="browser-dialog-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 [data-part="browser-web-note"] {
   display: flex;
   flex-direction: column;

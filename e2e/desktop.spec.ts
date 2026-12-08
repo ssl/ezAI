@@ -1,10 +1,10 @@
 // The Electron app against the e2e daemon.
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { chromium, _electron as electron, expect, test } from '@playwright/test';
 import { CDP_PORT, E2E_DIR, E2E_HOST, E2E_URL } from './env.ts';
 import { e2eInfo, setFolder } from './helpers.ts';
 
@@ -204,5 +204,107 @@ test('desktop app: the debugging port is for this machine and not for web pages,
     expect(await cdpStatus(path, upgrade)).toBe(101);
   } finally {
     await app.close();
+  }
+});
+
+test('desktop app: a page alert or confirm shows in the panel instead of freezing the app window', async () => {
+  test.setTimeout(90_000);
+  const site = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    const script =
+      req.url === '/alert'
+        ? 'alert("Saved.\\nAll good."); document.title = "after alert"'
+        : 'document.title = "answer " + confirm("Delete everything?")';
+    res.end(`<h1>Page</h1><script>setTimeout(() => { ${script} }, 300)</script>`);
+  });
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+  const address = site.address();
+  const page = `127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  const app = await launch(userData);
+  try {
+    // this test's own hold on the app would dismiss every dialog itself
+    app.context().on('dialog', () => {});
+    // Electron's own message box would be modal to the whole app
+    await app.evaluate(({ dialog }) => {
+      const g = globalThis as typeof globalThis & { boxes?: number };
+      g.boxes = 0;
+      dialog.showMessageBox = (async () => {
+        g.boxes = (g.boxes ?? 0) + 1;
+        return { response: 0, checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+    });
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    await win.evaluate(() => {
+      location.hash = '#/new';
+    });
+    await win.locator('[data-part="ns-profile"]').click();
+    await win.locator('[data-part="choice-row"][data-value="personal"]').click();
+    await setFolder(win, e2eInfo().work);
+    await win.locator('[data-part="ns-prompt"]').fill('page dialogs');
+    await win.locator('[data-part="ns-submit"]').click();
+    await expect(win.locator('[data-part="message-assistant"]').last()).toContainText('Echo: page dialogs');
+    await win.locator('[data-part="browser-toggle"]').click();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    const url = pane.locator('[data-part="browser-url"]');
+    const dlg = pane.locator('[data-part="browser-dialog"]');
+    const viewShown = () =>
+      app.evaluate(({ BrowserWindow }) => !!BrowserWindow.getAllWindows()[0]?.contentView.children.some((c) => c.getVisible?.()));
+    const viewTitle = () =>
+      app.evaluate(
+        ({ webContents }, host) =>
+          webContents
+            .getAllWebContents()
+            .find((w) => w.getURL().includes(host))
+            ?.getTitle(),
+        page,
+      );
+    const go = async (path: string) => {
+      await url.fill(`${page}${path}`);
+      await url.press('Enter');
+    };
+
+    await go('/confirm');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.locator('[data-part="browser-dialog-origin"]')).toHaveText(page);
+    await expect(dlg.locator('[data-part="browser-dialog-message"]')).toHaveText('Delete everything?');
+    expect(await viewShown()).toBe(false);
+    // the rest of the app takes clicks and typing meanwhile
+    await url.click();
+    await url.fill('typing works');
+    await expect(url).toHaveValue('typing works');
+    await dlg.locator('[data-part="browser-dialog-cancel"]').click();
+    await expect(dlg).toHaveCount(0);
+    await expect.poll(viewTitle).toBe('answer false');
+    await expect.poll(viewShown).toBe(true);
+
+    await go('/alert');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.locator('[data-part="browser-dialog-message"]')).toHaveText('Saved.\nAll good.');
+    await expect(dlg.locator('[data-part="browser-dialog-cancel"]')).toHaveCount(0);
+    await dlg.locator('[data-part="browser-dialog-ok"]').click();
+    await expect.poll(viewTitle).toBe('after alert');
+
+    // answered over CDP, as the daemon does while one of the agent's tools runs, the panel lets it go
+    const cdp = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
+    try {
+      const view = cdp
+        .contexts()
+        .flatMap((c) => c.pages())
+        .find((p) => p.url().includes(page));
+      if (!view) throw new Error('no browser view over CDP');
+      view.on('dialog', (d) => void setTimeout(() => d.accept().catch(() => {}), 1000));
+      await go('/confirm');
+      await expect(dlg).toBeVisible({ timeout: 15_000 });
+      await expect(dlg).toHaveCount(0, { timeout: 10_000 });
+      await expect.poll(viewTitle).toBe('answer true');
+      await expect.poll(viewShown).toBe(true);
+    } finally {
+      await cdp.close();
+    }
+    expect(await app.evaluate(() => (globalThis as typeof globalThis & { boxes?: number }).boxes)).toBe(0);
+  } finally {
+    await app.close();
+    site.close();
   }
 });

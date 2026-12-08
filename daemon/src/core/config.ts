@@ -72,6 +72,11 @@ export function skillsDir(): string {
   return process.env.EZAI_HOME ? join(ezaiHome(), 'skills') : join(homedir(), '.agents', 'skills');
 }
 
+/** Skills installed from skills.sh or GitHub wait here, switched off, until first turned on: Codex outside ezAI reads ~/.agents/skills itself. */
+export function stagedSkillsDir(): string {
+  return join(ezaiHome(), 'skills-staged');
+}
+
 function configPath(): string {
   return join(ezaiHome(), 'config.json');
 }

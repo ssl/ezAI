@@ -19,6 +19,7 @@ const {
   stageRect,
   tokenFor,
 } = require('./guards.cjs');
+const { tokenRefusal } = require('./listener.cjs');
 
 const DAEMON = process.env.EZAI_URL || 'http://127.0.0.1:7777';
 const CDP_PORT = Number(process.env.EZAI_DESKTOP_CDP_PORT || 9339);
@@ -50,6 +51,12 @@ const views = new Map();
 const metas = new Map();
 /** @type {(sid: string, tabId: string) => string} */
 const key = (sid, tabId) => `${sid}:${tabId}`;
+/**
+ * The alert or confirm a view's page waits on, by view key, while the app shows it in the panel.
+ * @type {Map<string, EzaiBrowserDialog & { answer(accept: boolean): void }>}
+ */
+const dialogs = new Map();
+let dialogSeq = 0;
 
 function token() {
   return tokenFor(DAEMON, process.env.EZAI_TOKEN, () => {
@@ -91,7 +98,13 @@ function tabsOf(sid) {
     active: m?.active ?? null,
     tabs: (m?.order ?? []).map((id) => {
       const wc = views.get(key(sid, id))?.webContents;
-      return { id, url: wc && !wc.isDestroyed() ? wc.getURL() : '', title: wc && !wc.isDestroyed() ? wc.getTitle() : '' };
+      const d = dialogs.get(key(sid, id));
+      return {
+        id,
+        url: wc && !wc.isDestroyed() ? wc.getURL() : '',
+        title: wc && !wc.isDestroyed() ? wc.getTitle() : '',
+        dialog: d ? { id: d.id, type: d.type, message: d.message, origin: d.origin } : null,
+      };
     }),
   };
 }
@@ -139,7 +152,8 @@ function layout(sid) {
   for (const id of m.order) {
     const v = views.get(key(sid, id));
     if (!v) continue;
-    const r = id === m.active ? m.rect : null;
+    // the panel shows the dialog of the page in the view's place
+    const r = id === m.active && !dialogs.has(key(sid, id)) ? m.rect : null;
     if (r) v.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
     v.setVisible(!!r);
   }
@@ -177,6 +191,7 @@ function viewFor(sid, tabId) {
     if (win && !win.isDestroyed() && mayOpenTab(metas.get(sid))) openTab(sid, url);
     return { action: 'deny' };
   });
+  panelDialogs(sid, tabId, wc);
   win.contentView.addChildView(v);
   views.set(key(sid, tabId), v);
   const m = metaOf(sid);
@@ -204,6 +219,71 @@ function openTab(sid, url, tabId) {
   return id;
 }
 
+/** Views whose debugger stays attached, to hear when someone else answered a dialog. @type {WeakSet<Electron.WebContents>} */
+const following = new WeakSet();
+
+/**
+ * Electron shows a page's alert or confirm as a message box modal to the whole app, which froze the app until it was answered.
+ * The panel shows it instead. `-run-dialog` is Electron's own event for these dialogs (lib/browser/api/web-contents.ts in Electron 45);
+ * its listener there is the one that opens the message box. prompt() throws in Electron's pages, and a leave-page dialog is
+ * answered by Electron itself (the page stays), so neither ever shows.
+ * @param {string} sid
+ * @param {string} tabId
+ * @param {Electron.WebContents} wc
+ */
+function panelDialogs(sid, tabId, wc) {
+  const k = key(sid, tabId);
+  const done = () => {
+    if (!dialogs.delete(k)) return;
+    layout(sid);
+    sendTabs(sid);
+  };
+  /** @type {NodeJS.EventEmitter} */ (wc).removeAllListeners('-run-dialog');
+  /** @type {NodeJS.EventEmitter} */ (wc).on(
+    '-run-dialog',
+    /** @type {(info: { frame?: { origin?: string } | null, dialogType: string, messageText: string }, callback: (ok: boolean, text: string) => void) => void} */
+    (info, callback) => {
+      dialogs.get(k)?.answer(false);
+      dialogs.set(k, {
+        id: ++dialogSeq,
+        type: info.dialogType === 'confirm' ? 'confirm' : 'alert',
+        message: String(info.messageText ?? '').slice(0, 10_000),
+        origin: String(info.frame?.origin ?? ''),
+        answer: (ok) => {
+          done();
+          if (!wc.isDestroyed()) callback(ok, '');
+        },
+      });
+      followDialogs(wc, done);
+      layout(sid);
+      sendTabs(sid);
+    },
+  );
+  /** @type {NodeJS.EventEmitter} */ (wc).on('-cancel-dialogs', done);
+  wc.once('destroyed', () => dialogs.delete(k));
+}
+
+/**
+ * The daemon may answer a dialog over CDP while the panel shows it; the panel then lets it go.
+ * @param {Electron.WebContents} wc
+ * @param {() => void} closed
+ */
+function followDialogs(wc, closed) {
+  if (following.has(wc) || wc.isDestroyed()) return;
+  const dbg = wc.debugger;
+  try {
+    if (!dbg.isAttached()) dbg.attach('1.3');
+  } catch {
+    return;
+  }
+  following.add(wc);
+  dbg.on('message', (_e, method) => {
+    if (method === 'Page.javascriptDialogClosed') closed();
+  });
+  dbg.on('detach', () => following.delete(wc));
+  dbg.sendCommand('Page.enable').catch(() => {});
+}
+
 /**
  * The daemon finds a view by its CDP target id.
  * @param {Electron.WebContents} wc
@@ -216,7 +296,7 @@ async function targetIdOf(wc) {
   try {
     return String((await dbg.sendCommand('Target.getTargetInfo')).targetInfo.targetId);
   } finally {
-    if (!was) dbg.detach();
+    if (!was && !following.has(wc)) dbg.detach();
   }
 }
 
@@ -256,6 +336,11 @@ handle('ezai:browser-attach', async (rawSid, tabId) => {
   return { tabId: id, targetId: await targetIdOf(v.webContents), cdpPort: CDP_PORT, ...tabsOf(sid) };
 });
 handle('ezai:browser-tabs', (sid) => tabsOf(String(sid)));
+handle('ezai:browser-dialog', (sid, tabId, id, accept) => {
+  const d = dialogs.get(key(String(sid), String(tabId)));
+  // a click meant for a dialog that is gone must not answer the next one
+  if (d && d.id === id) d.answer(accept === true);
+});
 handle('ezai:browser-new-tab', (sid, url, tabId) => openTab(String(sid), url ? String(url) : '', tabId ? String(tabId) : undefined));
 handle('ezai:browser-activate', (rawSid, rawTabId) => {
   const sid = String(rawSid);
@@ -361,13 +446,19 @@ function createWindow() {
   if (MAC) win.setWindowButtonVisibility(false);
   const t = token();
   const frame = win;
+  let refused = '';
   loadApp(
-    () => frame.loadURL(`${DAEMON}/${t ? `#token=${encodeURIComponent(t)}` : ''}`),
+    async () => {
+      // another user's process on the port would get the token, and its page the app's bridge
+      refused = (t && (await tokenRefusal(DAEMON))) || '';
+      if (refused) throw new Error(refused);
+      await frame.loadURL(`${DAEMON}/${t ? `#token=${encodeURIComponent(t)}` : ''}`);
+    },
     async () => {
       if (frame.isDestroyed()) return false;
       const { response } = await dialog.showMessageBox(frame, {
         type: 'error',
-        message: `The ezAI daemon is not reachable at ${DAEMON}.`,
+        message: refused || `The ezAI daemon is not reachable at ${DAEMON}.`,
         detail: 'Start it with: ezai service install (or ezai start).',
         buttons: ['Try again', 'Quit'],
         defaultId: 0,

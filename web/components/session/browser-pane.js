@@ -269,12 +269,66 @@ function desktopPane(d, client, sid, close) {
     }
     scheduleAgain();
   }
+  /** Id of the page dialog on the stage, 0 for none. */
+  let dialogShown = 0;
+  /** The app hides the view while its page waits on an alert or confirm, which takes the view's place on the stage. */
+  function paintDialog() {
+    const tb = tabs.find((x) => x.id === active);
+    const dlg = tb?.dialog ?? null;
+    if ((dlg?.id ?? 0) === dialogShown) return;
+    dialogShown = dlg?.id ?? 0;
+    if (!tb || !dlg) {
+      stage.replaceChildren();
+      return;
+    }
+    /** @param {boolean} ok */
+    const answer = (ok) => d.answerDialog?.(sid, tb.id, dlg.id, ok).catch(() => {});
+    let from = dlg.origin;
+    try {
+      from = new URL(dlg.origin).host || dlg.origin;
+    } catch {}
+    stage.replaceChildren(
+      h(
+        'div',
+        {
+          'data-part': 'browser-dialog',
+          'data-type': dlg.type,
+          role: 'alertdialog',
+          'aria-label': from || t('browser.title'),
+          onkeydown: (/** @type {KeyboardEvent} */ e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            answer(dlg.type === 'alert');
+          },
+        },
+        from ? h('strong', { 'data-part': 'browser-dialog-origin' }, from) : null,
+        h('p', { 'data-part': 'browser-dialog-message' }, dlg.message),
+        h(
+          'div',
+          { 'data-part': 'browser-dialog-actions' },
+          dlg.type === 'confirm'
+            ? h(
+                'button',
+                { type: 'button', class: 'ez-btn', 'data-part': 'browser-dialog-cancel', onclick: () => answer(false) },
+                t('common.cancel'),
+              )
+            : null,
+          h(
+            'button',
+            { type: 'button', class: 'ez-btn', 'data-variant': 'primary', 'data-part': 'browser-dialog-ok', onclick: () => answer(true) },
+            t('browser.dialogOk'),
+          ),
+        ),
+      ),
+    );
+  }
   /** @param {EzaiBrowserTabs} info */
   function setTabs(info) {
     const was = active;
     tabs = info.tabs;
     active = info.active;
     paintTabs();
+    paintDialog();
     for (const tb of tabs) bindTab(tb.id);
     for (const id of [...bound]) if (!tabs.some((x) => x.id === id)) bound.delete(id);
     if (active && active !== was && bound.has(active)) client.request('browser.activate', { id: sid, tabId: active }).catch(() => {});

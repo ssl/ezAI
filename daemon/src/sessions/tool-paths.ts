@@ -1,5 +1,5 @@
 // Which files a tool call touches, and whether they all lie inside the session's working folder.
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { isRecord, str } from '../lib/guards.ts';
 import { isWithin } from '../lib/paths.ts';
 
@@ -33,4 +33,17 @@ export function insideCwd(cwd: string, path: string): boolean {
 export function filesInside(input: unknown, cwd: string | null): boolean {
   const paths = cwd ? toolFilePaths(input) : null;
   return !!cwd && !!paths && paths.every((p) => insideCwd(cwd, p));
+}
+
+/** A dot-file or dot-folder inside the folder (`.git/config`, `.claude/settings.json`, `.mcp.json`, `.husky/*`, `.vscode/tasks.json`): config that makes git, an agent or an editor run code. */
+export function dotPathInside(cwd: string, path: string): boolean {
+  return relative(resolve(cwd), resolve(cwd, path))
+    .split(sep)
+    .some((part) => part.startsWith('.') && part !== '..');
+}
+
+/** What a folder rule or accept-edits may let through without asking: inside the folder, none of it a dot-path. */
+export function editsInside(input: unknown, cwd: string | null): boolean {
+  const paths = cwd ? toolFilePaths(input) : null;
+  return !!cwd && !!paths && paths.every((p) => insideCwd(cwd, p) && !dotPathInside(cwd, p));
 }

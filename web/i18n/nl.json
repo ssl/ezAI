@@ -448,7 +448,8 @@
     "tabs": "Tabbladen",
     "newTab": "Nieuw tabblad",
     "closeTab": "Tabblad sluiten",
-    "resize": "Sleep om de breedte te veranderen, dubbelklik om te herstellen"
+    "resize": "Sleep om de breedte te veranderen, dubbelklik om te herstellen",
+    "dialogOk": "OK"
   },
   "pane": {
     "tabs": "Browser en open bestanden",

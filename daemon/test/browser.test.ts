@@ -775,3 +775,112 @@ test('with the desktop app around, Claude works in its views: it asks for the pa
   assert.equal(panel.isClosed(), false);
   assert.equal((await c.raw('browser.close', {})).error?.code, 'bad_request');
 });
+
+const firstText = (r: { content: Array<{ type: string; text?: string }> }) => r.content[0]?.text;
+const dialogPages = {
+  '/alert': '<h1>Alerting</h1><script>alert("hello from the page")</script>',
+  '/ask':
+    "<h1>Ask</h1><button onclick=\"document.title = String(confirm('Delete it?'))\">confirm</button><button onclick=\"document.title = String(prompt('Your name?', 'nobody'))\">prompt</button>",
+  '/leave':
+    '<h1>Leave</h1><button onclick="document.title = \'touched\'">touch</button><script>onbeforeunload = (e) => { e.preventDefault() }</script>',
+  '/opens': "<h1>Opens</h1><script>window.open('/window-alert')</script>",
+  '/window-alert': '<h1>Window</h1><script>setTimeout(() => alert("from the window"), 300)</script>',
+  '/later': '<h1>Later</h1><script>setTimeout(() => { document.title = String(confirm("Keep going?")) }, 300)</script>',
+};
+
+test('a page dialog never holds up a tool call: alerts are accepted, the rest dismissed unless the agent says otherwise', {
+  timeout: 90_000,
+}, async (t) => {
+  const { svc, site } = await guardSetup(t, ['dg1'], () => dialogPages);
+  const call = (tool: string, args: object = {}) => inTime(svc.callTool('dg1', tool, args), 10_000, tool);
+  const title = async () => (await svc.currentPage('dg1')).title();
+
+  const alerted = await call('navigate', { url: `${site}/alert` });
+  assert.ok(!alerted.isError);
+  assert.equal(firstText(alerted), 'The page showed an alert: "hello from the page"');
+  assert.match(resultText(alerted), /Alerting/);
+
+  await call('navigate', { url: `${site}/ask` });
+  const dismissed = await call('click', { role: 'button', name: 'confirm' });
+  assert.match(
+    resultText(dismissed),
+    /The page showed a confirm, which was dismissed: "Delete it\?"\. To accept the next one, call dialog/,
+  );
+  assert.equal(await title(), 'false');
+  assert.match(resultText(await call('click', { role: 'button', name: 'prompt' })), /a prompt, which was dismissed: "Your name\?"/);
+  assert.equal(await title(), 'null');
+
+  // the agent's answer holds for its next tool call only
+  assert.match(resultText(await call('dialog', { accept: true })), /^The next confirm, prompt or leave-page dialog .* will be accepted\.$/);
+  assert.equal(
+    firstText(await call('click', { role: 'button', name: 'confirm' })),
+    'The page showed a confirm, which was accepted: "Delete it?".',
+  );
+  assert.equal(await title(), 'true');
+  await call('dialog', { accept: true, text: 'Ann' });
+  assert.match(resultText(await call('click', { role: 'button', name: 'prompt' })), /a prompt, which was answered with "Ann"/);
+  assert.equal(await title(), 'Ann');
+  await call('dialog', { accept: true });
+  await call('snapshot');
+  assert.match(resultText(await call('click', { role: 'button', name: 'confirm' })), /which was dismissed/);
+  assert.equal(await title(), 'false');
+
+  // a page that asks before it is left stays, and the call says why
+  await call('navigate', { url: `${site}/leave` });
+  await call('click', { role: 'button', name: 'touch' });
+  const stayed = await svc.callTool('dg1', 'navigate', { url: `${site}/ok` }).then(resultText, (e: Error) => e.message);
+  assert.match(stayed, /The page asked before it was left, which was dismissed, so it stayed/);
+  assert.match((await svc.currentPage('dg1')).url(), /\/leave$/);
+  await call('dialog', { accept: true });
+  const left = await call('navigate', { url: `${site}/ok` });
+  assert.match(resultText(left), /which was accepted, so it was left/);
+  assert.match(resultText(left), /Site OK/);
+
+  // a window a page opened is watched as well; what it showed after the call comes with the next one
+  await call('navigate', { url: `${site}/opens` });
+  let later = '';
+  for (let i = 0; i < 20 && !later.includes('from the window'); i++) later += resultText(await call('wait', { ms: 300 }));
+  assert.match(later, /The page showed an alert: "from the window"/);
+});
+
+test('in a desktop view a dialog is left to the user until a tool runs on it; the dialog tool answers one that is open', {
+  timeout: 90_000,
+}, async (t) => {
+  const { svc, site } = await guardSetup(t, ['dg2'], () => dialogPages);
+  const view = await chrome.newPage();
+  // the app leaves a dialog to the user, whereas this test's own Playwright would dismiss it
+  const seen: string[] = [];
+  const closed: string[] = [];
+  view.on('dialog', (d) => void seen.push(d.message()));
+  view.on('dialogclosed', (d) => void closed.push(d.message()));
+  await c.request('browser.bind', { id: 'dg2', tabId: 'v1', targetId: await targetOf(view), cdpPort: CDP_PORT });
+  t.after(() => c.request('browser.unbind', { id: 'dg2' }));
+  await svc.callTool('dg2', 'switch_tab', { id: 'v1' });
+  const call = (tool: string, args: object = {}) => inTime(svc.callTool('dg2', tool, args), 10_000, tool);
+
+  assert.equal(firstText(await call('navigate', { url: `${site}/alert` })), 'The page showed an alert: "hello from the page"');
+  await call('navigate', { url: `${site}/ask` });
+  assert.match(resultText(await call('click', { role: 'button', name: 'confirm' })), /a confirm, which was dismissed/);
+
+  // the user's own dialog stays open while no tool runs
+  await view.goto(`${site}/later`);
+  await until(() => seen.includes('Keep going?'), 5_000, 'the dialog opening');
+  await sleep(500);
+  assert.deepEqual(
+    closed.filter((m) => m === 'Keep going?'),
+    [],
+  );
+  // the tool list does not wait on a page held up by it
+  assert.match(resultText(await call('tabs')), /v1/);
+  // the next tool on the view answers it, and is not held up by it
+  const snap = await call('snapshot');
+  assert.match(resultText(snap), /The page showed a confirm, which was dismissed: "Keep going\?"/);
+  assert.match(resultText(snap), /Later/);
+  assert.equal(await view.title(), 'false');
+
+  await view.goto(`${site}/later`);
+  await until(() => seen.filter((m) => m === 'Keep going?').length === 2, 5_000, 'the second dialog opening');
+  const answered = await call('dialog', { accept: true });
+  assert.match(resultText(answered), /a confirm, which was accepted: "Keep going\?"/);
+  assert.equal(await view.title(), 'true');
+});

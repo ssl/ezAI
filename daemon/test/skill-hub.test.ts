@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
-import { skillsDir } from '../src/core/config.ts';
+import { skillsDir, stagedSkillsDir } from '../src/core/config.ts';
 import { parseSource, safeRel, toSkillSlug } from '../src/lib/skill-hub.ts';
 import { FAKE_REV, type FakeSkillHub, skillMd, startFakeSkillHub } from './fakes/fake-skill-hub.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon } from './helpers.ts';
@@ -158,19 +158,33 @@ test('preview: finds the folder by name or by the slug of its frontmatter name, 
   assert.equal((await c.raw('skills.preview', { source: 'not a repo', skillId: 'x' })).error?.code, 'bad_request');
 });
 
-test('install: only that folder, switched off; a name that is taken is a conflict', async () => {
+test('install: only that folder, switched off and outside the shared folder until turned on; a name that is taken is a conflict', async () => {
   const s = await c.request('skills.install', { source: 'acme/tools', skillId: 'alpha', path: 'skills/alpha', ref: FAKE_REV });
   assert.equal(s.id, 'alpha');
   assert.equal(s.enabled, false);
   await c.waitEvent('skills.updated', (e) => e.skills.some((x) => x.id === 'alpha' && !x.enabled));
-  const dir = join(skillsDir(), 'alpha');
+  // Codex outside ezAI reads the shared folder itself, so an unreviewed skill must not be there
+  const dir = join(stagedSkillsDir(), 'alpha');
+  assert.equal(s.folder, dir);
+  assert.ok(!existsSync(join(skillsDir(), 'alpha')));
   assert.deepEqual(readdirSync(dir).sort(), ['SKILL.md', 'scripts']);
   assert.equal(readFileSync(join(dir, 'scripts/run.sh'), 'utf8'), 'echo alpha\n');
-  assert.ok(!readdirSync(skillsDir()).some((n) => n.includes('.install')), 'no staging folder left');
+  assert.ok(!readdirSync(stagedSkillsDir()).some((n) => n.includes('.install')), 'no staging folder left');
   assert.equal((await c.request('skills.preview', { source: 'acme/tools', skillId: 'alpha' })).installed, true);
 
   const again = await c.raw('skills.install', { source: 'acme/tools', skillId: 'alpha' });
   assert.equal(again.error?.code, 'conflict');
+  assert.equal((await c.raw('skills.create', { name: 'alpha', description: 'x' })).error?.code, 'conflict');
+
+  // a scope change keeps it staged; turning it on moves it into the shared folder
+  await c.request('skills.update', { id: 'alpha', scope: 'all' });
+  assert.ok(existsSync(dir));
+  const on = await c.request('skills.update', { id: 'alpha', enabled: true, scope: 'all' });
+  assert.equal(on.enabled, true);
+  assert.equal(on.folder, join(skillsDir(), 'alpha'));
+  assert.ok(!existsSync(dir));
+  assert.equal(readFileSync(join(skillsDir(), 'alpha', 'scripts/run.sh'), 'utf8'), 'echo alpha\n');
+  assert.equal((await c.request('skills.update', { id: 'alpha', enabled: false })).folder, join(skillsDir(), 'alpha'));
 
   // a name that is no folder name becomes its slug; a whole repository with a SKILL.md at the root is one skill
   assert.equal((await c.request('skills.install', { source: 'acme/tools', skillId: 'fancy-name' })).id, 'fancy-name');
@@ -204,7 +218,7 @@ test('install: links are left out, a path out of the folder and too many files o
   const leaving = await c.raw('skills.install', { source: 'acme/odd', skillId: 'escape' });
   assert.equal(leaving.error?.code, 'bad_request');
   assert.match(leaving.error?.message ?? '', /leaves the skill folder/);
-  assert.ok(!existsSync(join(skillsDir(), 'escape')));
+  assert.ok(!existsSync(join(stagedSkillsDir(), 'escape')));
   assert.ok(!existsSync(join(skillsDir(), '..', '..', 'outside.txt')));
 
   assert.equal((await c.request('skills.preview', { source: 'acme/odd', skillId: 'many' })).fits, false);
@@ -212,10 +226,10 @@ test('install: links are left out, a path out of the folder and too many files o
     const r = await c.raw('skills.install', { source: 'acme/odd', skillId: id });
     assert.equal(r.error?.code, 'bad_request', id);
     assert.match(r.error?.message ?? '', /500 files and 20 MB/);
-    assert.ok(!existsSync(join(skillsDir(), id)), id);
+    assert.ok(!existsSync(join(stagedSkillsDir(), id)), id);
   }
   assert.deepEqual(
-    readdirSync(skillsDir()).filter((n) => !lstatSync(join(skillsDir(), n)).isDirectory() || n.startsWith('.')),
+    readdirSync(stagedSkillsDir()).filter((n) => !lstatSync(join(stagedSkillsDir(), n)).isDirectory() || n.startsWith('.')),
     [],
   );
 });

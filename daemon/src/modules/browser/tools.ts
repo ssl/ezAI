@@ -11,6 +11,7 @@ import {
   type ToolResult,
 } from '../../sessions/browser-tools.ts';
 import type { PWPage } from './connections.ts';
+import type { Dialogs } from './dialogs.ts';
 import { createNavigationGuard, type NavigationGuard, type Stops } from './guard.ts';
 import type { BrowserTabs, Tab } from './tabs.ts';
 
@@ -23,7 +24,7 @@ async function snapshot(pg: PWPage): Promise<string> {
     .locator('body')
     .ariaSnapshot({ timeout: 10_000 })
     .catch(() => '');
-  const s = `URL: ${pg.url()}\nTitle: ${await pg.title().catch(() => '')}\n\n${aria}`;
+  const s = `URL: ${pg.url()}\nTitle: ${await titleOf(pg)}\n\n${aria}`;
   return s.length > 60_000 ? `${s.slice(0, 60_000)}\n…(truncated)` : s;
 }
 
@@ -41,8 +42,18 @@ interface ToolEnv {
   tabs: BrowserTabs;
   sid: string;
   guard: NavigationGuard;
+  dialogs: Dialogs;
   /** Runs `fn` on the page of the active tab; see createToolCaller. */
   run<T>(fn: (pg: PWPage) => Promise<T>): Promise<T>;
+}
+
+/** The title of a page; a page whose script is held up (by a dialog the user has not answered yet) has none. */
+async function titleOf(pg: PWPage): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(''), 2_000);
+  });
+  return Promise.race([pg.title().catch(() => ''), late]).finally(() => clearTimeout(timer));
 }
 
 async function listTabs({ tabs, sid }: ToolEnv): Promise<string> {
@@ -50,7 +61,7 @@ async function listTabs({ tabs, sid }: ToolEnv): Promise<string> {
   if (!x?.tabs.size) return 'No tabs open yet. Use navigate or new_tab.';
   const rows = await Promise.all(
     [...x.tabs.values()].map(
-      async (t) => `${x.active === t.id ? '*' : ' '} ${t.id}  ${(await t.page.title().catch(() => '')) || '(untitled)'}  ${t.page.url()}`,
+      async (t) => `${x.active === t.id ? '*' : ' '} ${t.id}  ${(await titleOf(t.page)) || '(untitled)'}  ${t.page.url()}`,
     ),
   );
   return `Open tabs (* = the tab your tools act on):\n${rows.join('\n')}`;
@@ -69,7 +80,7 @@ type ToolImpl = (raw: unknown) => Promise<ToolResult>;
 
 /** The tools of one session by name; each checks its arguments against the tool's shape before it runs. */
 function toolImpls(z: Zod, specs: BrowserToolSpecs, env: ToolEnv): Record<BrowserToolName, ToolImpl> {
-  const { app, tabs, sid, guard, run } = env;
+  const { app, tabs, sid, guard, dialogs, run } = env;
   const bind =
     <S extends z.ZodRawShape>(spec: { shape: S }, fn: (a: z.infer<z.ZodObject<S>>) => Promise<ToolResult>): ToolImpl =>
     (raw) =>
@@ -133,6 +144,15 @@ function toolImpls(z: Zod, specs: BrowserToolSpecs, env: ToolEnv): Record<Browse
         }),
       ),
     ),
+    dialog: bind(specs.dialog, async ({ accept, text }) => {
+      dialogs.arm(sid, accept, text);
+      // one left open on the current tab is answered now
+      if (tabs.get(sid)?.tabs.size) await run(async () => {});
+      if (!dialogs.armed(sid)) return textOf(await run(snapshot));
+      return textOf(
+        `The next confirm, prompt or leave-page dialog during your next browser tool call will be ${accept ? 'accepted' : 'dismissed'}.`,
+      );
+    }),
     // tools that open, switch and close the session's tabs
     tabs: bind(specs.tabs, async () => textOf(await listTabs(env))),
     new_tab: bind(specs.new_tab, async ({ url }) => {
@@ -140,8 +160,10 @@ function toolImpls(z: Zod, specs: BrowserToolSpecs, env: ToolEnv): Record<Browse
       tabs.activate(sid, tab.id);
       app.emit('browser.active', { sid, tabId: tab.id }, 'sessions');
       const opened = `Opened tab ${tab.id}.\n\n`;
-      return guard.hold(sid, tab, async () =>
-        url ? load(guard, sid, tab.page, url, opened) : textOf(`${opened}${await snapshot(tab.page)}`),
+      return guard.hold(sid, tab, () =>
+        dialogs.during(tab.page, async () =>
+          url ? load(guard, sid, tab.page, url, opened) : textOf(`${opened}${await snapshot(tab.page)}`),
+        ),
       );
     }),
     switch_tab: bind(specs.switch_tab, async ({ id }) => {
@@ -149,7 +171,7 @@ function toolImpls(z: Zod, specs: BrowserToolSpecs, env: ToolEnv): Record<Browse
       if (!tab || !tabs.activate(sid, id)) throw new Error(`no tab ${id}\n${await listTabs(env)}`);
       app.emit('browser.active', { sid, tabId: id }, 'sessions');
       await tab.page.bringToFront().catch(() => {});
-      return textOf(await snapshot(tab.page));
+      return textOf(await dialogs.during(tab.page, () => snapshot(tab.page)));
     }),
     close_tab: bind(specs.close_tab, async ({ id }) => {
       const x = tabs.get(sid);
@@ -181,7 +203,11 @@ function stopsText(s: Stops, subject: string): string {
 }
 
 /** Rejects for an unknown tool, arguments that do not fit, or a failed action. */
-export function createToolCaller(app: App, tabs: BrowserTabs): (sid: string, name: string, args: unknown) => Promise<ToolResult> {
+export function createToolCaller(
+  app: App,
+  tabs: BrowserTabs,
+  dialogs: Dialogs,
+): (sid: string, name: string, args: unknown) => Promise<ToolResult> {
   // zod is only loaded once a browser tool is used
   let loaded: Promise<{ z: Zod; specs: BrowserToolSpecs }> | undefined;
   const load = () => {
@@ -199,7 +225,7 @@ export function createToolCaller(app: App, tabs: BrowserTabs): (sid: string, nam
         const tab = await tabs.current(sid);
         const pg = tab.page;
         try {
-          return await guard.hold(sid, tab, () => fn(pg));
+          return await guard.hold(sid, tab, () => dialogs.during(pg, () => fn(pg)));
         } catch (e) {
           const gone = pg.isClosed() || /has been closed|Target closed|Target page|detached|disconnected/i.test(errText(e));
           if (attempt < 2 && gone) {
@@ -212,16 +238,17 @@ export function createToolCaller(app: App, tabs: BrowserTabs): (sid: string, nam
     };
     // a page that moved on by itself since the last call is reported, but does not fail or cut short this one
     const earlierNote = stopsText(guard.takeStopped(sid), 'Since your last browser tool call a page');
-    const res = await toolImpls(z, specs, { app, tabs, sid, guard, run })
-      [name](args)
+    const res = await dialogs
+      .call(sid, () => toolImpls(z, specs, { app, tabs, sid, guard, dialogs, run })[name](args))
       .catch((e) => {
         if (guard.stopped(sid)) return null;
-        if (earlierNote) throw new Error(`${earlierNote}\n${errText(e)}`);
+        const notes = [earlierNote, ...dialogs.take(sid)].filter(Boolean);
+        if (notes.length) throw new Error(`${notes.join('\n')}\n${errText(e)}`);
         throw e;
       });
     const stopped = stopsText(guard.takeStopped(sid), 'The page');
-    const before = earlierNote ? [{ type: 'text' as const, text: earlierNote }] : [];
-    if (!stopped && res) return earlierNote ? { ...res, content: [...before, ...res.content] } : res;
+    const before = [earlierNote, ...dialogs.take(sid)].filter(Boolean).map((text) => ({ type: 'text' as const, text }));
+    if (!stopped && res) return before.length ? { ...res, content: [...before, ...res.content] } : res;
     const note = `${stopped} Navigate to that address yourself if it is needed; the user is asked first.`;
     return { content: [...before, { type: 'text', text: note }, ...(res?.content ?? [])], isError: true };
   };

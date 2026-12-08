@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, sep } from 'node:path';
+import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { type WebSocket, WebSocketServer } from 'ws';
 import {
@@ -80,6 +81,8 @@ function safeDecode(p: string): string | null {
   }
 }
 const MAX_FRAME = 8 * 1024 * 1024;
+/** A loopback bind listens on the other loopback address as well, on the same port (no IPv6 is fine). */
+const LOOPBACK_TWIN: Record<string, string> = { '127.0.0.1': '::1', '::1': '127.0.0.1' };
 
 export function startServer(
   app: App,
@@ -157,7 +160,7 @@ export function startServer(
     );
   };
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       if (!hostAllowed(req.headers.host)) {
         res.writeHead(403);
@@ -244,11 +247,12 @@ export function startServer(
         res.end();
       }
     }
-  });
+  };
+  const server = createServer(handle);
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
 
-  server.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const origin = req.headers.origin;
     if (url.pathname !== '/ws' || !hostAllowed(req.headers.host) || (origin !== undefined && !originAllowed(origin))) {
@@ -257,7 +261,8 @@ export function startServer(
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req));
-  });
+  };
+  server.on('upgrade', onUpgrade);
 
   function rateLimited(ip: string): boolean {
     const now = Date.now();
@@ -408,18 +413,33 @@ export function startServer(
     server.once('error', reject);
     server.listen(opts.port, opts.host, () => {
       const port = (server.address() as AddressInfo).port;
-      resolveP({
-        server,
-        port,
-        close: () =>
-          new Promise((r) => {
-            for (const c of wss.clients) c.terminate();
-            wss.close();
-            server.close(() => r());
-            // a request that is half sent or half answered would keep the server, and the stop, waiting for it
-            server.closeAllConnections();
-          }),
+      const finish = (twin: Server | null) =>
+        resolveP({
+          server,
+          port,
+          close: () =>
+            new Promise((r) => {
+              for (const c of wss.clients) c.terminate();
+              wss.close();
+              twin?.close();
+              twin?.closeAllConnections();
+              server.close(() => r());
+              // a request that is half sent or half answered would keep the server, and the stop, waiting for it
+              server.closeAllConnections();
+            }),
+        });
+      const other = LOOPBACK_TWIN[opts.host];
+      if (!other) return finish(null);
+      // `localhost` may reach either loopback address: one left free could be taken by another user, who then gets the token
+      const twin = createServer(handle);
+      twin.on('upgrade', onUpgrade);
+      twin.once('error', (e: NodeJS.ErrnoException) => {
+        if (e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT') return finish(null);
+        server.close();
+        server.closeAllConnections();
+        reject(e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken on ${other} by another process`, { cause: e }) : e);
       });
+      twin.listen(port, other, () => finish(twin));
     });
   });
 }

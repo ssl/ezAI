@@ -3,11 +3,11 @@ import type { ApprovalRule } from '../../../../protocol/index.ts';
 import { isRecord, str } from '../../lib/guards.ts';
 import { browserOrigin, browserUrl, URL_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
 import type { ApprovalRequest } from '../../sessions/runtime.ts';
-import { filesInside } from '../../sessions/tool-paths.ts';
+import { editsInside } from '../../sessions/tool-paths.ts';
 
 /** Scope of a tool that is remembered by name (MCP tools, WebFetch, ...). */
 export const WHOLE_TOOL = '';
-/** Scope of a file tool: only paths inside the session's working folder. */
+/** Scope of a file tool: only paths inside the session's working folder, outside its dot-files and dot-folders. */
 export const IN_CWD = 'cwd';
 // shell scopes: `=<command>` is that exact command, `@["<cwd>","<command>"]` that exact command in that folder, `^<program>` is a read-only program with any arguments
 const EXACT = '=';
@@ -20,8 +20,7 @@ const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Tools of ACP agents that a rule cannot be held to: file tools whose input shape is not known, and a call of a kind ezAI does not know. Always asked. */
 const NEVER_REMEMBERED = new Set(['Delete', 'Move', 'Tool']);
 
-const GIT_OUTPUT = /^--(ou|ext)/;
-/** Programs that only read, whatever their arguments. The pattern names the options that write a file or run a program; git also takes them abbreviated. */
+/** Programs that only read, whatever their arguments. The pattern names the options that write a file or run a program. Not git: repo config (fsmonitor, diff drivers, pagers) decides what even `git status` runs. */
 const READ_ONLY = new Map<string, RegExp | null>([
   ['ls', null],
   ['cat', null],
@@ -33,9 +32,6 @@ const READ_ONLY = new Map<string, RegExp | null>([
   ['which', null],
   ['echo', null],
   ['rg', /^--(pre|hostname-bin)/],
-  ['git status', null],
-  ['git diff', GIT_OUTPUT],
-  ['git log', GIT_OUTPUT],
 ]);
 
 /** Operators, substitutions, expansions and redirections: such a command is more than its first words say. */
@@ -51,11 +47,10 @@ function commandCwd(input: unknown): string | null {
   return (isRecord(input) ? str(input.cwd) : undefined) ?? null;
 }
 
-/** The read-only program (for git with its subcommand) a command runs, or null when it is anything else. */
+/** The read-only program a command runs, or null when it is anything else. */
 function readOnlyProgram(command: string): string | null {
   if (SHELL_SYNTAX.test(command)) return null;
-  const [first = '', ...rest] = command.split(/\s+/);
-  const program = first === 'git' ? `git ${rest.shift() ?? ''}` : first;
+  const [program = '', ...rest] = command.split(/\s+/);
   const refused = READ_ONLY.get(program);
   if (refused === undefined) return null;
   // quotes and backslashes do not hide an option from the shell, so they must not hide it here
@@ -103,7 +98,7 @@ export function ruleFor(req: ApprovalRequest, cwd: string | null): string | null
     const command = commandOf(req.input);
     return command ? shellScope(command, commandCwd(req.input)) : null;
   }
-  if (FILE_TOOLS.has(req.tool)) return filesInside(req.input, cwd) ? IN_CWD : null;
+  if (FILE_TOOLS.has(req.tool)) return editsInside(req.input, cwd) ? IN_CWD : null;
   if (URL_BROWSER_TOOLS.includes(req.tool)) return urlOrigin(req);
   return WHOLE_TOOL;
 }
@@ -115,7 +110,7 @@ export function isAllowed(scopes: readonly string[], req: ApprovalRequest, cwd: 
     const where = commandCwd(req.input);
     return !!command && scopes.some((s) => shellScopeAllows(s, command, where));
   }
-  if (FILE_TOOLS.has(req.tool)) return scopes.includes(IN_CWD) && filesInside(req.input, cwd);
+  if (FILE_TOOLS.has(req.tool)) return scopes.includes(IN_CWD) && editsInside(req.input, cwd);
   if (URL_BROWSER_TOOLS.includes(req.tool)) {
     const origin = urlOrigin(req);
     return origin !== null && scopes.includes(origin);

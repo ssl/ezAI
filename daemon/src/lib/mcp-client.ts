@@ -104,6 +104,8 @@ async function viaHttp(s: McpRemoteLaunch, signal: AbortSignal) {
     fetch(s.url, {
       method: 'POST',
       signal,
+      // a redirect would carry the stored headers (and a 307 the body) to wherever it points
+      redirect: 'error',
       headers: {
         ...s.headers,
         'content-type': 'application/json',
@@ -140,7 +142,7 @@ async function viaHttp(s: McpRemoteLaunch, signal: AbortSignal) {
     return await listTools(send);
   } finally {
     if (session)
-      void fetch(s.url, { method: 'DELETE', headers: { ...s.headers, 'mcp-session-id': session } }).then(
+      void fetch(s.url, { method: 'DELETE', redirect: 'error', headers: { ...s.headers, 'mcp-session-id': session } }).then(
         (r) => r.body?.cancel(),
         () => {},
       );
@@ -153,7 +155,7 @@ async function viaSse(s: McpRemoteLaunch, signal: AbortSignal) {
   const stream = new AbortController();
   const stop = () => stream.abort();
   signal.addEventListener('abort', stop, { once: true });
-  const res = await fetch(s.url, { signal: stream.signal, headers: { ...s.headers, accept: 'text/event-stream' } });
+  const res = await fetch(s.url, { signal: stream.signal, redirect: 'error', headers: { ...s.headers, accept: 'text/event-stream' } });
   if (!res.ok) {
     stop();
     throw new Error(`HTTP ${res.status}`);
@@ -203,6 +205,7 @@ async function viaSse(s: McpRemoteLaunch, signal: AbortSignal) {
     const r = await fetch(url, {
       method: 'POST',
       signal,
+      redirect: 'error',
       headers: { ...s.headers, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', ...body }),
     });

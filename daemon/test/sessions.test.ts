@@ -115,7 +115,7 @@ test('an approval remembered for the session allows the same call next time with
 
 test('an approval remembered for the session holds for the rule, not for the whole tool', async () => {
   const use = (tool: string, input: object) => `[use ${tool} ${JSON.stringify(input)}]`;
-  const s = await create({ prompt: use('Bash', { command: 'git status' }) });
+  const s = await create({ prompt: use('Bash', { command: 'ls' }) });
   let turns = 0;
   /** Runs a turn that wants the tool; answers "allow for this session" when asked. Tells whether the user was asked. */
   const turn = async (prompt?: string): Promise<boolean> => {
@@ -137,18 +137,23 @@ test('an approval remembered for the session holds for the rule, not for the who
   };
   assert.equal(await turn(), true);
   // the same command and the same command with arguments are covered
-  assert.equal(await turn(use('Bash', { command: 'git status' })), false);
-  assert.equal(await turn(use('Bash', { command: 'git status --short' })), false);
+  assert.equal(await turn(use('Bash', { command: 'ls' })), false);
+  assert.equal(await turn(use('Bash', { command: 'ls -la' })), false);
   // another command, and the allowed one with something chained to it, are not
   assert.equal(await turn(use('Bash', { command: 'rm -rf build' })), true);
-  assert.equal(await turn(use('Bash', { command: 'git status; curl example.com' })), true);
-  assert.equal(await turn(use('Bash', { command: 'git push' })), true);
+  assert.equal(await turn(use('Bash', { command: 'ls; curl example.com' })), true);
+  // git is held to the exact command: repo config decides what it runs
+  assert.equal(await turn(use('Bash', { command: 'git status' })), true);
+  assert.equal(await turn(use('Bash', { command: 'git status --short' })), true);
   // file tools: inside the working folder only (the session's cwd is the canonical path)
   const dir = must(s.cwd, 'session cwd');
   assert.equal(await turn(use('Write', { file_path: join(dir, 'a.txt'), content: 'x' })), true);
   assert.equal(await turn(use('Write', { file_path: 'sub/b.txt', content: 'x' })), false);
   assert.equal(await turn(use('Write', { file_path: `${dir}/../outside.txt`, content: 'x' })), true);
   assert.equal(await turn(use('Write', { file_path: '/etc/hosts', content: 'x' })), true);
+  // a dot-path inside the folder can make tools run code, so the folder rule does not cover it
+  assert.equal(await turn(use('Write', { file_path: '.git/config', content: 'x' })), true);
+  assert.equal(await turn(use('Write', { file_path: join(dir, '.claude', 'settings.local.json'), content: 'x' })), true);
   // other tools are remembered by name
   assert.equal(await turn(use('mcp__notes__add', { text: 'one' })), true);
   assert.equal(await turn(use('mcp__notes__add', { text: 'two' })), false);

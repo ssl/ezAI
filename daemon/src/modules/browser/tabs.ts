@@ -1,6 +1,7 @@
 // Which tabs each session has (desktop views and headless pages) and which one Claude's tools act on.
 import type { App } from '../../core/app.ts';
 import type { PWContext, PWPage } from './connections.ts';
+import type { Dialogs } from './dialogs.ts';
 
 export interface Tab {
   id: string;
@@ -38,7 +39,7 @@ export interface BrowserTabs {
   close(sid: string): Promise<void>;
 }
 
-export function createTabs(app: App, headless: () => Promise<PWContext>): BrowserTabs {
+export function createTabs(app: App, headless: () => Promise<PWContext>, dialogs: Pick<Dialogs, 'watch'>): BrowserTabs {
   const sess = new Map<string, Sess>();
   let lastDesktopHello = 0;
   const waiting = new Map<string, () => void>(); // `${sid}:${tabId}` -> resolves when the desktop app bound a tab Claude asked for
@@ -68,6 +69,7 @@ export function createTabs(app: App, headless: () => Promise<PWContext>): Browse
     const x = sessOf(sid);
     x.tabs.set(tab.id, tab);
     if (activate || !x.active) x.active = tab.id;
+    dialogs.watch(sid, tab.page, tab.desktop);
     tab.page.on('close', () => {
       if (sess.get(sid)?.tabs.get(tab.id) === tab) drop(sid, tab.id);
     });

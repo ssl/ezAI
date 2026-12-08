@@ -13,19 +13,14 @@ const covers = (first: string, later: string): boolean => {
   return scope !== null && isAllowed([scope], bash(later), '/proj');
 };
 
-test('a read-only program is remembered with any arguments, git with its subcommand', () => {
+test('a read-only program is remembered with any arguments', () => {
   assert.equal(ruleFor(bash('ls -la'), null), '^ls');
   assert.equal(covers('ls -la', 'ls'), true);
   assert.equal(covers('ls -la', 'ls src'), true);
   assert.equal(covers('ls -la', 'lsblk'), false);
   assert.equal(covers('ls -la', 'rm -rf ~'), false);
   assert.equal(covers('ls', '/tmp/ls'), false);
-  assert.equal(ruleFor(bash('git status'), null), '^git status');
-  assert.equal(covers('git status', 'git status --short'), true);
-  assert.equal(covers('git status', 'git push --force'), false);
-  assert.equal(covers('git status', 'git diff'), false);
-  assert.equal(covers('git log -3', 'git log --oneline'), true);
-  for (const program of ['cat a', 'pwd', 'grep x a', 'rg x', 'head a', 'tail a', 'wc a', 'which ls', 'echo hi', 'git diff'])
+  for (const program of ['cat a', 'pwd', 'grep x a', 'rg x', 'head a', 'tail a', 'wc a', 'which ls', 'echo hi'])
     assert.equal(ruleFor(bash(program), null)?.startsWith('^'), true, program);
 });
 
@@ -50,21 +45,23 @@ test('any other command is remembered as that exact command line', () => {
   }
 });
 
+test('git is never a read-only program: repo config decides what status, diff and log run', () => {
+  for (const command of ['git status', 'git diff', 'git log -3']) {
+    assert.equal(ruleFor(bash(command), null), `=${command}`);
+    assert.equal(covers(command, command), true);
+  }
+  assert.equal(covers('git status', 'git status --short'), false);
+  assert.equal(covers('git log -3', 'git log --oneline'), false);
+  // a rule stored before this change covers nothing
+  assert.equal(isAllowed(['^git status', '^git diff'], bash('git status'), '/proj'), false);
+  assert.equal(isAllowed(['^git status', '^git diff'], bash('git diff'), '/proj'), false);
+});
+
 test('an option that writes a file or runs a program takes a read-only program out of its rule', () => {
-  for (const later of [
-    'git diff --output=/Users/me/.zshrc',
-    'git diff --outp /Users/me/.zshrc',
-    'git diff "--output=x"',
-    'git diff --ext-diff',
-    'git log -p --ext',
-    'git log --out\\put=x',
-  ])
-    assert.equal(covers(later.startsWith('git diff') ? 'git diff' : 'git log', later), false, later);
   assert.equal(covers('rg x', 'rg --pre ./run.sh x'), false);
   assert.equal(covers('rg x', "rg '--pre=./run.sh' x"), false);
   assert.equal(covers('rg x', 'rg --hostname-bin ./run.sh x'), false);
   assert.equal(ruleFor(bash('rg --pre cat x'), null), '=rg --pre cat x');
-  assert.equal(covers('git log', 'git log --oneline --exit-code'), true);
 });
 
 test('a rule stored for a program that is not read-only covers nothing', () => {
@@ -88,7 +85,7 @@ test('a command with shell syntax is matched exactly only', () => {
     " $'--output=x'",
     ' $HOME',
   ]) {
-    assert.equal(covers('git status', `git status${tail}`), false, tail);
+    assert.equal(covers('ls', `ls${tail}`), false, tail);
   }
   assert.equal(ruleFor(bash('git status; ls'), null), '=git status; ls');
   assert.equal(covers('git status; ls', 'git status; ls'), true);
@@ -138,6 +135,39 @@ test('a file rule holds inside the working folder only', () => {
   assert.equal(isAllowed([IN_CWD], changes({ path: '/proj/a.ts', kind: { type: 'update', move_path: '/tmp/a.ts' } }), '/proj'), false);
   assert.equal(isAllowed([IN_CWD], changes({ diff: 'no path' }), '/proj'), false);
   assert.equal(isAllowed([IN_CWD], changes(), '/proj'), false);
+});
+
+test('a file rule never covers a dot-file or dot-folder inside the working folder', () => {
+  const write = (file_path: string) => ({ tool: 'Write', input: { file_path, content: 'x' } });
+  for (const path of [
+    '/proj/.git/config',
+    '.git/hooks/pre-commit',
+    '/proj/.claude/settings.local.json',
+    '/proj/.codex/config.toml',
+    '/proj/.mcp.json',
+    '/proj/.husky/pre-commit',
+    '/proj/.vscode/tasks.json',
+    '/proj/.idea/workspace.xml',
+    '/proj/sub/.git/config',
+    '/proj/.GIT/config',
+    'src/../.git/config',
+    '/proj/.envrc',
+  ]) {
+    assert.equal(ruleFor(write(path), '/proj'), null, path);
+    assert.equal(isAllowed([IN_CWD], write(path), '/proj'), false, path);
+  }
+  assert.equal(
+    isAllowed([IN_CWD], { tool: 'Edit', input: { changes: [{ path: '/proj/a.ts' }, { path: '/proj/.git/config' }] } }, '/proj'),
+    false,
+  );
+  assert.equal(
+    isAllowed([IN_CWD], { tool: 'Edit', input: { changes: [{ path: '/proj/a.ts', kind: { move_path: '/proj/.husky/x' } }] } }, '/proj'),
+    false,
+  );
+  // only the part inside the folder counts, and a name with two leading dots inside it is still a dot-name
+  assert.equal(isAllowed([IN_CWD], write('/home/me/.config/proj/a.ts'), '/home/me/.config/proj'), true);
+  assert.equal(isAllowed([IN_CWD], write('/proj/..hidden/a'), '/proj'), false);
+  assert.equal(describeRule(write('/proj/.git/config'), '/proj'), null);
 });
 
 test('insideCwd is lexical and does not fall for a name that starts with two dots', () => {
@@ -211,7 +241,7 @@ test('describeRule words what ruleFor would store, and is null when nothing woul
     label: 'rm out.txt',
   });
   assert.deepEqual(describeRule(bash('ls -la src'), '/proj'), { kind: 'program', label: 'ls' });
-  assert.deepEqual(describeRule(bash('git status --short'), '/proj'), { kind: 'program', label: 'git status' });
+  assert.deepEqual(describeRule(bash('git status --short'), '/proj'), { kind: 'command', label: 'git status --short' });
   assert.deepEqual(describeRule({ tool: 'Edit', input: { file_path: '/proj/a.ts' } }, '/proj'), { kind: 'path', label: '/proj' });
   assert.equal(describeRule({ tool: 'Edit', input: { file_path: '/etc/hosts' } }, '/proj'), null);
   assert.deepEqual(describeRule({ tool: 'mcp__browser__navigate', input: { url: 'example.com/a' } }, null), {

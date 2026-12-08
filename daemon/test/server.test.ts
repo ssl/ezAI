@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer as createHttpServer, request } from 'node:http';
+import { createRequire } from 'node:module';
 import { connect as connectTcp, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +30,7 @@ import { fakeGit } from './fakes/fake-git.ts';
 import { closeCodeOf, connect, RequestError, type TestClient } from './helpers.ts';
 
 const started: Array<{ d: RunningDaemon; home: string }> = [];
+const listener = createRequire(import.meta.url)('../../desktop/listener.cjs') as { tokenRefusal(url: string): Promise<string | null> };
 after(async () => {
   for (const { d, home } of started) {
     await d.stop();
@@ -311,6 +324,22 @@ test('a token gets the ops of its scopes; changing the installed software needs 
   }
 });
 
+test('importing a skill needs files and sessions: it reads the file roots and makes a skill', async () => {
+  const scopes: Record<string, Scope[]> = { 't-sessions': ['sessions'], 't-files': ['files'], 't-both': ['files', 'sessions'] };
+  const td = await boot({ extraTokens: (t) => scopes[t] ?? null });
+  const src = join(td.home, 'my-skill');
+  mkdirSync(src);
+  writeFileSync(join(src, 'SKILL.md'), '---\nname: imported\ndescription: x\n---\nhi\n');
+  const clients = await Promise.all(['t-sessions', 't-files', 't-both'].map((token) => connect(td, { token })));
+  try {
+    const codes = [];
+    for (const c of clients) codes.push((await c.raw('skills.import', { path: src })).error?.code ?? 'ok');
+    assert.deepEqual(codes, ['forbidden', 'forbidden', 'ok']);
+  } finally {
+    for (const c of clients) c.close();
+  }
+});
+
 test('a rotated token takes effect in the running daemon: the old one is refused and its connections are closed', async () => {
   const td = await boot();
   const old = await connect(td);
@@ -337,6 +366,98 @@ test('ezai token --rotate signs in once, so the daemon drops the old connections
   assert.equal((await oldClosed).code, 4001);
   assert.equal(printed.mock.calls[0]?.arguments[0], mainToken());
   assert.match(String(told.mock.calls[0]?.arguments[0]), /closed every connection/);
+});
+
+test('ezai token --rotate does not hand the new token to a port another user holds', async (t) => {
+  const td = await boot();
+  saveConfig({ ...td.d.app.config, port: td.port });
+  const old = await connect(td);
+  t.mock.method(
+    listener,
+    'tokenRefusal',
+    async (url: string) => `The process listening on ${new URL(url).host} belongs to another user, so the token was not sent.`,
+  );
+  t.mock.method(console, 'log', () => {});
+  const told = t.mock.method(console, 'error', () => {});
+  await COMMANDS.token?.(['--rotate']);
+  assert.match(String(told.mock.calls[0]?.arguments[0]), /belongs to another user/);
+  // nobody signed in with the new token, so the daemon has not dropped the old connection yet
+  assert.equal(old.ws.readyState, WebSocket.OPEN);
+  old.close();
+});
+
+test('ezai open passes the browser a private page that redirects with the token, never the token itself, and removes it', async (t) => {
+  const td = await boot();
+  saveConfig({ ...td.d.app.config, port: td.port });
+  const bin = mkdtempSync(join(tmpdir(), 'ezai-opener-'));
+  after(() => rmSync(bin, { recursive: true, force: true }));
+  const log = join(bin, 'log');
+  // records its arguments, the page's mode and the page as the browser would read it
+  const opener = `#!/bin/sh\n{ printf '%s\\n' "$*"; stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; cat "$1"; } > '${log}'\n`;
+  for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  process.env.EZAI_OPEN_PAGE_MS = '1500';
+  t.mock.method(console, 'log', () => {});
+  try {
+    assert.equal(await COMMANDS.open?.([]), 0);
+  } finally {
+    process.env.PATH = path;
+    delete process.env.EZAI_OPEN_PAGE_MS;
+  }
+  const [args = '', mode, ...page] = readFileSync(log, 'utf8').split('\n');
+  assert.ok(!args.includes(td.token), 'the token is on the command line');
+  assert.match(args, new RegExp(`^${td.home}/open-[0-9a-f]+\\.html$`));
+  assert.equal(mode, '600');
+  assert.match(page.join('\n'), new RegExp(`url=http://127\\.0\\.0\\.1:${td.port}/#token=${td.token}`));
+  assert.equal(existsSync(args), false);
+});
+
+test('ezai open refuses when the port is not held by a daemon of this user', async (t) => {
+  t.mock.method(listener, 'tokenRefusal', async () => 'No ezAI daemon of yours listens on 127.0.0.1:1, so the token was not sent.');
+  const told = t.mock.method(console, 'error', () => {});
+  assert.equal(await COMMANDS.open?.([]), 1);
+  assert.match(String(told.mock.calls[0]?.arguments[0]), /No ezAI daemon of yours/);
+});
+
+test('a loopback daemon holds the port on [::1] too, so nobody else can answer `localhost` there', async () => {
+  const { port } = await boot();
+  const squatter = createTcpServer();
+  const err = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
+    squatter.once('error', resolve);
+    squatter.listen(port, '::1', () => resolve(null));
+  });
+  squatter.close();
+  assert.equal(err?.code, 'EADDRINUSE');
+  assert.equal(
+    await new Promise<number>((resolve, reject) =>
+      request({ host: '::1', port, path: '/healthz', headers: { host: `[::1]:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      })
+        .on('error', reject)
+        .end(),
+    ),
+    200,
+  );
+});
+
+test('a daemon does not start when another process holds its port on [::1]', async () => {
+  const squatter = createHttpServer();
+  await new Promise<void>((resolve) => squatter.listen(0, '::1', () => resolve()));
+  after(() => squatter.close());
+  const home = mkdtempSync(join(tmpdir(), 'ezai-server-'));
+  after(() => rmSync(home, { recursive: true, force: true }));
+  process.env.EZAI_HOME = home;
+  process.env.EZAI_SECRETS = 'file';
+  const port = (squatter.address() as { port: number }).port;
+  const config = defaultConfig(port);
+  config.fileRoots = [home];
+  await assert.rejects(
+    // one that starts anyway is stopped, so the run ends
+    startDaemon({ config, port, logger: silentLogger, update: { run: fakeGit().run, root: home } }).then((d) => d.stop()),
+    new RegExp(`port ${port} is taken on ::1`),
+  );
 });
 
 test('the token file is private again after every write and read', async () => {

@@ -33,24 +33,11 @@ async function boot() {
     .then((r) => r.json())
     .catch(() => ({ store: 'daemon' }));
   const fromHash = splitToken(location.hash);
-  if (fromHash.token) {
-    tokenStore.set(fromHash.token);
-    history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
-  }
+  if (fromHash.token) history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
   const wsUrl = config.daemonUrl ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-  const token = tokenStore.get();
-  if (!token) return showLogin(config);
-  /** @type {Client} */
-  const client = new EzClient(wsUrl, token);
-  try {
-    await client.connect();
-  } catch (e) {
-    if (/** @type {RequestError} */ (e).code === 4001) {
-      tokenStore.clear();
-      return showLogin(config, 'login.invalid');
-    }
-    return showLogin(config, 'login.unreachable');
-  }
+  const signedIn = await signIn(wsUrl, fromHash.token);
+  if (!signedIn || typeof signedIn === 'string') return showLogin(config, signedIn ?? undefined);
+  const client = signedIn;
   const store = createStore(config.store ?? 'daemon', client);
   const state = createState(
     /** @type {AppState} */ ({
@@ -305,6 +292,34 @@ async function boot() {
     ];
   }
   renderShell();
+}
+
+/**
+ * With the token from the URL, else the stored one. Any site can open this page with a #token, so it replaces the stored
+ * one only once the daemon accepted it. Null when there is no token, else the i18n key of what went wrong.
+ * @param {string} wsUrl
+ * @param {string | null} fromHash
+ * @returns {Promise<Client | 'login.invalid' | 'login.unreachable' | null>}
+ */
+async function signIn(wsUrl, fromHash) {
+  const stored = tokenStore.get();
+  /** @type {string[]} */
+  const tried = [];
+  for (const token of [fromHash, stored]) if (token && !tried.includes(token)) tried.push(token);
+  if (!tried.length) return null;
+  for (const token of tried) {
+    const client = new EzClient(wsUrl, token);
+    try {
+      await client.connect();
+    } catch (e) {
+      if (/** @type {RequestError} */ (e).code !== 4001) return 'login.unreachable';
+      if (token === stored) tokenStore.clear();
+      continue;
+    }
+    if (token !== stored) tokenStore.set(token);
+    return client;
+  }
+  return 'login.invalid';
 }
 
 /**

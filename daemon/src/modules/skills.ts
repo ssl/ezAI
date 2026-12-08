@@ -3,6 +3,7 @@
 // config dir (profiles.configDirFor syncs them); the other engines have no skills.
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   type Dirent,
   existsSync,
   lstatSync,
@@ -20,7 +21,7 @@ import { basename, join } from 'node:path';
 import type { MemoryScope, Skill, SkillDetail, SkillPreview } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
-import { skillsDir } from '../core/config.ts';
+import { skillsDir, stagedSkillsDir } from '../core/config.ts';
 import { migrate, rows } from '../core/db.ts';
 import { parseFrontmatter, skillMarkdown } from '../lib/frontmatter.ts';
 import { isWithin } from '../lib/paths.ts';
@@ -194,7 +195,13 @@ export const skillsModule: Module = {
         updatedAt: f.mtime.toISOString(),
       };
     };
-    const found = () => scanSkills(skillsDir());
+    /** The shared folder's skills, then the staged ones (always off) that no shared skill shadows. */
+    const found = () => {
+      const shared = scanSkills(skillsDir());
+      const names = new Set(shared.map((f) => f.id));
+      return [...shared, ...scanSkills(stagedSkillsDir()).filter((f) => !names.has(f.id))];
+    };
+    const staged = (f: Found) => f.folder === join(stagedSkillsDir(), f.id);
     const all = (): Skill[] => {
       const s = settings();
       return found().map((f) => toSkill(f, s.get(f.id)));
@@ -235,13 +242,14 @@ export const skillsModule: Module = {
         )
         .run(id, en ? 1 : 0, sc);
     };
-    const freshFolder = (id: string): string => {
+    const taken = (id: string) => !!lstatOrNull(join(skillsDir(), id)) || !!lstatOrNull(join(stagedSkillsDir(), id));
+    const freshFolder = (id: string, into?: string): string => {
       if (!SKILL_NAME.test(id) || id.length > SKILL_LIMITS.name)
         throw new ProtoErr('bad_request', 'name: lower-case letters, digits and -, starting with a letter or digit, at most 64');
-      const dir = skillsDir();
+      const dir = into ?? skillsDir();
       mkdirSync(dir, { recursive: true });
       const folder = join(dir, id);
-      if (lstatOrNull(folder)) throw new ProtoErr('conflict', `a skill named ${id} exists already`);
+      if (taken(id)) throw new ProtoErr('conflict', `a skill named ${id} exists already`);
       if (found().length >= SKILL_LIMITS.skills) throw new ProtoErr('bad_request', `at most ${SKILL_LIMITS.skills} skills`);
       // settings of an earlier skill of this name do not carry over
       app.db.prepare('DELETE FROM skill_settings WHERE id = ?').run(id);
@@ -308,15 +316,17 @@ export const skillsModule: Module = {
     });
 
     app.op('skills.import', {
-      // it reads a folder of the file roots
+      // it reads a folder of the file roots, and makes a skill like skills.create (scope sessions, checked in the handler)
       scope: 'files',
       params: S.obj({ path: S.str({ minLength: 1, maxLength: 4096 }), enabled: S.optBool(), scope: scopeSchema }),
       audit: (p: ImportParams) => `import skill from ${p.path.slice(0, 200)}`,
-      handler: (p: ImportParams) => {
+      handler: (p: ImportParams, { client }) => {
+        if (!client.scopes.has('admin') && !client.scopes.has('sessions')) throw new ProtoErr('forbidden', 'missing scope sessions');
         const from = resolveCwd(app, p.path, false);
         if (!from) throw new ProtoErr('bad_request', 'path: empty');
         if (!statSync(from).isDirectory()) throw new ProtoErr('bad_request', 'path: not a folder');
-        if (isWithin(realOr(skillsDir()), from)) throw new ProtoErr('bad_request', 'path: this folder is in the skills folder already');
+        if ([skillsDir(), stagedSkillsDir()].some((d) => isWithin(realOr(d), from)))
+          throw new ProtoErr('bad_request', 'path: this folder is in the skills folder already');
         const md = join(from, 'SKILL.md');
         if (!existsSync(md) || lstatSync(md).isSymbolicLink()) throw new ProtoErr('bad_request', 'path: the folder has no SKILL.md');
         const fm = parseFrontmatter(readFileSync(md, 'utf8').slice(0, 8000)).fields;
@@ -367,7 +377,7 @@ export const skillsModule: Module = {
         } catch {
           /* shown without; the install says why */
         }
-        return { ...f.preview, installAs, installed: !!installAs && !!lstatOrNull(join(skillsDir(), installAs)) };
+        return { ...f.preview, installAs, installed: !!installAs && taken(installAs) };
       },
     });
 
@@ -380,13 +390,13 @@ export const skillsModule: Module = {
         const f = await findSkill(hub(), p);
         const named = installName(f);
         // checked before and after the download: a clash must not cost one, nor slip in during it
-        freshFolder(named);
-        const tmp = join(skillsDir(), `.${named}.${process.pid}.install`);
+        freshFolder(named, stagedSkillsDir());
+        const tmp = join(stagedSkillsDir(), `.${named}.${process.pid}.install`);
         rmSync(tmp, { recursive: true, force: true });
         mkdirSync(tmp, { recursive: true });
         try {
           await downloadSkill(hub(), f, tmp);
-          const folder = freshFolder(named);
+          const folder = freshFolder(named, stagedSkillsDir());
           renameSync(tmp, folder);
         } catch (e) {
           rmSync(tmp, { recursive: true, force: true });
@@ -408,6 +418,13 @@ export const skillsModule: Module = {
         if (p.text !== undefined) {
           if (!p.text.trim()) throw new ProtoErr('bad_request', 'text: empty');
           writeAtomic(f.file, p.text);
+        }
+        if (p.enabled && staged(f)) {
+          // turned on for the first time: only now does it go where other tools find it
+          const to = join(skillsDir(), f.id);
+          if (lstatOrNull(to)) throw new ProtoErr('conflict', `a skill named ${f.id} exists already in ${skillsDir()}`);
+          mkdirSync(skillsDir(), { recursive: true });
+          moveFolder(f.folder, to);
         }
         if (p.enabled !== undefined || p.scope !== undefined) saveSettings(p.id, p.enabled, p.scope);
         changed();
@@ -431,6 +448,16 @@ export const skillsModule: Module = {
     });
   },
 };
+
+function moveFolder(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+    cpSync(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+    rmSync(from, { recursive: true, force: true });
+  }
+}
 
 function realOr(p: string): string {
   try {

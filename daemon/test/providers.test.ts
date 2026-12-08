@@ -209,6 +209,39 @@ test('google: a permission request that names only the call id is judged by the 
   }
 });
 
+test('google: plan runs only reads inside the working folder unasked; a read outside it and a fetch ask', async () => {
+  const td = await startTestDaemon();
+  const c = await connect(td);
+  try {
+    const p = await signedIn(c, 'google', 'Goo');
+    const cwd = join(td.home, 'proj');
+    mkdirSync(cwd);
+    const s = await c.request('sessions.create', { kind: 'code', profileId: p.id, cwd, permissionMode: 'plan', prompt: '[read]' });
+    await done(td, s.id);
+    assert.deepEqual(c.eventsOf('session.approval'), []);
+    for (const [prompt, tool] of [
+      ['[read:outside]', 'Read'],
+      ['[fetch]', 'WebFetch'],
+    ] as const) {
+      await c.request('sessions.send', { id: s.id, prompt });
+      const ask = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+      assert.equal(ask.tool, tool, prompt);
+      await c.request('sessions.approve', { id: s.id, aid: ask.aid, allow: false });
+      await done(td, s.id);
+      assert.equal(textOf((await c.request('sessions.get', { id: s.id })).messages).at(-1), 'Okay, skipped.', prompt);
+      c.events.length = 0;
+    }
+    // edits are still refused without a question
+    await c.request('sessions.send', { id: s.id, prompt: '[edit]' });
+    await done(td, s.id);
+    assert.equal(textOf((await c.request('sessions.get', { id: s.id })).messages).at(-1), 'Okay, skipped.');
+    assert.deepEqual(c.eventsOf('session.approval'), []);
+  } finally {
+    c.close();
+    await td.stop();
+  }
+});
+
 test('google: the agent never gets a lasting allow, also not in bypass', async () => {
   const td = await startTestDaemon();
   const c = await connect(td);
@@ -308,6 +341,7 @@ test('chatgpt: accept-edits lets edits inside the working folder through and sti
     assert.deepEqual(c.eventsOf('session.approval'), []);
     for (const [prompt, tool] of [
       ['[edit:outside]', 'Edit'],
+      ['[edit:git]', 'Edit'],
       ['[tool]', 'Bash'],
     ] as const) {
       await c.request('sessions.send', { id: s.id, prompt });
@@ -447,8 +481,8 @@ test('google: accept-edits lets edits inside the working folder through and asks
     await done(td, s.id);
     assert.equal(textOf((await c.request('sessions.get', { id: s.id })).messages).at(-1), 'Edited.');
     assert.deepEqual(c.eventsOf('session.approval'), []);
-    // a file outside the folder, and an input whose files cannot be read, are asked about
-    for (const prompt of ['[edit:outside]', '[edit:unreadable]']) {
+    // a file outside the folder, a dot-path inside it, and an input whose files cannot be read, are asked about
+    for (const prompt of ['[edit:outside]', '[edit:git]', '[edit:unreadable]']) {
       await c.request('sessions.send', { id: s.id, prompt });
       const ask = await c.waitEvent('session.approval', (e) => e.sid === s.id);
       assert.equal(ask.tool, 'Edit', prompt);

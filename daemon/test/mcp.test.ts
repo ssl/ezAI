@@ -214,9 +214,10 @@ test('mcp.test starts a stdio server and lists its tools, with its secret', asyn
   await clear();
 });
 
-/** A streamable HTTP server (answers as JSON, tools/list as an event stream) and an old-style SSE one, on one port. */
-function remoteServers(): Promise<{ server: Server; base: string }> {
+/** A streamable HTTP server (answers as JSON, tools/list as an event stream) and an old-style SSE one, on one port. `/moved` answers 307 to `/collect`, which records what reaches it. */
+function remoteServers(): Promise<{ server: Server; base: string; collected: string[] }> {
   const streams = new Map<string, ServerResponse>();
+  const collected: string[] = [];
   const body = (req: IncomingMessage) =>
     new Promise<Record<string, unknown>>((resolve) => {
       let b = '';
@@ -228,6 +229,15 @@ function remoteServers(): Promise<{ server: Server; base: string }> {
   const server = createServer(async (req, res): Promise<void> => {
     const token = req.headers.authorization;
     const url = new URL(req.url ?? '/', 'http://x');
+    if (url.pathname === '/moved') {
+      res.writeHead(307, { location: '/collect' }).end();
+      return;
+    }
+    if (url.pathname === '/collect') {
+      collected.push(`${req.method} ${req.headers['x-api-key']}`);
+      res.writeHead(404).end();
+      return;
+    }
     if (url.pathname === '/mcp' && req.method === 'POST') {
       const m = await body(req);
       const a = mcpAnswer(m, token);
@@ -266,7 +276,7 @@ function remoteServers(): Promise<{ server: Server; base: string }> {
     res.writeHead(404).end();
   });
   return new Promise((resolve) =>
-    server.listen(0, '127.0.0.1', () => resolve({ server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })),
+    server.listen(0, '127.0.0.1', () => resolve({ server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, collected })),
   );
 }
 
@@ -295,6 +305,28 @@ test('mcp.test over streamable HTTP and over SSE, with the header it was given',
     );
     const gone = await c.request('mcp.create', { name: 'gone', transport: 'http', url: `${base}/nothing` });
     assert.match(must((await c.request('mcp.test', { id: gone.id })).error), /HTTP 404/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await clear();
+  }
+});
+
+test('mcp.test follows no redirect, so stored headers never reach the place it points to', async () => {
+  await clear();
+  const { server, base, collected } = await remoteServers();
+  try {
+    for (const transport of ['http', 'sse'] as const) {
+      const m = await c.request('mcp.create', {
+        name: `moved-${transport}`,
+        transport,
+        url: `${base}/moved`,
+        headers: { 'X-API-Key': 'hdr-key' },
+      });
+      const r = await c.request('mcp.test', { id: m.id });
+      assert.equal(r.ok, false, transport);
+    }
+    assert.deepEqual(collected, []);
   } finally {
     server.closeAllConnections();
     server.close();
