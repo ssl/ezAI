@@ -37,7 +37,7 @@
     "routines": "Routines",
     "usage": "Usage",
     "settings": "Settings",
-    "accounts": "Subscriptions",
+    "accounts": "Accounts",
     "update": "Update"
   },
   "sidebar": {
@@ -78,7 +78,7 @@
     "promptPlaceholder": "Ask something or describe the task…",
     "promptRequired": "Enter a prompt first.",
     "start": "Start",
-    "noToken": "This profile is not signed in. Sign it in under Subscriptions.",
+    "noToken": "This profile is not signed in. Sign it in under Accounts.",
     "effort": "Effort",
     "efforts": {
       "default": "Default",
@@ -94,7 +94,22 @@
       "plan": "Plan",
       "bypass": "Bypass"
     },
-    "effortShort": "Effort"
+    "effortShort": "Effort",
+    "kind": "Session type",
+    "kinds": {
+      "chat": "Chat",
+      "code": "Code"
+    },
+    "kindHint": {
+      "chat": "Talk with the model, no tools",
+      "code": "An agent with tools, in a folder"
+    },
+    "unavailable": {
+      "no_tools": "This model can't use tools",
+      "context_small": "Context window too small for code: {window} of {need} tokens",
+      "no_chat_client": "{provider} has no chat without tools; use Code",
+      "no_code_client": "Code needs the Responses API, which this provider does not offer; use Chat"
+    }
   },
   "settings": {
     "sections": {
@@ -125,7 +140,7 @@
       "summary": "Summary"
     },
     "accounts": {
-      "add": "Add subscription",
+      "add": "Add account",
       "relink": "Sign in again",
       "remove": "Remove",
       "relinkTitle": "Sign in again: {name}",
@@ -150,9 +165,9 @@
       "tokenHint": "Made with “claude setup-token”.",
       "tokenSave": "Save token",
       "cancel": "Cancel",
-      "added": "Subscription {name} added.",
-      "relinked": "Subscription {name} signed in again.",
-      "removed": "Subscription {name} removed."
+      "added": "Account {name} added.",
+      "relinked": "Account {name} signed in again.",
+      "removed": "Account {name} removed."
     },
     "profile": {
       "label": "Name",
@@ -439,12 +454,12 @@
     "screen": "Screen"
   },
   "accounts": {
-    "title": "Your subscriptions",
+    "title": "Your accounts",
     "free": "{n}% free",
     "localShort": "Local",
     "notMeasuredShort": "Not measured",
     "notReportedShort": "No figures",
-    "lead": "Every subscription with the room left on it.",
+    "lead": "Every account with the room left on it.",
     "ready": "signed in",
     "signedOut": "not signed in",
     "signIn": "Sign in",
@@ -456,7 +471,8 @@
       "claude": "Through Claude Code",
       "chatgpt": "Through the Codex CLI",
       "google": "Through the Antigravity CLI",
-      "ollama": "Models on this Mac"
+      "ollama": "Models on this Mac",
+      "api": "Your own API key, pay per token"
     },
     "client": {
       "claude": "Claude Code",
@@ -473,7 +489,8 @@
       "claude": "e.g. Work",
       "chatgpt": "e.g. ChatGPT Plus",
       "google": "e.g. Google",
-      "ollama": "e.g. Local"
+      "ollama": "e.g. Local",
+      "api": "e.g. OpenRouter"
     },
     "addAndSignIn": "Add and sign in",
     "addLocal": "Add",
@@ -491,7 +508,8 @@
       "claude": "Remove subscription {name}? Its token is deleted from this computer. Conversations stay on disk, but you cannot continue them until you add a subscription with the same name.",
       "chatgpt": "Remove subscription {name}? The Codex CLI signs this subscription out. Conversations stay in ezAI.",
       "google": "Remove subscription {name}? The Antigravity CLI signs out, in your terminal too. Conversations stay in ezAI.",
-      "ollama": "Remove {name}? The models stay on this computer."
+      "ollama": "Remove {name}? The models stay on this computer.",
+      "api": "Remove {name}? Its API key is deleted from this computer. Conversations stay in ezAI."
     },
     "running": "running",
     "notRunning": "not running",
@@ -499,8 +517,47 @@
     "removeTitle": "Remove account?",
     "manage": "Manage",
     "loginTitle": "Sign-in",
-    "empty": "Connect Claude, ChatGPT or Google and start sessions on it. Begin with Add subscription, top right.",
-    "emptyTitle": "No subscriptions yet"
+    "empty": "Connect Claude, ChatGPT, Google or an API key and start sessions on it. Begin with Add account, top right.",
+    "emptyTitle": "No accounts yet",
+    "noLimitApi": "Pay per token: no subscription limits",
+    "payShort": "Per token",
+    "apiReady": "pay per token",
+    "noKey": "no API key",
+    "api": {
+      "preset": "API provider",
+      "baseUrl": "Base URL",
+      "baseUrlHint": "Where the provider's API answers.",
+      "protocol": "Protocol",
+      "protocols": {
+        "anthropic": "Anthropic-compatible",
+        "openai": "OpenAI-compatible"
+      },
+      "advanced": "Advanced",
+      "codeBaseUrl": "Base URL for code sessions",
+      "codeBaseUrlHint": "Code sessions run through Claude Code on this Anthropic-compatible address.",
+      "key": "API key",
+      "keyOptional": "API key (optional)",
+      "keyHint": "Kept in the Keychain on macOS, elsewhere in a private file. ezAI never shows it again.",
+      "noKeyNeeded": "A server on this computer needs no key.",
+      "probe": "Test and fetch models",
+      "probing": "Asking the provider…",
+      "models": "{n} models: {list}",
+      "noModels": "The provider lists no models. Add model ids by hand after saving, under Manage.",
+      "save": "Add account",
+      "urlRequired": "Enter the base URL first.",
+      "keyRequired": "Enter the API key first.",
+      "manual": "Models added by hand",
+      "manualHint": "One model id per line, for models the provider does not list.",
+      "keyStored": "Key stored",
+      "keyNone": "No key",
+      "keyOptionalState": "No key stored; this provider works without one",
+      "newKey": "New API key",
+      "replaceKey": "Replace key",
+      "removeKey": "Remove key",
+      "keySaved": "Key saved.",
+      "keyRemoved": "Key removed.",
+      "docs": "Provider docs"
+    }
   },
   "routines": {
     "scheduled": "Scheduled"

@@ -836,6 +836,19 @@ test('frames that do not match the protocol are refused when they are read', () 
   assert.equal(isHostFrame({ t: 'req', id: 1, method: 'env', params: {} }), true);
   assert.equal(isHostFrame({ t: 'req', id: 1, method: 'secrets', params: {} }), false);
   assert.equal(isHostFrame({ t: 'delta', messageId: 'm', part: 'audio', text: '' }), false);
+  const option = {
+    id: 'qwen/qwen3-coder',
+    label: 'Qwen3 Coder',
+    profileType: 'api',
+    contextWindow: 262_144,
+    tools: true,
+    kinds: { chat: { ok: true, images: false }, code: { ok: false, reason: 'no_code_client', images: false } },
+  };
+  assert.equal(isHostFrame({ t: 'ev', seq: 1, ev: { t: 'models', options: [option] } }), true);
+  assert.equal(
+    isHostFrame({ t: 'ev', seq: 1, ev: { t: 'models', options: [{ ...option, kinds: { chat: { ok: 'yes', images: false } } }] } }),
+    false,
+  );
 });
 
 test('the socket is private from the moment it exists', async () => {

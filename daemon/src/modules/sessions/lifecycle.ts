@@ -1,11 +1,13 @@
 import type { ImageData, MessagePart, SessionInfo, SessionMessage } from '../../../../protocol/index.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { MAX_INPUT } from '../../host/protocol.ts';
-import { engineOf, PROVIDERS } from '../../lib/providers.ts';
+import { chatEngineOf, engineOf } from '../../lib/providers.ts';
 import type { TurnInput } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { primePrompt } from '../../sessions/transfer.ts';
 import { getSettings } from '../core-modules.ts';
+import { envNamesModel } from '../profiles.ts';
+import { effortFor, imagesRefused, modelFor, requireKind } from './availability.ts';
 import { emitUpdated, mustGet, nowIso, type SessionsCtx, sessionInfo, setStatus } from './context.ts';
 import { resolveCwd } from './cwd.ts';
 import { hostFor } from './process-host.ts';
@@ -31,11 +33,17 @@ function userMessage(ctx: SessionsCtx, prompt: string, images: ImageData[] = [])
   return { id: ctx.app.newId(), role: 'user', parts, createdAt: nowIso() };
 }
 
-/** Codex and ACP sessions cannot pass an image on, so it is refused instead of stored as a message the engine never sees in full. */
-function refuseDroppedImages(ctx: SessionsCtx, profileId: string, images: ImageData[] | undefined): void {
+/** An engine or model that cannot take an image refuses it, instead of storing a message the engine never sees in full. */
+async function refuseImages(ctx: SessionsCtx, row: Pick<SessionRow, 'profileId' | 'kind' | 'model'>, images: ImageData[] | undefined) {
   if (!images?.length) return;
-  const provider = PROVIDERS[ctx.profiles.get(profileId).type];
-  if (!provider.images) throw new ProtoErr('bad_request', `${provider.name} sessions cannot take images`);
+  if (!(await ctx.profiles.availability(row.profileId, row.kind, row.model)).images)
+    throw imagesRefused(ctx.profiles.get(row.profileId), row.kind, row.model);
+}
+
+/** Claude Code sessions and Claude chats keep their own transcript; when they have none yet (moved from elsewhere) the history goes up front. */
+function ownsTranscript(ctx: SessionsCtx, row: Pick<SessionRow, 'profileId' | 'kind'>): boolean {
+  const p = ctx.profiles.get(row.profileId);
+  return row.kind === 'code' ? engineOf(p) === 'claude-code' : chatEngineOf(p) === 'claude-sdk';
 }
 
 /** A frame the session host cannot read ends its connection, and the daemon would send the same frame again on every reconnect. */
@@ -64,7 +72,9 @@ function startTurn(
   void (async () => {
     try {
       const cur = mustGet(ctx, id);
+      const profile = profiles.get(cur.profileId);
       const browser = app.services.browser;
+      const keepsProcess = ownsTranscript(ctx, cur);
       const input: TurnInput = {
         sid: id,
         kind: cur.kind,
@@ -72,22 +82,19 @@ function startTurn(
         model: cur.model,
         cwd: cur.cwd,
         permissionMode: cur.permissionMode,
-        // a Claude Code session without its own transcript (moved from another provider) gets the history up front
-        prompt:
-          cur.kind === 'code' && !cur.sdkSessionId && engineOf(profiles.get(cur.profileId).type) === 'claude-code'
-            ? primePrompt(store.messages(id), prompt)
-            : prompt,
+        prompt: !cur.sdkSessionId && keepsProcess ? primePrompt(store.messages(id), prompt) : prompt,
         ...(images?.length ? { images } : {}),
         ...(messageId ? { messageId } : {}),
         sdkSessionId: cur.sdkSessionId,
         configDir: profiles.configDirFor(cur.profileId),
         credentialVersion: profiles.credentialVersion(cur.profileId),
-        effort: cur.effort,
+        ...(cur.kind === 'code' && envNamesModel(profile) ? { envModel: cur.model } : {}),
+        effort: effortFor(profile, cur.effort),
         browser: cur.browser,
-        additionalDirectories: profiles.get(cur.profileId).additionalDirectories ?? [],
+        additionalDirectories: profile.additionalDirectories ?? [],
         history: store.messages(id),
-        env: () => profiles.envFor(cur.profileId),
-        ...(cur.kind === 'code' ? { host: hostFor(ctx, id) } : {}),
+        env: () => profiles.envFor(cur.profileId, { model: cur.model }),
+        ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
         ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id), autoAllowTools: browser.autoAllowed } : {}),
       };
       await ctx.runtimeFor(cur.kind, cur.profileId).run(input, sink, live.ctl.signal);
@@ -104,16 +111,16 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
   refuseOversize(p.prompt, p.images);
   refuseDuringUpdate(ctx);
   const profile = profiles.get(p.profileId);
-  if (p.kind === 'chat' && profile.type !== 'ollama')
-    throw new ProtoErr('bad_request', "kind 'chat' is only available for ollama profiles");
-  refuseDroppedImages(ctx, p.profileId, p.images);
+  const model = modelFor(profiles, p.profileId, p.kind, p.model);
+  const av = await requireKind(profiles, p.profileId, p.kind, model);
+  if (p.images?.length && !av.images) throw imagesRefused(profile, p.kind, model);
   const cwd = resolveCwd(app, p.cwd, p.kind === 'code');
   const t = nowIso();
   const row: SessionRow = {
     id: app.newId(),
     kind: p.kind,
     profileId: p.profileId,
-    model: p.model ?? profiles.defaultModel(p.profileId),
+    model,
     cwd,
     title: (p.title ?? (p.prompt.trim() ? titleFrom(p.prompt) : 'Image')).slice(0, 200),
     status: 'idle',
@@ -124,7 +131,7 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
     transferredFrom: null,
     background: !!p.background,
     sdkSessionId: null,
-    effort: p.effort ?? 'default',
+    effort: effortFor(profile, p.effort ?? 'default'),
     // code sessions have the browser unless asked otherwise; the UI only shows or hides its panel
     browser: p.kind === 'code' && p.browser !== false,
     context: null,
@@ -143,7 +150,7 @@ export async function sendMessage(ctx: SessionsCtx, id: string, prompt: string, 
   mustGet(ctx, id);
   if (!prompt.trim() && !images.length) throw new ProtoErr('bad_request', 'empty message');
   refuseOversize(prompt, images);
-  refuseDroppedImages(ctx, mustGet(ctx, id).profileId, images);
+  await refuseImages(ctx, mustGet(ctx, id), images);
   const um = userMessage(ctx, prompt, images);
   if (lives.has(id)) {
     // Claude Code takes a message typed mid-turn in at its next step; other engines cannot, so the UI queues it

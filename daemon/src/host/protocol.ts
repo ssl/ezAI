@@ -5,6 +5,7 @@ import {
   EFFORTS,
   type ErrorCode,
   type ImageData,
+  type KindAvailability,
   type MessagePart,
   type ModelOption,
   PERMISSION_MODES,
@@ -276,14 +277,21 @@ const isTask = obj<AgentTask>({
   endedAt: opt(isString),
 });
 const isGoal = obj<SessionGoal>({ condition: isString, iterations: isNumber, lastReason: opt(isString) });
+const isKindAvailability = obj<KindAvailability>({
+  ok: isBoolean,
+  reason: opt(oneOf({ no_chat_client: true, no_code_client: true, no_tools: true, context_small: true })),
+  images: isBoolean,
+});
 const isModelOption = obj<ModelOption>({
   id: isString,
   label: isString,
-  profileType: oneOf<ProfileType>({ claude: true, chatgpt: true, google: true, ollama: true }),
+  profileType: oneOf<ProfileType>({ claude: true, chatgpt: true, google: true, ollama: true, api: true }),
   local: opt(isBoolean),
   group: opt(isString),
   description: opt(isString),
   contextWindow: opt(isNumber),
+  tools: opt(isBoolean),
+  kinds: opt(obj<Record<SessionKind, KindAvailability>>({ code: isKindAvailability, chat: isKindAvailability })),
 });
 const isUsage = obj<UsageData>({
   costUsd: opt(isNumber),
@@ -303,6 +311,7 @@ const isSessionMessage = obj<SessionMessage>({
 
 const isTurnInput = obj<WireTurnInput>({
   credentialVersion: opt(isNumber),
+  envModel: opt(isString),
   sid: isString,
   kind: oneOf<SessionKind>({ code: true, chat: true }),
   profileId: isString,

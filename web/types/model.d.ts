@@ -18,6 +18,12 @@ type Profile = import('../../protocol/index.ts').Profile;
 type ProfileType = import('../../protocol/index.ts').ProfileType;
 type ProviderStatus = import('../../protocol/index.ts').ProviderStatus;
 type ModelOption = import('../../protocol/index.ts').ModelOption;
+type KindAvailability = import('../../protocol/index.ts').KindAvailability;
+type UnavailableReason = import('../../protocol/index.ts').UnavailableReason;
+type ApiPreset = import('../../protocol/index.ts').ApiPreset;
+type ApiPresetId = import('../../protocol/index.ts').ApiPresetId;
+type ApiProtocol = import('../../protocol/index.ts').ApiProtocol;
+type CodexWireApi = import('../../protocol/index.ts').CodexWireApi;
 type LimitWindow = import('../../protocol/index.ts').LimitWindow;
 type ProfileLimits = import('../../protocol/index.ts').ProfileLimits;
 type UpdateStatus = import('../../protocol/index.ts').UpdateStatus;
@@ -94,12 +100,14 @@ interface LastChoices {
   profileId?: string;
   /** Last model per profile id. */
   models: Record<string, string>;
+  /** Last session kind per profile id. */
+  kinds?: Record<string, SessionKind>;
   mode?: PermissionMode;
   effort?: Effort;
   cwd?: string;
 }
-/** `model` is stored under the profile. */
-type LastChoicesPatch = Partial<Omit<LastChoices, 'models'>> & { model?: string };
+/** `model` and `kind` are stored under the profile. */
+type LastChoicesPatch = Partial<Omit<LastChoices, 'models' | 'kinds'>> & { model?: string; kind?: SessionKind };
 
 // app state
 /** `set` merges a patch, or what an updater returns, and tells the subscribers. */

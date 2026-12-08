@@ -4,6 +4,7 @@ import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
 import { errText } from '../lib/errors.ts';
+import { requireCode } from './sessions/availability.ts';
 import { lastAssistantText } from './tasks.ts';
 
 interface AgentRow {
@@ -253,8 +254,9 @@ export const agentsModule: Module = {
       scope: 'sessions',
       params: S.obj(fields),
       audit: (p: { name: string }) => `create agent "${p.name}"`,
-      handler: (p: AgentParams) => {
+      handler: async (p: AgentParams) => {
         profiles().get(p.profileId);
+        await requireCode(profiles(), p.profileId, p.model);
         const aid = app.newId();
         app.db
           .prepare(
@@ -280,9 +282,11 @@ export const agentsModule: Module = {
       params: S.obj({ id, ...S.partial(fields), paused: S.optBool() }),
       audit: (p: { id: string; paused?: boolean }) =>
         p.paused === undefined ? `update agent ${p.id}` : `${p.paused ? 'pause' : 'resume'} agent ${p.id}`,
-      handler: (p: { id: string; paused?: boolean } & Partial<AgentParams>) => {
+      handler: async (p: { id: string; paused?: boolean } & Partial<AgentParams>) => {
         const cur = mustAgent(p.id);
         if (p.profileId !== undefined) profiles().get(p.profileId);
+        if (p.profileId !== undefined || 'model' in p)
+          await requireCode(profiles(), p.profileId ?? cur.profile_id, 'model' in p ? p.model : cur.model);
         app.db
           .prepare('UPDATE agents SET name=?, role=?, instructions=?, profile_id=?, model=?, cwd=?, permission_mode=?, paused=? WHERE id=?')
           .run(

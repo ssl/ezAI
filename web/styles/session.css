@@ -1376,6 +1376,16 @@
 [data-part="model-row"][data-active="true"] [data-part="model-row-label"] {
   font-weight: 600;
 }
+[data-part="model-row"][data-unavailable="true"] [data-part="model-row-label"] {
+  color: var(--ez-text-muted);
+}
+[data-part="model-row"]:disabled {
+  cursor: default;
+  background: transparent;
+}
+[data-part="model-row"]:disabled [data-part="model-row-label"] {
+  color: var(--ez-text-faint);
+}
 [data-part="model-empty"] {
   padding: 8px 12px;
   color: var(--ez-text-faint);

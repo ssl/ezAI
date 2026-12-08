@@ -408,7 +408,9 @@ class CodexConnection implements AgentConnection {
     t.done(
       new ProtoErr(
         'unavailable',
-        error.codexErrorInfo === 'unauthorized' ? 'ChatGPT login expired: sign in again under Accounts' : message,
+        error.codexErrorInfo === 'unauthorized'
+          ? 'Codex was refused (unauthorized): sign in again or check the API key under Accounts'
+          : message,
       ),
     );
   }

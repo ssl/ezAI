@@ -1,17 +1,18 @@
 // Tokens go straight into the secret store: they are never returned to a client, logged or written to the audit log.
 
-import type { Profile } from '../../../protocol/index.ts';
+import type { ApiPresetId, Profile } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import type { App, Client, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
 import { type ProfileConfig, saveConfig } from '../core/config.ts';
+import { type ApiInput, presetOf, resolveApiSettings } from '../lib/api-presets.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, str } from '../lib/guards.ts';
 import type { RpcPeer } from '../lib/jsonrpc.ts';
 import { CODE_RE, SetupTokenFlow, TOKEN_RE } from '../lib/setup-token.ts';
 import { openAcp } from '../sessions/acp-runtime.ts';
 import { openCodex } from '../sessions/codex-runtime.ts';
-import { baseEnv, toPublic } from './profiles.ts';
+import { API_FIELDS, apiSettingsOf, baseEnv, cleanModels, MODELS_SCHEMA, toPublic } from './profiles.ts';
 
 const FLOW_TTL_MS = 10 * 60_000;
 const MAX_FLOWS = 3;
@@ -236,6 +237,80 @@ export const accountsModule: Module = {
         saveConfig(app.config);
         await emitList();
         return toPublic(app, profile);
+      },
+    });
+
+    async function storeKey(ref: string, key: string): Promise<void> {
+      try {
+        await app.secrets.set(ref, key);
+      } catch (e) {
+        throw new ProtoErr('unavailable', `could not store the API key: ${errText(e)}`);
+      }
+    }
+
+    app.op('profiles.addApi', {
+      scope: 'admin',
+      params: S.obj({
+        ...API_FIELDS,
+        label: S.str({ minLength: 1, maxLength: 100 }),
+        color: S.optInt({ minimum: 1, maximum: 8 }),
+        key: S.optStr({ minLength: 1, maxLength: 4096 }),
+        models: MODELS_SCHEMA,
+      }),
+      audit: (p: { preset: ApiPresetId; label: string }) => `add api account ${p.label.trim()} (${p.preset})`,
+      handler: async (p: ApiInput & { label: string; color?: number; key?: string; models?: string[] }) => {
+        if (!p.label.trim()) throw new ProtoErr('bad_request', 'a name is required');
+        const key = p.key?.trim() || null;
+        if (presetOf(p.preset).needsKey && !key) throw new ProtoErr('bad_request', 'an API key is required');
+        const settings = resolveApiSettings(p, key !== null);
+        const id = slugId(p.label, new Set(app.config.profiles.map((x) => x.id)));
+        const models = cleanModels(p.models ?? []);
+        const profile: ProfileConfig = {
+          id,
+          label: p.label.trim(),
+          type: 'api',
+          color: p.color ?? nextColor(),
+          secretRef: `keychain:ezai/${id}`,
+          ...settings,
+          ...(models.length ? { models } : {}),
+        };
+        if (key) await storeKey(`keychain:ezai/${id}`, key);
+        app.config.profiles.push(profile);
+        saveConfig(app.config);
+        await emitList();
+        return toPublic(app, profile);
+      },
+    });
+
+    app.op('profiles.setApiKey', {
+      scope: 'admin',
+      params: S.obj({
+        id: S.str({ minLength: 1, maxLength: 64 }),
+        key: { anyOf: [S.str({ minLength: 1, maxLength: 4096 }), { type: 'null' }] },
+      }),
+      audit: (p: { id: string; key: string | null }) => `${p.key === null ? 'remove' : 'replace'} api key of ${p.id}`,
+      handler: async (p: { id: string; key: string | null }) => {
+        const profile: ProfileConfig = app.service('profiles').get(p.id);
+        if (profile.type !== 'api') throw new ProtoErr('bad_request', `profile ${p.id} is not an API account`);
+        const ref = profile.secretRef ?? `keychain:ezai/${profile.id}`;
+        const key = p.key?.trim() || null;
+        const api = apiSettingsOf(profile);
+        if (key === null) {
+          if (presetOf(api.preset).needsKey) throw new ProtoErr('bad_request', 'this provider needs an API key; replace it instead');
+          await app.secrets.delete(ref);
+        } else {
+          // the same rule as at creation: a key never goes over plain http to another computer
+          resolveApiSettings(api, true);
+          await storeKey(ref, key);
+        }
+        if (profile.secretRef !== ref) {
+          profile.secretRef = ref;
+          saveConfig(app.config);
+        }
+        app.bus.emit('profile.credentials', profile.id);
+        const pub = await toPublic(app, profile);
+        app.emit('profile.updated', { profile: pub }, 'sessions');
+        return pub;
       },
     });
 

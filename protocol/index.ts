@@ -93,7 +93,59 @@ export interface UpdateStatus {
 export type UpdatePhase = 'fetch' | 'merge' | 'install' | 'preflight' | 'rollback' | 'restart';
 
 // profiles
-export type ProfileType = 'claude' | 'chatgpt' | 'google' | 'ollama';
+export type ProfileType = 'claude' | 'chatgpt' | 'google' | 'ollama' | 'api';
+export type ApiProtocol = 'anthropic' | 'openai';
+export const API_PRESET_IDS = [
+  'anthropic',
+  'openai',
+  'openrouter',
+  'deepseek',
+  'groq',
+  'mistral',
+  'xai',
+  'gemini',
+  'together',
+  'lmstudio',
+  'vllm',
+  'custom',
+] as const;
+export type ApiPresetId = (typeof API_PRESET_IDS)[number];
+export type CodexWireApi = 'responses' | 'chat';
+
+/** A provider the user picks when adding an API account; fills protocol and base URLs. */
+export interface ApiPreset {
+  id: ApiPresetId;
+  name: string;
+  protocol: ApiProtocol; // chat sessions and the model list
+  baseUrl: string; // '' for custom
+  codeProtocol: ApiProtocol; // 'anthropic' = Claude Code, 'openai' = Codex
+  codeBaseUrl: string; // equals baseUrl unless the provider has a separate Anthropic endpoint
+  wireApi?: CodexWireApi; // codeProtocol 'openai' only
+  needsKey: boolean;
+  local: boolean;
+  docs: string;
+}
+/** The non-secret settings of an api profile. */
+export interface ApiSettings {
+  preset: ApiPresetId;
+  protocol: ApiProtocol;
+  baseUrl: string;
+  codeProtocol: ApiProtocol;
+  codeBaseUrl: string;
+  wireApi?: CodexWireApi;
+  models: string[]; // added by hand
+  /** Whether a key is stored, also for providers where it is optional. */
+  keyStored: boolean;
+}
+export type UnavailableReason = 'no_chat_client' | 'no_code_client' | 'no_tools' | 'context_small';
+export interface KindAvailability {
+  ok: boolean;
+  reason?: UnavailableReason;
+  images: boolean;
+}
+/** Smallest context window (tokens) a model needs for code sessions: the agent's system prompt and tools take ~20k. */
+export const MIN_CODE_CONTEXT = 32_768;
+
 export interface Profile {
   id: string;
   label: string;
@@ -104,6 +156,9 @@ export interface Profile {
   images: boolean; // this account's engine takes images attached to a message (false: sessions.create/send refuse them)
   env?: Record<string, string>; // non-secret env vars added to every Claude Code process of this profile
   additionalDirectories?: string[]; // extra dirs (inside fileRoots) Claude Code may access
+  /** What each session kind can do before a model is picked; `images` is kinds.chat.images || kinds.code.images. */
+  kinds: Record<SessionKind, KindAvailability>;
+  api?: ApiSettings; // type 'api' only
 }
 
 /** Result of `profiles.test`: `detail` says what answered (client version, signed-in account) when ok. */
@@ -132,6 +187,15 @@ export interface ModelOption {
   group?: string;
   description?: string;
   contextWindow?: number;
+  tools?: boolean; // as the provider reports it; absent = not reported
+  /** Absent: same as the profile's kinds. */
+  kinds?: Record<SessionKind, KindAvailability>;
+}
+/** Result of `profiles.probeApi`. */
+export interface ApiProbeResult {
+  ok: boolean;
+  models: ModelOption[];
+  error?: string;
 }
 
 /** One subscription window of a profile, from the latest rate_limit_event. */
@@ -158,7 +222,7 @@ export interface McpServerInfo {
 }
 
 // sessions
-export type SessionKind = 'code' | 'chat'; // code = Claude Code (tools); chat = direct Ollama chat
+export type SessionKind = 'code' | 'chat'; // code = agent with tools (Claude Code/Codex/ACP); chat = no tools (Ollama, API, Claude via SDK)
 export type PermissionMode = 'ask' | 'accept-edits' | 'plan' | 'bypass';
 export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'accept-edits', 'plan', 'bypass'];
 export type Effort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';

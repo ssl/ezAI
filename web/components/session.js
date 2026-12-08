@@ -181,7 +181,13 @@ export function sessionView(params, outlet, ctx) {
       label: t('session.pill.profile'),
       namePart: 'session-profile',
     });
-    composer.update({ session, profile, isRunning: data.running(), modelText: modelLabel(data.models, session.model) });
+    composer.update({
+      session,
+      profile,
+      model: data.currentModel(),
+      isRunning: data.running(),
+      modelText: modelLabel(data.models, session.model),
+    });
   }
   function renderBanner() {
     const session = data.session;
@@ -192,7 +198,7 @@ export function sessionView(params, outlet, ctx) {
     const next = limitBanner({
       session,
       profileLabel: data.profileOf(session.profileId)?.label ?? session.profileId,
-      others: data.otherUsable(),
+      others: data.transferTargets(),
       limits: data.limitMap(),
       onSwitch: accountSwitch.start,
     });

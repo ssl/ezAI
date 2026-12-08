@@ -11,6 +11,8 @@ import type {
 
 export interface TurnInput {
   credentialVersion?: number; // changes when the account's token changes
+  /** Set when the engine's env names the model (Claude Code on another provider): a new model needs a new process. */
+  envModel?: string;
   sid: string;
   kind: SessionKind;
   profileId: string;
@@ -95,6 +97,8 @@ export interface TurnSink {
   rateLimit(info: unknown): void;
   /** Subscription usage limit hit. */
   limit(message: string): void;
+  /** The reply stopped at the model's output limit (direct API chat only). */
+  cutOff?(): void;
   /** The models the agent offers on this account, for engines that only tell per session (ACP). */
   models(options: ModelOption[]): void;
 }
@@ -126,4 +130,9 @@ export interface Runtime {
 export function oneOffDeadline(ms: number): AbortSignal {
   const v = Number(process.env.EZAI_ONE_OFF_TIMEOUT_MS);
   return AbortSignal.timeout(Number.isFinite(v) && v > 0 ? v : ms);
+}
+
+/** The system prompt of chat sessions (no tools): API chats and Claude chats through the SDK. */
+export function chatSystemPrompt(now = new Date()): string {
+  return `You are a helpful assistant in ezAI, a chat app. Answer in Markdown. Today is ${now.toISOString().slice(0, 10)}.`;
 }

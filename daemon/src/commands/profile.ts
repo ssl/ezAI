@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ezaiHome, loadConfig, type ProfileConfig, saveConfig } from '../core/config.ts';
 import { createSecrets } from '../core/secrets.ts';
+import { presetOf } from '../lib/api-presets.ts';
 import { searchPath } from '../lib/bin-path.ts';
 import { errText } from '../lib/errors.ts';
 import { instanceLockHolder } from '../lib/instance-lock.ts';
@@ -58,7 +59,7 @@ async function list(): Promise<number> {
   const config = loadConfig();
   const rows: string[][] = [['ID', 'TYPE', 'LABEL', 'COLOR', 'SECRET', 'FLAGS']];
   for (const p of config.profiles) {
-    const secret = p.type === 'ollama' ? '-' : p.type === 'claude' ? await hasToken(p) : p.linked ? 'yes' : 'no';
+    const secret = p.type === 'ollama' ? '-' : p.type === 'claude' || p.type === 'api' ? await hasToken(p) : p.linked ? 'yes' : 'no';
     rows.push([p.id, p.type, p.label, String(p.color), secret, p.isolated ? 'isolated' : '']);
   }
   const width = (i: number) => Math.max(...rows.map((r) => r[i]?.length ?? 0));
@@ -187,6 +188,15 @@ async function test(args: string[]): Promise<number> {
     }
     console.log(p.linked ? `✓ ${PROVIDERS[p.type].name} signed in` : '✗ not signed in (sign in under Accounts in the app)');
     return p.linked ? 0 : 1;
+  }
+  if (p.type === 'api') {
+    const def = presetOf(p.preset ?? 'custom');
+    const key = await hasToken(p);
+    const at = p.baseUrl ?? def.baseUrl;
+    if (key === 'yes') console.log(`✓ API key stored (${at})`);
+    else if (key === 'no' && !def.needsKey) console.log(`✓ no key needed (${at})`);
+    else console.log(key === 'no' ? '✗ no API key stored' : '✗ the token store could not be read');
+    return key === 'yes' || (key === 'no' && !def.needsKey) ? 0 : 1;
   }
   const token = await hasToken(p);
   if (token !== 'yes') {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
-import { fake, fakeDom, loadTranslations, profile } from './helpers.js';
+import { bothKinds, fake, fakeDom, loadTranslations, profile } from './helpers.js';
 
 const { el } = fakeDom();
 const { takesImages } = await import('../../web/core/accounts-data.js');
@@ -13,8 +13,22 @@ const image = { mediaType: 'image/png', data: 'AAAA', url: 'blob:one' };
 
 test('an account takes images when the daemon says so; one not loaded yet counts as one that does', () => {
   assert.equal(takesImages(profile({ type: 'chatgpt', images: true })), true);
-  assert.equal(takesImages(profile({ type: 'claude', images: false })), false);
+  assert.equal(takesImages(profile({ type: 'claude', images: false, kinds: bothKinds(false) })), false);
   assert.equal(takesImages(null), true);
+});
+
+test('images follow the session kind and the model; a daemon without kinds still says it with `images`', () => {
+  const api = profile({
+    type: 'api',
+    images: true,
+    kinds: { chat: { ok: true, images: true }, code: { ok: true, images: false } },
+  });
+  assert.equal(takesImages(api, null, 'chat'), true);
+  assert.equal(takesImages(api, null, 'code'), false, 'Codex takes no images');
+  assert.equal(takesImages(api, { kinds: bothKinds(false) }, 'chat'), false, 'a model without vision');
+  assert.equal(takesImages(api), true, 'no kind: either one');
+  const old = { type: /** @type {ProfileType} */ ('claude'), images: false };
+  assert.equal(takesImages(old, null, 'code'), false);
 });
 
 test('images in the field for an account that refuses them come with a warning and are left out of the message', () => {

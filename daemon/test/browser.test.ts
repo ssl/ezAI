@@ -551,9 +551,9 @@ async function until(ok: () => boolean, ms: number, what: string): Promise<void>
   for (const end = Date.now() + ms; !ok(); await sleep(50)) if (Date.now() > end) assert.fail(`${what} did not happen within ${ms} ms`);
 }
 
-/** Pages that ask the browser to load a page of `other` ahead and go there a moment later. */
-function speculating(other: string, delay: number): Record<string, Body> {
-  const go = (path: string) => `<script>setTimeout(() => { location = '${other}${path}' }, ${delay})</script>`;
+/** Pages that ask the browser to load a page of `other` ahead and, with a `delay`, go there that much later. */
+function speculating(other: string, delay?: number): Record<string, Body> {
+  const go = (path: string) => (delay === undefined ? '' : `<script>setTimeout(() => { location = '${other}${path}' }, ${delay})</script>`);
   const rules = (kind: string, path: string) => JSON.stringify({ [kind]: [{ source: 'list', urls: [`${other}${path}`] }] });
   return {
     '/prefetch': `<h1>Site</h1><script type="speculationrules">${rules('prefetch', '/prefetched')}</script>${go('/prefetched')}`,
@@ -579,7 +579,8 @@ test('speculation rules load no page of another origin ahead, and the tab never 
 });
 
 test('a page that shows another origin without a request the guard saw is taken off it', { timeout: 60_000 }, async (t) => {
-  const { site, other, hits } = await guardSetup(t, [], (o) => speculating(o, 1000));
+  // the test moves the page on once the page ahead was asked for: a timer in the page could fire before its load event, which then never comes
+  const { site, other, hits } = await guardSetup(t, [], (o) => speculating(o));
   // a browser of its own, where preloading is on, to reach what a preloaded page does
   const { chromium } = await import('playwright-core');
   const browser = await chromium.launch({ headless: true });
@@ -588,13 +589,23 @@ test('a page that shows another origin without a request the guard saw is taken 
   const fakeApp = { services: { sessions: { pageAllowed: () => false } } } as unknown as typeof td.app;
   const guard = (await import('../src/modules/browser/guard.ts')).createNavigationGuard(fakeApp);
   const tab = { id: 'h1', desktop: false, page };
-  for (const path of ['/prefetch', '/prerender']) {
+  const goOn = async (p: typeof page, path: string) => {
+    await until(() => hits.length > 0, 10_000, `${path}: the page ahead asked for`);
+    await p.evaluate((to) => {
+      location.href = to;
+    }, `${other}${path}`);
+  };
+  for (const [path, ahead] of [
+    ['/prefetch', '/prefetched'],
+    ['/prerender', '/prerendered'],
+  ] as const) {
     hits.length = 0;
     await guard.hold('x', tab, async () => {
       guard.grant(page, site);
       await page.goto(`${site}${path}`);
     });
-    await until(() => hits.length > 0 && page.url() === 'about:blank', 10_000, `${path}: the tab taken off the page`);
+    await goOn(page, ahead);
+    await until(() => page.url() === 'about:blank', 10_000, `${path}: the tab taken off the page`);
     assert.deepEqual(guard.takeStopped('x'), { held: [], left: [other] }, path);
   }
   // a window the page opens is closed instead
@@ -605,7 +616,8 @@ test('a page that shows another origin without a request the guard saw is taken 
     await page.evaluate(() => void window.open('/prefetch'));
   });
   const win = await popup;
-  await until(() => hits.length > 0 && win.isClosed(), 10_000, 'the window closed');
+  await goOn(win, '/prefetched');
+  await until(() => win.isClosed(), 10_000, 'the window closed');
   assert.deepEqual(guard.takeStopped('x'), { held: [], left: [other] });
 });
 

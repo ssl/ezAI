@@ -1,4 +1,4 @@
-import { headroom, usable, watchLimits } from '../core/accounts-data.js';
+import { headroom, metered, usable, watchLimits } from '../core/accounts-data.js';
 import { safeDecode } from '../core/paths.js';
 import { keepFocus } from '../core/refocus.js';
 import { dial, h, icon, navigate, profileColorVar, t } from '../core/ui.js';
@@ -122,7 +122,7 @@ export function mountSidebar(el, ctx, top, conn, account) {
       h(
         'span',
         { 'data-part': 'profile-dot' },
-        dial(p && usable(p) && p.type !== 'ollama' ? headroom(limits.limits.get(p.id)) : null, profileColorVar(p?.color ?? 4)),
+        dial(p && usable(p) && metered(p) ? headroom(limits.limits.get(p.id)) : null, profileColorVar(p?.color ?? 4)),
       ),
       h('span', { 'data-part': 'session-title' }, s.title || t('sidebar.untitled')),
       status,

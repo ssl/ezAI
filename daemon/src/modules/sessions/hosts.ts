@@ -621,9 +621,12 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
       call: (sid, method, params) => registry.call(sid, method, params),
       has: (sid) => registry.has(sid),
     },
-    engine: (sid) => engineOf(profiles.get(mustGet(ctx, sid).profileId).type),
+    engine: (sid) => engineOf(profiles.get(mustGet(ctx, sid).profileId)),
     sessionHost: (sid) => hostFor(ctx, sid),
-    env: (sid) => profiles.envFor(mustGet(ctx, sid).profileId),
+    env: (sid) => {
+      const row = mustGet(ctx, sid);
+      return profiles.envFor(row.profileId, { model: row.model });
+    },
     browserTool: (sid, name, args) => app.service('browser').callTool(sid, name, args),
     settle: (sid, err) => lives.get(sid)?.finish(err),
     resume: (sid) => {

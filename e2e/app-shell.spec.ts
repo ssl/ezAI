@@ -11,7 +11,7 @@ test('command palette: opens with the shortcut and jumps to a screen', async ({ 
   await page.keyboard.press('Control+k');
   const palette = page.locator('[data-part="palette"]');
   await expect(palette).toBeVisible();
-  await page.locator('[data-part="palette-input"]').fill('subscr');
+  await page.locator('[data-part="palette-input"]').fill('accou');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/accounts$/);
   await expect(palette).toHaveCount(0);

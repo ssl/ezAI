@@ -32,3 +32,24 @@ test('an empty model starts on the first one offered', async () => {
   assert.equal(run.value().model, 'alpha:1b');
   assert.equal(run.picked(), '');
 });
+
+test('routines and agents run code: a model that cannot is marked, cannot be picked, and is not the first choice', async () => {
+  const ctx = /** @type {ViewContext} */ (
+    /** @type {unknown} */ ({
+      client: fakeClient({
+        reply: () => [
+          {
+            id: 'chatty',
+            label: 'chatty',
+            kinds: { chat: { ok: true, images: false }, code: { ok: false, reason: 'no_tools', images: false } },
+          },
+          { id: 'coder', label: 'coder' },
+        ],
+      }),
+      state: { get: () => ({ profiles: [profile({ id: 'router', type: 'api' })] }) },
+    })
+  );
+  const run = runFields(ctx, { profilePart: 'p', modelPart: 'm', idPrefix: 'y' });
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.equal(run.value().model, 'coder');
+});

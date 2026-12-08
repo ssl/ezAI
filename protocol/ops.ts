@@ -2,6 +2,8 @@
 import type {
   Agent,
   AgentJob,
+  ApiPreset,
+  ApiProbeResult,
   AuditEntry,
   CommandInfo,
   Empty,
@@ -76,6 +78,8 @@ export interface OpResults {
   'models.unload': Empty;
 
   'profiles.add': Profile;
+  'profiles.addApi': Profile;
+  'profiles.apiPresets': ApiPreset[];
   'profiles.get': Profile;
   'profiles.limits': ProfileLimits[];
   'profiles.linkCancel': Empty;
@@ -86,10 +90,14 @@ export interface OpResults {
   'profiles.login': { url?: string };
   'profiles.loginCancel': Empty;
   'profiles.mcp': McpServerInfo[];
+  /** Every option carries `kinds`; `refresh: true` asks an API provider again instead of the cached list. */
   'profiles.models': ModelOption[];
+  /** Lists the provider's models with the given settings; saves nothing. */
+  'profiles.probeApi': ApiProbeResult;
   'profiles.providers': ProviderStatus[];
   'profiles.refreshLimits': ProfileLimits;
   'profiles.remove': Empty;
+  'profiles.setApiKey': Profile;
   'profiles.setToken': Profile;
   'profiles.test': ProfileTestResult;
   'profiles.update': Profile;

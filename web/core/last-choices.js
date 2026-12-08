@@ -9,7 +9,7 @@ let cache = null;
  * @returns {Promise<LastChoices>}
  */
 export async function loadLast(store) {
-  if (cache) return { ...cache, models: { ...cache.models } };
+  if (cache) return copy(cache);
   /** @type {unknown} */
   let stored = null;
   try {
@@ -20,15 +20,18 @@ export async function loadLast(store) {
   const v = stored && typeof stored === 'object' ? /** @type {Partial<LastChoices>} */ (stored) : {};
   /** @type {LastChoices} */
   const loaded = { ...v, models: { ...(v.models ?? {}) } };
+  if (v.kinds) loaded.kinds = { ...v.kinds };
   cache = loaded;
-  return { ...loaded, models: { ...loaded.models } };
+  return copy(loaded);
 }
+/** @param {LastChoices} v */
+const copy = (v) => ({ ...v, models: { ...v.models }, ...(v.kinds ? { kinds: { ...v.kinds } } : {}) });
 
 /** @type {Promise<void>} saves run in sequence so two quick ones both land */
 let saving = Promise.resolve();
 
 /**
- * `patch.model` is stored under the profile.
+ * `patch.model` and `patch.kind` are stored under the profile.
  * @param {Store} store
  * @param {LastChoicesPatch} patch
  */
@@ -43,10 +46,11 @@ export function saveLast(store, patch) {
  */
 async function apply(store, patch) {
   const cur = await loadLast(store);
-  const { model, ...rest } = patch;
-  const next = { ...cur, ...rest, models: { ...cur.models } };
+  const { model, kind, ...rest } = patch;
+  const next = { ...copy(cur), ...rest };
   const pid = patch.profileId ?? cur.profileId;
   if (model && pid) next.models[pid] = model;
+  if (kind && pid) next.kinds = { ...next.kinds, [pid]: kind };
   cache = next;
   try {
     await store.set(KEY, next);

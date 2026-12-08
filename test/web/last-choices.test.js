@@ -54,3 +54,15 @@ test('a store that fails does not break the screen', async () => {
   await saveLast(broken, { mode: 'plan' });
   assert.equal((await loadLast(broken)).mode, 'plan');
 });
+
+test('the session kind is remembered per account, next to its model', async () => {
+  const { loadLast, saveLast } = await load();
+  const store = memoryStore();
+  await saveLast(store, { profileId: 'p1', kind: 'chat' });
+  await saveLast(store, { profileId: 'p2', kind: 'code', model: 'gpt' });
+  await saveLast(store, { profileId: 'p1', model: 'llama' });
+  assert.deepEqual(await loadLast(store), { profileId: 'p1', models: { p1: 'llama', p2: 'gpt' }, kinds: { p1: 'chat', p2: 'code' } });
+  const copy = await loadLast(store);
+  if (copy.kinds) copy.kinds.p1 = 'code';
+  assert.equal((await loadLast(store)).kinds?.p1, 'chat', 'a copy');
+});

@@ -7,6 +7,7 @@ const en = {
   interruptedByUpdate:
     'This turn was interrupted while ezAI was being updated. The turn was stopped; send a message to continue once the update is done.',
   switchedAfterRefusal: 'Claude Code switched on its own after a refusal',
+  cutOff: 'The reply was cut off at the output limit. Ask it to continue for the rest.',
 };
 
 export type TextKey = keyof typeof en;
@@ -20,6 +21,7 @@ const TEXTS: Record<Settings['language'], Record<TextKey, string>> = {
     interruptedByUpdate:
       'Deze beurt is onderbroken terwijl ezAI werd bijgewerkt. De beurt is gestopt; stuur een bericht om verder te gaan zodra de update klaar is.',
     switchedAfterRefusal: 'Claude Code schakelde zelf over na een weigering',
+    cutOff: 'Het antwoord is afgekapt bij de uitvoerlimiet. Vraag om verder te gaan voor de rest.',
   },
 };
 

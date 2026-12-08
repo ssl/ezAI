@@ -17,6 +17,11 @@ export interface ChatChunk {
   outputTokens?: number;
 }
 
+export interface OllamaModelFacts {
+  capabilities?: string[];
+  contextLength?: number;
+}
+
 export class Ollama {
   base: string;
   constructor(base: string) {
@@ -64,6 +69,27 @@ export class Ollama {
   async ps(): Promise<LocalModel[]> {
     const ps = (await (await this.req('/api/ps')).json()) as ModelList;
     return named(ps).map((m) => ({ name: m.name, size: m.size, loaded: true }));
+  }
+
+  /** `contextLength` is the model's maximum, not the server's num_ctx, which the API does not tell. */
+  async show(name: string): Promise<OllamaModelFacts> {
+    const o: unknown = await (
+      await this.req('/api/show', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: name }),
+      })
+    ).json();
+    if (!isRecord(o)) return {};
+    const caps = Array.isArray(o.capabilities) ? o.capabilities.filter((c) => typeof c === 'string') : undefined;
+    let contextLength: number | undefined;
+    if (isRecord(o.model_info))
+      for (const [k, v] of Object.entries(o.model_info))
+        if (k.endsWith('.context_length') && typeof v === 'number' && v > 0) {
+          contextLength = v;
+          break;
+        }
+    return { ...(caps ? { capabilities: caps } : {}), ...(contextLength !== undefined ? { contextLength } : {}) };
   }
 
   /** The last chunk has done=true with token counts. */

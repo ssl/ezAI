@@ -2,14 +2,105 @@ import { absReset, pct, relReset, shownWindows, windowLabel } from './limits.js'
 import { h, t } from './ui.js';
 
 /** @type {Record<ProfileType, string>} */
-export const PROVIDER_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Google', ollama: 'Ollama' };
+export const PROVIDER_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Google', ollama: 'Ollama', api: 'API' };
 /** @param {Profile} p */
 export const usable = (p) => p.type === 'ollama' || p.hasSecret;
 /**
- * An account that is not loaded yet counts as one that takes images.
- * @param {Pick<Profile, 'images'> | null | undefined} p
+ * Accounts with subscription windows; local models and API keys have none.
+ * @param {Pick<Profile, 'type'>} p
  */
-export const takesImages = (p) => p?.images !== false;
+export const metered = (p) => p.type !== 'ollama' && p.type !== 'api';
+
+/**
+ * What each session kind can do on an account, for one model when given. A daemon without `kinds` had chat on Ollama only.
+ * @param {Pick<Profile, 'type' | 'images'> & { kinds?: Profile['kinds'] } | null | undefined} profile
+ * @param {Pick<ModelOption, 'kinds'> | null} [model]
+ * @returns {Record<SessionKind, KindAvailability>}
+ */
+export function kindsFor(profile, model = null) {
+  if (model?.kinds) return model.kinds;
+  if (profile?.kinds) return profile.kinds;
+  const images = profile?.images !== false;
+  const chat = profile?.type === 'ollama';
+  return {
+    chat: chat ? { ok: true, images } : { ok: false, reason: 'no_chat_client', images: false },
+    code: { ok: true, images },
+  };
+}
+/**
+ * An account that is not loaded yet counts as one that takes images.
+ * @param {Pick<Profile, 'type' | 'images'> & { kinds?: Profile['kinds'] } | null | undefined} profile
+ * @param {Pick<ModelOption, 'kinds'> | null} [model]
+ * @param {SessionKind} [kind] without it: either kind
+ */
+export function takesImages(profile, model = null, kind) {
+  if (!profile) return true;
+  if (!profile.kinds && !model?.kinds) return profile.images !== false;
+  const k = kindsFor(profile, model);
+  return kind ? k[kind].images : k.chat.images || k.code.images;
+}
+
+/**
+ * The engine of code sessions; mirrors engineOf in daemon/src/lib/providers.ts.
+ * @param {Profile} p
+ * @returns {'claude-code' | 'codex' | 'acp'}
+ */
+export const engineOf = (p) =>
+  p.type === 'chatgpt'
+    ? 'codex'
+    : p.type === 'google'
+      ? 'acp'
+      : p.type === 'api' && p.api?.codeProtocol === 'openai'
+        ? 'codex'
+        : 'claude-code';
+/**
+ * Two accounts on one Claude Code backend: any two that are not API accounts, or API accounts at the same address.
+ * @param {Profile} a
+ * @param {Profile} b
+ */
+export function sameBackend(a, b) {
+  if (a.type !== 'api' && b.type !== 'api') return true;
+  return a.type === 'api' && b.type === 'api' && !!a.api && a.api.codeBaseUrl === b.api?.codeBaseUrl;
+}
+/**
+ * Whether a transfer keeps the conversation itself; otherwise its history travels as text. Mirrors the daemon's rule.
+ * @param {Profile | null | undefined} from
+ * @param {Profile | null | undefined} to
+ * @param {SessionKind} kind
+ */
+export function keepsConversation(from, to, kind) {
+  if (!from || !to) return false;
+  if (kind === 'chat') return from.type === 'claude' && to.type === 'claude';
+  return engineOf(from) === 'claude-code' && engineOf(to) === 'claude-code' && sameBackend(from, to);
+}
+/**
+ * The API accounts whose provider takes the effort setting; the others break on it.
+ * @param {Profile | null | undefined} p
+ */
+export const hasEffort = (p) => p?.type !== 'google' && (p?.type !== 'api' || p.api?.preset === 'anthropic' || p.api?.preset === 'openai');
+
+/** @type {{ list: ApiPreset[] | null, ready: Promise<ApiPreset[]> } | null} the table is fixed for as long as the daemon runs */
+let presets = null;
+/**
+ * The API providers an account can be added for; `list` is null until they have arrived.
+ * @param {Client} client
+ */
+export function loadApiPresets(client) {
+  if (presets) return presets;
+  const entry = /** @type {{ list: ApiPreset[] | null, ready: Promise<ApiPreset[]> }} */ ({ list: null, ready: Promise.resolve([]) });
+  entry.ready = client.request('profiles.apiPresets').then(
+    (list) => {
+      entry.list = list;
+      return list;
+    },
+    (e) => {
+      presets = null; // ask again next time
+      throw e;
+    },
+  );
+  presets = entry;
+  return entry;
+}
 
 /**
  * A window whose reset time has passed is empty again.
@@ -88,6 +179,7 @@ export function watchLimits(client, onChange) {
  */
 export function windowsView(profile, windows) {
   if (profile.type === 'ollama') return h('p', { 'data-part': 'window-note' }, t('accounts.noLimit'));
+  if (profile.type === 'api') return h('p', { 'data-part': 'window-note' }, t(usable(profile) ? 'accounts.noLimitApi' : 'accounts.noKey'));
   if (!usable(profile)) return h('p', { 'data-part': 'window-note' }, t('accounts.signedOut'));
   const now = Date.now();
   const shown = shownWindows(windows)

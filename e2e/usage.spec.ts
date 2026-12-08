@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login, startSession } from './helpers.ts';
+import { choose, login, startSession } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -10,6 +10,19 @@ test('usage: shows a row after a fake session', async ({ page }) => {
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: usage please');
   await page.goto('/#/usage');
   await expect(page.locator('[data-part="usage-row"]').first()).toBeVisible();
+});
+
+test('usage: the tokens of an API account are counted under it', async ({ page }) => {
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'router');
+  await page.locator('[data-part="ns-kind-option"][data-kind="chat"]').click();
+  await page.locator('[data-part="ns-prompt"]').fill('count my tokens');
+  await page.locator('[data-part="ns-submit"]').click();
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: count my tokens');
+  await page.goto('/#/usage');
+  const row = page.locator('[data-part="usage-row"][data-key="router"]');
+  await expect(row).toContainText('Router');
+  await expect(row.locator('td[data-num]').nth(1)).toHaveText(/^[1-9]\d*$/); // output tokens as the provider reported them
 });
 
 test('usage: this computer shows processor and memory above the tokens', async ({ page }) => {

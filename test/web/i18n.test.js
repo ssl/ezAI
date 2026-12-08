@@ -88,6 +88,9 @@ const DYNAMIC = [
   'newSession.mode.', // PermissionMode
   'newSession.modeShort.', // PermissionMode
   'newSession.efforts.', // Effort
+  'newSession.kinds.', // SessionKind
+  'newSession.kindHint.', // SessionKind
+  'newSession.unavailable.', // UnavailableReason
   'settings.sections.', // settings.js: the heading of a section
   'settings.languages.',
   'settings.audit.', // settings.js: the columns of the audit table
@@ -106,6 +109,7 @@ const DYNAMIC = [
   'accounts.namePlaceholder.', // ProfileType
   'accounts.signInHint.', // ProfileType
   'accounts.confirmRemove.', // ProfileType
+  'accounts.api.protocols.', // ApiProtocol
   ...['installed', 'notInstalled', 'running', 'notRunning'].map((state) => `accounts.${state}`), // accounts.js: statusKey()
   'routines.presets.',
   'routines.modes.', // PermissionMode

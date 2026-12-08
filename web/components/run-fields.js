@@ -1,6 +1,8 @@
-// The account and model a routine or an agent runs on: the same two controls in both sheets.
+// The account and model a routine or an agent runs on: the same two controls in both sheets. Both run code sessions.
 
+import { kindsFor } from '../core/accounts-data.js';
 import { selectField } from '../core/select.js';
+import { reasonText } from '../core/session-kind.js';
 import { h, icon, profileColorVar } from '../core/ui.js';
 import { modelLabel, openModelPicker } from './model-picker.js';
 
@@ -78,9 +80,18 @@ export function runFields(ctx, { profileId, model = '', profilePart, modelPart, 
       }
     }
     if (profile.value !== id) return;
+    const account = state.get().profiles.find((p) => p.id === id);
+    /** @type {import('./model-picker.js').PickerModel[]} */
+    const offered = models.map((m) => {
+      const code = kindsFor(account, m).code;
+      return code.ok ? m : { ...m, unavailable: reasonText(code.reason, account, m), disabled: true };
+    });
     // a saved model the account no longer offers stays as it is until the user picks another
-    list = value && !models.some((m) => m.id === value) ? [{ id: value, label: value }, ...models] : models;
-    if (!value) value = list[0]?.id === 'default' ? '' : (list[0]?.id ?? '');
+    list = value && !offered.some((m) => m.id === value) ? [{ id: value, label: value }, ...offered] : offered;
+    if (!value) {
+      const first = list.find((m) => !m.disabled);
+      value = first?.id === 'default' ? '' : (first?.id ?? '');
+    }
     paint();
   };
   paint();

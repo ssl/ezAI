@@ -31,7 +31,8 @@ export const TASK_STATUS: Record<string, AgentTaskStatus> = {
   paused: 'paused',
 };
 
-const LIMIT_RE = /usage limit|hit your limit|limit reached|rate limit|out of (extra )?usage/i;
+const LIMIT_RE =
+  /usage limit|hit your limit|limit reached|rate limit|out of (extra )?usage|credit balance|insufficient (credits|balance|quota)|payment required/i;
 export function looksLikeLimit(text: string | undefined | null): boolean {
   return !!text && LIMIT_RE.test(text);
 }

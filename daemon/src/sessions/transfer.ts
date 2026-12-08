@@ -25,7 +25,7 @@ export function copyTranscript(fromDir: string, toDir: string, sdkId: string): v
   copyFileSync(src.file, join(destDir, `${sdkId}.jsonl`));
 }
 
-function messageText(m: SessionMessage): string {
+export function messageText(m: SessionMessage): string {
   const out: string[] = [];
   for (const p of m.parts) {
     if (p.type === 'text') out.push(p.text);

@@ -37,7 +37,7 @@
     "routines": "Routines",
     "usage": "Verbruik",
     "settings": "Instellingen",
-    "accounts": "Abonnementen",
+    "accounts": "Accounts",
     "update": "Bijwerken"
   },
   "sidebar": {
@@ -78,7 +78,7 @@
     "promptPlaceholder": "Vraag iets of beschrijf de taak…",
     "promptRequired": "Vul eerst een opdracht in.",
     "start": "Starten",
-    "noToken": "Dit profiel is niet aangemeld. Meld het aan onder Abonnementen.",
+    "noToken": "Dit profiel is niet aangemeld. Meld het aan onder Accounts.",
     "effort": "Inspanning",
     "efforts": {
       "default": "Standaard",
@@ -94,7 +94,22 @@
       "plan": "Plan",
       "bypass": "Bypass"
     },
-    "effortShort": "Inspanning"
+    "effortShort": "Inspanning",
+    "kind": "Soort sessie",
+    "kinds": {
+      "chat": "Chat",
+      "code": "Code"
+    },
+    "kindHint": {
+      "chat": "Praat met het model, zonder tools",
+      "code": "Een agent met tools, in een map"
+    },
+    "unavailable": {
+      "no_tools": "Dit model kan geen tools gebruiken",
+      "context_small": "Contextvenster te klein voor code: {window} van {need} tokens",
+      "no_chat_client": "{provider} heeft geen chat zonder tools; gebruik Code",
+      "no_code_client": "Code heeft de Responses-API nodig en die biedt deze aanbieder niet; gebruik Chat"
+    }
   },
   "settings": {
     "sections": {
@@ -125,7 +140,7 @@
       "summary": "Samenvatting"
     },
     "accounts": {
-      "add": "Abonnement toevoegen",
+      "add": "Account toevoegen",
       "relink": "Opnieuw inloggen",
       "remove": "Verwijderen",
       "relinkTitle": "Opnieuw inloggen: {name}",
@@ -150,9 +165,9 @@
       "tokenHint": "Gemaakt met “claude setup-token”.",
       "tokenSave": "Token opslaan",
       "cancel": "Annuleren",
-      "added": "Abonnement {name} toegevoegd.",
-      "relinked": "Abonnement {name} is opnieuw ingelogd.",
-      "removed": "Abonnement {name} verwijderd."
+      "added": "Account {name} toegevoegd.",
+      "relinked": "Account {name} is opnieuw ingelogd.",
+      "removed": "Account {name} verwijderd."
     },
     "profile": {
       "label": "Naam",
@@ -439,12 +454,12 @@
     "screen": "Scherm"
   },
   "accounts": {
-    "title": "Je abonnementen",
+    "title": "Je accounts",
     "free": "{n}% vrij",
     "localShort": "Lokaal",
     "notMeasuredShort": "Niet gemeten",
     "notReportedShort": "Geen cijfers",
-    "lead": "Elk abonnement met de ruimte die er nog op zit.",
+    "lead": "Elk account met de ruimte die er nog op zit.",
     "ready": "aangemeld",
     "signedOut": "niet aangemeld",
     "signIn": "Aanmelden",
@@ -456,7 +471,8 @@
       "claude": "Via Claude Code",
       "chatgpt": "Via de Codex CLI",
       "google": "Via de Antigravity CLI",
-      "ollama": "Modellen op deze Mac"
+      "ollama": "Modellen op deze Mac",
+      "api": "Je eigen API-sleutel, betalen per token"
     },
     "client": {
       "claude": "Claude Code",
@@ -473,7 +489,8 @@
       "claude": "bijv. Werk",
       "chatgpt": "bijv. ChatGPT Plus",
       "google": "bijv. Google",
-      "ollama": "bijv. Lokaal"
+      "ollama": "bijv. Lokaal",
+      "api": "bijv. OpenRouter"
     },
     "addAndSignIn": "Toevoegen en aanmelden",
     "addLocal": "Toevoegen",
@@ -491,7 +508,8 @@
       "claude": "Abonnement {name} verwijderen? Het token wordt van deze computer gewist. Gesprekken blijven op schijf, maar je kunt ze pas voortzetten als je een abonnement met dezelfde naam toevoegt.",
       "chatgpt": "Abonnement {name} verwijderen? De Codex CLI meldt dit abonnement af. Gesprekken blijven in ezAI staan.",
       "google": "Abonnement {name} verwijderen? De Antigravity CLI meldt zich af, ook in je terminal. Gesprekken blijven in ezAI staan.",
-      "ollama": "{name} verwijderen? De modellen blijven op deze computer staan."
+      "ollama": "{name} verwijderen? De modellen blijven op deze computer staan.",
+      "api": "{name} verwijderen? De API-sleutel wordt van deze computer gewist. Gesprekken blijven in ezAI staan."
     },
     "running": "draait",
     "notRunning": "draait niet",
@@ -499,8 +517,47 @@
     "removeTitle": "Account verwijderen?",
     "manage": "Beheren",
     "loginTitle": "Inlog",
-    "empty": "Koppel Claude, ChatGPT of Google en start er sessies op. Begin rechtsboven met Abonnement toevoegen.",
-    "emptyTitle": "Nog geen abonnementen"
+    "empty": "Koppel Claude, ChatGPT, Google of een API-sleutel en start er sessies op. Begin rechtsboven met Account toevoegen.",
+    "emptyTitle": "Nog geen accounts",
+    "noLimitApi": "Betalen per token: geen abonnementslimieten",
+    "payShort": "Per token",
+    "apiReady": "betalen per token",
+    "noKey": "geen API-sleutel",
+    "api": {
+      "preset": "API-aanbieder",
+      "baseUrl": "Basis-URL",
+      "baseUrlHint": "Waar de API van de aanbieder antwoordt.",
+      "protocol": "Protocol",
+      "protocols": {
+        "anthropic": "Anthropic-compatibel",
+        "openai": "OpenAI-compatibel"
+      },
+      "advanced": "Geavanceerd",
+      "codeBaseUrl": "Basis-URL voor codesessies",
+      "codeBaseUrlHint": "Codesessies draaien via Claude Code op dit Anthropic-compatibele adres.",
+      "key": "API-sleutel",
+      "keyOptional": "API-sleutel (optioneel)",
+      "keyHint": "Bewaard in de Sleutelhanger op macOS, elders in een privébestand. ezAI toont hem nooit meer.",
+      "noKeyNeeded": "Een server op deze computer heeft geen sleutel nodig.",
+      "probe": "Testen en modellen ophalen",
+      "probing": "De aanbieder vragen…",
+      "models": "{n} modellen: {list}",
+      "noModels": "De aanbieder noemt geen modellen. Voeg na het opslaan model-ids met de hand toe, onder Beheren.",
+      "save": "Account toevoegen",
+      "urlRequired": "Vul eerst de basis-URL in.",
+      "keyRequired": "Vul eerst de API-sleutel in.",
+      "manual": "Met de hand toegevoegde modellen",
+      "manualHint": "Eén model-id per regel, voor modellen die de aanbieder niet noemt.",
+      "keyStored": "Sleutel bewaard",
+      "keyNone": "Geen sleutel",
+      "keyOptionalState": "Geen sleutel opgeslagen; deze aanbieder werkt ook zonder",
+      "newKey": "Nieuwe API-sleutel",
+      "replaceKey": "Sleutel vervangen",
+      "removeKey": "Sleutel verwijderen",
+      "keySaved": "Sleutel opgeslagen.",
+      "keyRemoved": "Sleutel verwijderd.",
+      "docs": "Uitleg van de aanbieder"
+    }
   },
   "routines": {
     "scheduled": "Gepland"

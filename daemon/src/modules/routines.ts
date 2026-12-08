@@ -5,6 +5,7 @@ import { ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
 import { nextRun, validate as validateCron } from '../lib/cron.ts';
 import { errText } from '../lib/errors.ts';
+import { requireCode } from './sessions/availability.ts';
 
 export interface RoutinesService {
   enabledOn(profileId: string): boolean;
@@ -211,9 +212,10 @@ export const routinesModule: Module = {
       scope: 'sessions',
       params: S.obj(fields),
       audit: (p: { name: string; cron: string }) => `create routine "${p.name}" (${p.cron})`,
-      handler: (p: RoutineParams) => {
+      handler: async (p: RoutineParams) => {
         checkCron(p.cron);
         checkProfile(p.profileId);
+        await requireCode(profiles(), p.profileId, p.model);
         const rid = app.newId();
         const enabled = p.enabled ?? true;
         app.db
@@ -243,10 +245,12 @@ export const routinesModule: Module = {
       scope: 'sessions',
       params: S.obj({ id, ...S.partial(fields) }),
       audit: (p: { id: string }) => `update routine ${p.id}`,
-      handler: (p: { id: string } & Partial<RoutineParams>) => {
+      handler: async (p: { id: string } & Partial<RoutineParams>) => {
         const cur = must(p.id);
         if (p.cron !== undefined) checkCron(p.cron);
         if (p.profileId !== undefined) checkProfile(p.profileId);
+        if (p.profileId !== undefined || 'model' in p)
+          await requireCode(profiles(), p.profileId ?? cur.profile_id, 'model' in p ? p.model : cur.model);
         const next = {
           name: p.name ?? cur.name,
           cron: (p.cron ?? cur.cron).trim(),

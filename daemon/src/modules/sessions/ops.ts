@@ -6,6 +6,7 @@ import { errText } from '../../lib/errors.ts';
 import type { SessionStore } from '../../sessions/store.ts';
 import { handoverSession, transferSession } from './account-move.ts';
 import { decideApproval } from './approvals.ts';
+import { requireKind } from './availability.ts';
 import { emitUpdated, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession, removeSession, sendMessage } from './lifecycle.ts';
 import { type IdP, IMAGES_SCHEMA, idProps, pid, refId } from './op-params.ts';
@@ -134,7 +135,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       browser: S.optBool(),
       archived: S.optBool(),
     }),
-    handler: (
+    handler: async (
       patch: IdP & {
         archived?: boolean;
         title?: string;
@@ -146,6 +147,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
     ) => {
       const id = refId(patch);
       const cur = mustGet(ctx, id);
+      if (patch.model !== undefined && patch.model !== cur.model) await requireKind(ctx.profiles, cur.profileId, cur.kind, patch.model);
       const p: Parameters<SessionStore['patch']>[1] = {};
       if (patch.title !== undefined) p.title = patch.title;
       if (patch.permissionMode !== undefined) p.permissionMode = patch.permissionMode;
@@ -155,7 +157,8 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       if (patch.archived !== undefined) p.archived = patch.archived;
       store.patch(id, p);
       // Claude and Google switch during the running turn; ChatGPT only at the next message, which the session info reports
-      if (cur.kind === 'code' && (p.model || p.permissionMode)) {
+      // a Claude chat keeps its process too, and has only a model to switch
+      if ((cur.kind === 'code' && (p.model || p.permissionMode)) || (cur.kind === 'chat' && p.model)) {
         const rt = ctx.runtimeFor(cur.kind, cur.profileId);
         rt.configure?.(id, { model: p.model, permissionMode: p.permissionMode }).catch((e) =>
           app.log.warn('live model/mode switch failed', { sid: id, error: errText(e) }),

@@ -1,5 +1,5 @@
 // What a session view knows. Its parts read it; only ../session.js writes it.
-import { usable } from '../../core/accounts-data.js';
+import { kindsFor, usable } from '../../core/accounts-data.js';
 import { headlineWindow, pct, relReset, shownWindows, windowLabel } from '../../core/limits.js';
 import { commandList } from './commands.js';
 
@@ -87,6 +87,10 @@ export function createSessionData(profiles) {
     limitMap: () => new Map(limits.map((l) => [l.profileId, l.windows])),
     ownWindows,
     otherUsable: () => profiles().filter((p) => p.id !== session?.profileId && usable(p)),
+    /** The other accounts this session can move to: they run its kind. */
+    transferTargets: () => profiles().filter((p) => p.id !== session?.profileId && usable(p) && kindsFor(p)[session?.kind ?? 'code'].ok),
+    /** The model option of the session, when the account lists it. */
+    currentModel: () => models.find((m) => m.id === session?.model) ?? null,
     commands: () => commandList({ claude: isClaude(), custom: customCommands }),
     /** Every limit window of the account of this session, one per line. */
     limitTitle() {

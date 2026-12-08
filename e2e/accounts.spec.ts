@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
-import { e2eInfo, login, setFolder } from './helpers.ts';
+import type { Profile } from '../protocol/index.ts';
+import { API_STUB_KEY, API_STUB_URL } from './env.ts';
+import { choose, daemonRequest, e2eInfo, login, setFolder } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -90,4 +92,130 @@ test('ChatGPT and Google: add, sign in through the client, start a session on ea
 
   await removeAccount(page, 'e2e-chat');
   await removeAccount(page, 'e2e-google');
+});
+
+test('API account: OpenRouter fills its address, the probe lists the models, the key is never shown again', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Your accounts' })).toBeVisible();
+  await expect(page.locator('[data-part="account-add"]')).toHaveText('Add account');
+  await page.locator('[data-part="account-add"]').click();
+  await expect(page.getByRole('dialog', { name: 'Add account' })).toBeVisible();
+  await page.locator('[data-part="provider-option"][data-type="api"]').click();
+  await page.locator('[data-part="account-name"]').fill('E2E Router');
+  await choose(page, 'api-preset', 'openrouter');
+  const base = page.locator('[data-part="api-base-url"]');
+  await expect(base).toHaveValue('https://openrouter.ai/api/v1');
+  const key = page.locator('[data-part="api-key"]');
+  await expect(key).toHaveAttribute('type', 'password');
+  await expect(key).toHaveAttribute('autocomplete', 'off');
+
+  // a key typed for one provider is not carried to another, and neither is an address
+  await key.fill('typed-for-openrouter');
+  await choose(page, 'api-preset', 'custom');
+  await expect(page.locator('[data-part="api-key"]')).toHaveValue('');
+  await expect(base).toHaveValue('');
+  await expect(page.locator('[data-part="account-name"]')).toHaveValue('E2E Router');
+  await choose(page, 'api-preset', 'openrouter');
+
+  await base.fill(`${API_STUB_URL}/api/v1`);
+  await page.locator('[data-part="api-advanced"] summary').click();
+  await expect(page.locator('[data-part="api-code-base-url"]')).toHaveValue('https://openrouter.ai/api');
+  await page.locator('[data-part="api-code-base-url"]').fill(`${API_STUB_URL}/api`);
+  const wrong = 'sk-or-wrong-key-0000000000';
+  await key.fill(wrong);
+  await page.locator('[data-part="api-probe"]').click();
+  const found = page.locator('[data-part="api-models"]');
+  await expect(found).toHaveClass(/ez-error/);
+  await expect(found).toContainText('401');
+  await expect(found).not.toContainText(wrong);
+  await key.fill(API_STUB_KEY);
+  await page.locator('[data-part="api-probe"]').click();
+  await expect(found).toHaveText('2 models: stub/coder, stub/chatty');
+  await page.screenshot({ path: test.info().outputPath('add-api-account-dark.png') });
+
+  const keyField = await key.elementHandle();
+  await page.locator('[data-part="api-save"]').click();
+  await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
+  expect(await keyField?.evaluate((el) => (el as HTMLInputElement).value)).toBe('');
+  await expect(row(page, 'e2e-router')).toContainText('API');
+  await expect(row(page, 'e2e-router').locator('[data-part="window-note"]')).toHaveText('Pay per token: no subscription limits');
+  await expect(row(page, 'e2e-router').locator('.ez-meter')).toHaveCount(0);
+
+  // the editor says a key is stored and never holds it
+  await row(page, 'e2e-router').locator('[data-part="profile-edit"]').click();
+  const sheet = page.locator('[data-part="sheet"]');
+  await expect(sheet.locator('[data-part="api-key-replace"]')).toContainText('Key stored');
+  await expect(sheet.locator('[data-part="api-key"]')).toHaveValue('');
+  expect(await sheet.evaluate((el) => [...el.querySelectorAll('input, textarea')].map((i) => (i as HTMLInputElement).value))).not.toContain(
+    API_STUB_KEY,
+  );
+  await expect(sheet).not.toContainText(API_STUB_KEY);
+  await expect(sheet.locator('[data-part="account-relink"]')).toHaveCount(0);
+  // an API account has nothing to sign in to, only a test
+  await expect(sheet.getByRole('heading', { name: 'Sign-in' })).toHaveCount(0);
+  await expect(sheet.locator('[data-part="profile-test"]')).toBeVisible();
+  await expect(sheet.locator('[data-part="api-base-url"]')).toHaveValue(`${API_STUB_URL}/api/v1`);
+
+  // a model the provider does not list, added by hand
+  await sheet.locator('[data-part="api-models-manual"]').fill('stub/extra');
+  await sheet.locator('[data-part="profile-save"]').click();
+  await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  await page.locator('[data-part="sheet-close"]').click();
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'e2e-router');
+  await page.locator('[data-part="ns-model"]').click();
+  await expect(page.locator('[data-part="model-row"][data-model="stub/extra"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await removeAccount(page, 'e2e-router');
+});
+
+test('API account: Custom asks for the protocol and takes an address of its own', async ({ page }) => {
+  await page.locator('[data-part="account-add"]').click();
+  await page.locator('[data-part="provider-option"][data-type="api"]').click();
+  await page.locator('[data-part="account-name"]').fill('E2E Custom');
+  await choose(page, 'api-preset', 'custom');
+  await expect(page.locator('[data-part="api-base-url"]')).toHaveValue('');
+  await page.locator('[data-part="api-probe"]').click();
+  await expect(page.locator('[data-part="account-status"]')).toHaveText('Enter the base URL first.');
+  await choose(page, 'api-protocol', 'anthropic');
+  await page.locator('[data-part="api-base-url"]').fill(API_STUB_URL);
+  await page.locator('[data-part="api-key"]').fill(API_STUB_KEY);
+  await page.locator('[data-part="api-probe"]').click();
+  await expect(page.locator('[data-part="api-models"]')).toHaveText('2 models: stub/coder, stub/chatty');
+  await page.locator('[data-part="api-save"]').click();
+  await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
+  await expect(row(page, 'e2e-custom')).toContainText('API');
+  await removeAccount(page, 'e2e-custom');
+});
+
+test('API account: Codex speaks only Responses, so there is no wire API to pick', async ({ page }) => {
+  await page.locator('[data-part="account-add"]').click();
+  await page.locator('[data-part="provider-option"][data-type="api"]').click();
+  await page.locator('[data-part="account-name"]').fill('E2E Wire');
+  for (const preset of ['custom', 'lmstudio', 'vllm', 'openai']) {
+    await choose(page, 'api-preset', preset);
+    await expect(page.locator('[data-part="api-base-url"]')).toBeVisible();
+    await expect(page.locator('[data-part="api-wire"]')).toHaveCount(0);
+    await expect(page.locator('[data-part="api-advanced"]')).toHaveCount(0);
+  }
+  await choose(page, 'api-preset', 'custom');
+  await page.locator('[data-part="api-base-url"]').fill(`${API_STUB_URL}/v1`);
+  await page.locator('[data-part="api-save"]').click();
+  await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
+  const added = (await daemonRequest('profiles.get', { id: 'e2e-wire' })) as Profile;
+  expect(added.api?.wireApi).toBe('responses');
+
+  // an account set to Chat Completions before is moved back to Responses when it is saved
+  await daemonRequest('profiles.update', { id: 'e2e-wire', wireApi: 'chat' });
+  await page.reload();
+  await row(page, 'e2e-wire').locator('[data-part="profile-edit"]').click();
+  const sheet = page.locator('[data-part="sheet"]');
+  await expect(sheet.locator('[data-part="api-base-url"]')).toBeVisible();
+  await expect(sheet.locator('[data-part="api-wire"]')).toHaveCount(0);
+  await sheet.locator('[data-part="profile-save"]').click();
+  await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  const saved = (await daemonRequest('profiles.get', { id: 'e2e-wire' })) as Profile;
+  expect([saved.api?.wireApi, saved.kinds.code.ok]).toEqual(['responses', true]);
+  await page.locator('[data-part="sheet-close"]').click();
+  await removeAccount(page, 'e2e-wire');
 });

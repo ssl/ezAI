@@ -232,3 +232,95 @@ test('a mode or model change while the process starts holds for the first turn',
     rt.closeAll();
   }
 });
+
+test('a chat runs Claude Code with no tools, settings, MCP or skills, and resumes its own session', async () => {
+  const { mkdtempSync, rmSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const home = mkdtempSync(join(tmpdir(), 'ezai-chat-'));
+  const prevHome = process.env.EZAI_HOME;
+  process.env.EZAI_HOME = home;
+  const seen: Options[] = [];
+  const modes: string[] = [];
+  const rt = new ClaudeRuntime(async () => ({ prompt, options }) => {
+    seen.push(options);
+    async function* stream(): AsyncGenerator<SDKMessage, void> {
+      for await (const _ of prompt)
+        yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'sdk-chat-1' } as SDKMessage;
+    }
+    return Object.assign(stream(), {
+      interrupt: async () => undefined,
+      setModel: async () => undefined,
+      setPermissionMode: async (m: string) => {
+        modes.push(m);
+        return undefined;
+      },
+      stopTask: async () => {},
+      close() {},
+      rewindFiles: async () => ({ canRewind: false }),
+      mcpServerStatus: async () => [],
+      supportedCommands: async () => [],
+      toggleMcpServer: async () => {},
+    });
+  });
+  const ids: string[] = [];
+  const chatSink: TurnSink = { ...sink, sdkSession: (id) => ids.push(id) };
+  try {
+    const chat = input({ kind: 'chat', permissionMode: 'bypass', browser: true, effort: 'high', additionalDirectories: ['/tmp'] });
+    await soon(rt.run(chat, chatSink, new AbortController().signal));
+    const o = seen[0];
+    assert.ok(o);
+    assert.deepEqual(o.tools, []);
+    assert.deepEqual(o.settingSources, []);
+    assert.deepEqual(o.mcpServers, {});
+    assert.equal(o.strictMcpConfig, true);
+    assert.deepEqual(o.skills, []);
+    assert.match(String(o.systemPrompt), /^You are a helpful assistant in ezAI/);
+    assert.equal(o.permissionMode, 'default');
+    assert.equal(o.cwd, join(home, 'chat'));
+    assert.equal(statSync(join(home, 'chat')).mode & 0o777, 0o700);
+    for (const k of ['enableFileCheckpointing', 'allowDangerouslySkipPermissions', 'effort', 'additionalDirectories', 'resume'] as const)
+      assert.equal(o[k], undefined, k);
+    const decision = await o.canUseTool?.('Bash', { command: 'ls' }, {
+      signal: new AbortController().signal,
+      toolUseID: 't1',
+    } as Parameters<NonNullable<Options['canUseTool']>>[2]);
+    assert.equal(decision?.behavior, 'deny');
+    assert.deepEqual(modes, [], 'a chat never switches permission mode');
+    assert.deepEqual(ids, ['sdk-chat-1']);
+    rt.close('s1');
+    await soon(rt.run({ ...chat, sdkSessionId: 'sdk-chat-1' }, chatSink, new AbortController().signal));
+    assert.equal(seen[1]?.resume, 'sdk-chat-1');
+  } finally {
+    rt.closeAll();
+    if (prevHome === undefined) delete process.env.EZAI_HOME;
+    else process.env.EZAI_HOME = prevHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a new model restarts the process only when the env names the model', async () => {
+  const base = fakeSdk();
+  const launched: Options[] = [];
+  const rt = new ClaudeRuntime(async () => {
+    const query = await base();
+    return (params) => {
+      launched.push(params.options);
+      return query(params);
+    };
+  });
+  const turn = (over: Partial<TurnInput>) => soon(rt.run(input(over), sink, new AbortController().signal));
+  try {
+    await turn({ model: 'a' });
+    await turn({ model: 'b' });
+    assert.equal(launched.length, 1, 'a model change on the same env is switched live');
+    await turn({ model: 'b', envModel: 'b' });
+    await turn({ model: 'b', envModel: 'b' });
+    assert.equal(launched.length, 2);
+    await turn({ model: 'c', envModel: 'c' });
+    assert.equal(launched.length, 3);
+    assert.equal(launched[2]?.model, 'c');
+  } finally {
+    rt.closeAll();
+  }
+});

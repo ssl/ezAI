@@ -254,6 +254,25 @@ test('profile test of a ChatGPT account that is not signed in points to Accounts
   assert.equal(r.code, 1);
 });
 
+test('profile test of an API account: a local server needs no key, a provider that needs one fails without it', async () => {
+  const api = { type: 'api', color: 3, protocol: 'openai', codeProtocol: 'openai' };
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({
+      port: 1,
+      ollamaUrl: 'http://127.0.0.1:1',
+      profiles: [
+        { ...api, id: 'studio', label: 'Studio', preset: 'lmstudio', secretRef: 'keychain:ezai/studio' },
+        { ...api, id: 'groq', label: 'Groq', preset: 'groq', secretRef: 'keychain:ezai/groq' },
+      ],
+    }),
+  );
+  const local = await cli(['profile', 'test', 'studio']);
+  assert.deepEqual([local.out.trim(), local.code], ['✓ no key needed (http://127.0.0.1:1234/v1)', 0]);
+  const remote = await cli(['profile', 'test', 'groq']);
+  assert.deepEqual([remote.out.trim(), remote.code], ['✗ no API key stored', 1]);
+});
+
 test('start refuses a --port that is not a port number, before anything starts', async () => {
   for (const [args, got] of [
     [['--port', 'abc'], '"abc"'],

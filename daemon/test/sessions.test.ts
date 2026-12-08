@@ -290,14 +290,15 @@ test('handover creates a new session with the document as first prompt', async (
   assert.equal(g.messages.length, 2);
 });
 
-test('a chat session streams from Ollama, and chat requires an ollama profile', async () => {
+test('a chat session streams from Ollama, and moves to a Claude account as a chat', async () => {
   const s = await c.request('sessions.create', { kind: 'chat', profileId: 'local', model: 'm', prompt: 'hi there' });
   assert.equal(s.cwd, null);
   await idle(s.id);
   const g = await c.request('sessions.get', { id: s.id });
   assert.equal(partText(g.messages[1]?.parts[0]), 'Echo: hi there');
-  assert.equal((await c.raw('sessions.create', { kind: 'chat', profileId: 'a', prompt: 'x' })).error?.code, 'bad_request');
-  assert.equal((await c.raw('sessions.transfer', { id: s.id, toProfileId: 'a' })).error?.code, 'bad_request');
+  const t = await c.request('sessions.transfer', { id: s.id, toProfileId: 'a' });
+  assert.deepEqual([t.kind, t.profileId, t.model], ['chat', 'a', 'sonnet']);
+  assert.equal(sdkSessionId(s.id), null, 'an Ollama chat has no transcript to resume');
 });
 
 test('cwd outside fileRoots is forbidden', async () => {

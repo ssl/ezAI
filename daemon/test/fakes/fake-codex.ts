@@ -1,6 +1,7 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -16,7 +17,7 @@ interface ApprovalAnswer {
 interface Incoming {
   id?: number;
   method?: string;
-  params?: { threadId?: string; input?: { text?: string }[]; approvalPolicy?: string; sandboxPolicy?: { type?: string } };
+  params?: { threadId?: string; model?: string; input?: { text?: string }[]; approvalPolicy?: string; sandboxPolicy?: { type?: string } };
   result?: ApprovalAnswer;
 }
 
@@ -38,6 +39,22 @@ let threads = 0,
 let interrupted = false;
 let resumed: unknown = null;
 let policy: unknown = null;
+let startModel: string | null = null;
+
+/** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
+function providerReport(): Record<string, unknown> {
+  const file = join(home, 'config.toml');
+  const toml = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const out: Record<string, unknown> = {};
+  for (const key of ['model_provider', 'base_url', 'env_key', 'wire_api']) {
+    const v = new RegExp(`^${key} = (.+)$`, 'm').exec(toml)?.[1];
+    out[key] = v === undefined ? null : JSON.parse(v);
+  }
+  const key = process.env.EZAI_API_KEY;
+  out.key = key ? `sha:${createHash('sha256').update(key).digest('hex').slice(0, 12)}` : null;
+  out.model = startModel;
+  return out;
+}
 const limits = {
   primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1_900_000_000 },
   secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1_900_500_000 },
@@ -61,6 +78,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   let reply = `Codex: ${text}`;
   if (text.includes('[resumed]')) reply = JSON.stringify(resumed);
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
+  if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
   const edit = /\[edit(:outside)?\]/.exec(text);
   if (edit) {
     const item = {
@@ -139,6 +157,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       reply({ userAgent: 'fake-codex' });
       break;
     case 'thread/start':
+      startModel = p.model ?? null;
       reply({ thread: { id: `thr_${process.pid}_${++threads}` } });
       break;
     case 'thread/resume':

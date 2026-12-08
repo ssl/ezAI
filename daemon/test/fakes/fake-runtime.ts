@@ -1,10 +1,20 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentTask } from '../../../protocol/index.ts';
 import type { Runtime, SessionHost, TurnInput, TurnSink } from '../../src/sessions/runtime.ts';
 import { HANDOVER_INSTRUCTIONS } from '../../src/sessions/transfer.ts';
 import { chunkText, sleep } from './streaming.ts';
+
+const SECRET_ENV = /KEY|TOKEN|SECRET/;
+const sha = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 12);
+
+/** Every variable by name; a secret's value only as a hash ('' stays ''), so a test can compare accounts without seeing a key. */
+export function envReport(env: Record<string, string>): { names: string[]; values: Record<string, string> } {
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) values[k] = SECRET_ENV.test(k) && v ? `sha:${sha(v)}` : v;
+  return { names: Object.keys(env).sort(), values };
+}
 
 function cwdSlug(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
@@ -13,7 +23,7 @@ function cwdSlug(cwd: string): string {
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task.
+ * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [cost] reports a price with the usage.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -89,6 +99,11 @@ export class FakeRuntime implements Runtime {
       resetsAt: Math.floor(Date.now() / 1000) + 7 * 86400,
     });
     const delay = prompt.includes('[long]') ? 1000 : prompt.includes('[slow]') ? 300 : 0;
+
+    if (prompt.includes('[env]')) {
+      await this.reply(input, sink, signal, JSON.stringify({ ...envReport(await input.env()), envModel: input.envModel ?? null }), delay);
+      return;
+    }
 
     if (prompt.includes('[limit]')) {
       sink.limit('Usage limit reached (fake)');
@@ -228,6 +243,13 @@ export class FakeRuntime implements Runtime {
     }
     if (signal.aborted) return;
     sink.message([{ type: 'text', text: acc }], input.model, id);
-    sink.usage({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, context: { used: 1000, window: 200000 } });
+    sink.usage({
+      ...(input.prompt.includes('[cost]') ? { costUsd: 0.25 } : {}),
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      context: { used: 1000, window: 200000 },
+    });
   }
 }

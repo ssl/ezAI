@@ -1,4 +1,4 @@
-import { takesImages } from '../../core/accounts-data.js';
+import { hasEffort, takesImages } from '../../core/accounts-data.js';
 import { elapsed } from '../../core/format.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
@@ -18,6 +18,7 @@ import { attachInputExtras } from './input-extras.js';
  * @typedef {object} ComposerState
  * @property {Session} session
  * @property {Profile | null} [profile]
+ * @property {ModelOption | null} [model] the option of the session's model, when the account lists it
  * @property {boolean} isRunning
  * @property {string | null} [modelText] label of the model
  */
@@ -144,6 +145,10 @@ export function createComposer({
   let running = false;
   /** @type {Profile | null} */
   let account = null;
+  /** @type {ModelOption | null} */
+  let modelOption = null;
+  /** @type {SessionKind} */
+  let kind = 'code';
   const extras = attachInputExtras({
     ta,
     box,
@@ -151,7 +156,7 @@ export function createComposer({
     suggest,
     getCommands,
     searchFiles,
-    takesImages: () => takesImages(account),
+    takesImages: () => takesImages(account, modelOption, kind),
     onChange: () => {
       autosize();
       refreshSend();
@@ -271,10 +276,12 @@ export function createComposer({
     focus: () => ta.focus(),
     putBack,
     /** @param {ComposerState} state */
-    update({ session, profile, isRunning, modelText }) {
+    update({ session, profile, model = null, isRunning, modelText }) {
       running = isRunning;
-      if (profile !== account) {
+      if (profile !== account || model !== modelOption || session.kind !== kind) {
         account = profile ?? null;
+        modelOption = model;
+        kind = session.kind;
         extras.repaintImages();
       }
       refreshSend();
@@ -301,7 +308,7 @@ export function createComposer({
       );
       effortPill.setAttribute('aria-label', t(`session.effort.${effort}`));
       effortPill.dataset.effort = effort;
-      effortPill.hidden = session.kind === 'chat' || profile?.type === 'google';
+      effortPill.hidden = session.kind === 'chat' || !hasEffort(profile);
     },
   };
 }

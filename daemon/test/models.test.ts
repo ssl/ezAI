@@ -16,6 +16,12 @@ let tags = [
   { name: 'b:2b', size: 2000, details: {} },
 ];
 const calls: string[] = [];
+const ctx = (n: number) => ({ 'general.architecture': 'x', 'x.context_length': n });
+const shows: Record<string, object> = {
+  'a:1b': { capabilities: ['completion'], model_info: ctx(131072) },
+  'b:2b': { capabilities: ['completion', 'tools', 'vision'], model_info: ctx(8192) },
+  'c:3b': { capabilities: ['completion', 'tools'], model_info: ctx(65536) },
+};
 
 before(async () => {
   stub = createServer((req, res) => {
@@ -28,6 +34,14 @@ before(async () => {
         res.end(JSON.stringify(o));
       };
       if (req.url === '/api/tags') return json({ models: tags });
+      if (req.url === '/api/show') {
+        const facts = shows[JSON.parse(body).model];
+        if (!facts) {
+          res.statusCode = 404;
+          return json({ error: 'model not found' });
+        }
+        return json(facts);
+      }
       if (req.url === '/api/ps') return json({ models: loaded.map((name) => ({ name, size: 5 })) });
       if (req.url === '/api/pull') {
         const m = JSON.parse(body).model;
@@ -85,6 +99,37 @@ test('list marks the loaded models and ps lists them', async () => {
     (await c.request('models.ps')).map((m) => m.name),
     ['a:1b'],
   );
+});
+
+test('profiles.models: tools and context from show decide code, asked once per model version', async () => {
+  const saved = tags;
+  tags = [...saved, { name: 'c:3b', size: 3000, details: {} }, { name: 'gone:1b', size: 1, details: {} }];
+  try {
+    const before = calls.filter((x) => x.startsWith('POST /api/show')).length;
+    const list = await c.request('profiles.models', { id: 'local' });
+    assert.deepEqual(
+      list.map((m) => [m.id, m.tools, m.contextWindow, m.kinds?.code.ok, m.kinds?.code.reason, m.kinds?.chat.images]),
+      [
+        ['a:1b', false, 131072, false, 'no_tools', false],
+        ['b:2b', true, 8192, false, 'context_small', true],
+        ['c:3b', true, 65536, true, undefined, false],
+        ['gone:1b', undefined, undefined, true, undefined, true],
+      ],
+    );
+    await c.request('profiles.models', { id: 'local' });
+    // the three that answered are cached, the one that failed is asked again
+    assert.equal(calls.filter((x) => x.startsWith('POST /api/show')).length - before, 5);
+    const profiles = td.app.service('profiles');
+    assert.equal(profiles.defaultModel('local', 'code'), 'c:3b');
+    assert.equal(profiles.defaultModel('local', 'chat'), 'qwen3-coder-next');
+    assert.deepEqual(await profiles.availability('local', 'code', 'a:1b'), { ok: false, reason: 'no_tools', images: false });
+    // not listed yet: show is asked for it
+    shows['d:4b'] = { capabilities: ['completion'], model_info: ctx(4096) };
+    assert.deepEqual(await profiles.availability('local', 'code', 'd:4b'), { ok: false, reason: 'no_tools', images: false });
+    assert.deepEqual(await profiles.availability('local', 'code', 'unknown:1b'), { ok: true, images: true });
+  } finally {
+    tags = saved;
+  }
 });
 
 test('models.claude lists the Claude models', async () => {

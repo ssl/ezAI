@@ -1,4 +1,4 @@
-// Route /accounts: every subscription with the room left on it.
+// Route /accounts: every account with the room left on it.
 
 import { PROVIDER_NAMES, usable, watchLimits, windowsView } from '../core/accounts-data.js';
 import { errText } from '../core/errors.js';
@@ -16,6 +16,9 @@ export function accountsView(_params, outlet, ctx) {
   ctx.setHeader(t('nav.accounts'), panel.admin ? panel.addBtn : null);
   const list = h('div', { 'data-part': 'account-list' });
   const watch = watchLimits(client, () => alive && render());
+  /** @param {Profile} p */
+  const stateText = (p) =>
+    `${PROVIDER_NAMES[p.type] ?? p.type}, ${t(p.type === 'api' ? (usable(p) ? 'accounts.apiReady' : 'accounts.noKey') : usable(p) ? 'accounts.ready' : 'accounts.signedOut')}`;
   /** @param {Profile} p */
   const canSignIn = (p) => panel.admin && (p.type === 'chatgpt' || p.type === 'google' || p.type === 'claude');
 
@@ -86,10 +89,11 @@ export function accountsView(_params, outlet, ctx) {
           'p',
           { 'data-part': 'sheet-lead' },
           h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-          `${PROVIDER_NAMES[p.type] ?? p.type}, ${t(usable(p) ? 'accounts.ready' : 'accounts.signedOut')}`,
+          stateText(p),
         ),
         editor,
-        sheetSection(t('accounts.loginTitle'), h('div', { 'data-part': 'sheet-actions' }, test, relink), result),
+        // an API account has no sign-in, only the test of its key and address
+        sheetSection(p.type === 'api' ? '' : t('accounts.loginTitle'), h('div', { 'data-part': 'sheet-actions' }, test, relink), result),
       ],
       foot: [remove, spacer(), save],
       // the list may have been redrawn under the sheet, which replaced the button that opened it
@@ -111,11 +115,7 @@ export function accountsView(_params, outlet, ctx) {
           'div',
           { 'data-part': 'settings-profile-info' },
           h('span', { 'data-part': 'account-title' }, h('strong', {}, p.label)),
-          h(
-            'span',
-            { class: 'ez-faint', 'data-part': 'profile-secret' },
-            `${PROVIDER_NAMES[p.type] ?? p.type}, ${t(signedOut ? 'accounts.signedOut' : 'accounts.ready')}`,
-          ),
+          h('span', { class: 'ez-faint', 'data-part': 'profile-secret' }, stateText(p)),
         ),
       ),
       windowsView(p, watch.limits.get(p.id)),

@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { ProfileType } from '../../../protocol/index.ts';
+import { API_PRESET_IDS, type ApiPresetId, type ApiProtocol, type CodexWireApi, type ProfileType } from '../../../protocol/index.ts';
 import { S, type Schema, validate } from '../../../protocol/schema.ts';
 import { errText } from '../lib/errors.ts';
 
@@ -15,6 +15,14 @@ export interface ProfileConfig {
   isolated?: boolean; // own CLAUDE_CONFIG_DIR instead of the shared one
   env?: Record<string, string>; // non-secret env vars for Claude Code
   additionalDirectories?: string[]; // extra dirs (inside fileRoots)
+  // api only; protocol, codeProtocol and codeBaseUrl are copied from the preset at creation, so a later preset change moves no engine
+  preset?: ApiPresetId;
+  protocol?: ApiProtocol;
+  baseUrl?: string;
+  codeProtocol?: ApiProtocol;
+  codeBaseUrl?: string;
+  wireApi?: CodexWireApi;
+  models?: string[]; // added by hand
 }
 
 export interface Config {
@@ -66,7 +74,9 @@ function configPath(): string {
   return join(ezaiHome(), 'config.json');
 }
 
-const PROFILE_TYPES = ['claude', 'chatgpt', 'google', 'ollama'] as const satisfies readonly ProfileType[];
+const PROFILE_TYPES = ['claude', 'chatgpt', 'google', 'ollama', 'api'] as const satisfies readonly ProfileType[];
+const API_PROTOCOLS = ['anthropic', 'openai'] as const satisfies readonly ApiProtocol[];
+const WIRE_APIS = ['responses', 'chat'] as const satisfies readonly CodexWireApi[];
 const strings: Schema = { type: 'array', items: S.str(), optional: true };
 /** Every field may be left out (the defaults fill in) and unknown fields are kept, but a known field must have its type. */
 const CONFIG_SCHEMA: Schema = S.obj(
@@ -91,6 +101,13 @@ const CONFIG_SCHEMA: Schema = S.obj(
           isolated: S.optBool(),
           env: { type: 'object', additional: S.str(), optional: true },
           additionalDirectories: strings,
+          preset: S.optStr({ enum: API_PRESET_IDS }),
+          protocol: S.optStr({ enum: API_PROTOCOLS }),
+          baseUrl: S.optStr(),
+          codeProtocol: S.optStr({ enum: API_PROTOCOLS }),
+          codeBaseUrl: S.optStr(),
+          wireApi: S.optStr({ enum: WIRE_APIS }),
+          models: strings,
         },
         true,
       ),

@@ -110,3 +110,13 @@ test('a chat turn sends the images of a message along with its text', async () =
     { role: 'user', content: '', images: ['aGk='] },
   ]);
 });
+
+test('show: the capabilities and the first context_length of model_info', async () => {
+  body = JSON.stringify({
+    capabilities: ['completion', 'tools', 7],
+    model_info: { 'general.architecture': 'qwen3', 'qwen3.context_length': 262144, 'qwen3.embedding_length': 2048 },
+  });
+  assert.deepEqual(await ollama.show('qwen3'), { capabilities: ['completion', 'tools'], contextLength: 262144 });
+  body = JSON.stringify({ model_info: { 'llama.context_length': 'big' } });
+  assert.deepEqual(await ollama.show('old'), {});
+});

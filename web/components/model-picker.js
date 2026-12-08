@@ -10,7 +10,8 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * A model as the picker needs it: a ModelOption, or only an id for a model the list does not know.
- * @typedef {Pick<ModelOption, 'id'> & Partial<Pick<ModelOption, 'label' | 'description'>>} PickerModel
+ * `unavailable` says why it cannot run the session kind at hand (shown as its hint); `disabled` keeps it from being picked.
+ * @typedef {Pick<ModelOption, 'id'> & Partial<Pick<ModelOption, 'label' | 'description'>> & { unavailable?: string, disabled?: boolean }} PickerModel
  */
 /**
  * A Claude family: `alias` is the bare name ('opus' = the latest), `versions` the pinned ones, newest first.
@@ -109,6 +110,19 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
       opts.active ? icon('check') : null,
       opts.more ? icon('chevronRight') : null,
     );
+  /**
+   * The row of one model.
+   * @param {PickerModel} m
+   * @param {string} label
+   */
+  const modelRow = (m, label) =>
+    row({
+      label,
+      hint: m.unavailable || m.description || null,
+      active: m.id === value,
+      attrs: { 'data-model': m.id, 'data-unavailable': m.unavailable ? 'true' : null, disabled: !!m.disabled && m.id !== value },
+      onclick: () => choose(m.id),
+    });
 
   /**
    * @param {ModelFamily} fam
@@ -119,15 +133,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
     const el = h(
       'div',
       { role: 'menu', 'data-part': 'model-sub', class: 'ez-popover', 'aria-label': fam.label },
-      fam.versions.map((v) =>
-        row({
-          label: v.label ?? v.id,
-          hint: v.description ?? null,
-          active: v.id === value,
-          attrs: { 'data-model': v.id },
-          onclick: () => choose(v.id),
-        }),
-      ),
+      fam.versions.map((v) => modelRow(v, v.label ?? v.id)),
     );
     sub = el;
     document.body.append(el);
@@ -174,7 +180,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
         if (e.key === 'ArrowRight') {
           e.preventDefault();
           openSub(f, r);
-          sub?.querySelector('button')?.focus();
+          /** @type {HTMLButtonElement | null | undefined} */ (sub?.querySelector('button:not(:disabled)'))?.focus();
         }
       });
     }
@@ -183,13 +189,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
   if (other.length) {
     if (families.length) menu.append(h('hr'));
     for (const m of other) {
-      const r = row({
-        label: m.id === 'default' ? t('model.default') : (m.label ?? m.id),
-        hint: m.description ?? null,
-        active: m.id === value,
-        attrs: { 'data-model': m.id },
-        onclick: () => choose(m.id),
-      });
+      const r = modelRow(m, m.id === 'default' ? t('model.default') : (m.label ?? m.id));
       r.addEventListener('mouseenter', closeSub);
       menu.append(r);
     }
@@ -205,7 +205,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
   Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
   anchor.setAttribute('aria-expanded', 'true');
   const activeRow = /** @type {HTMLButtonElement | null} */ (menu.querySelector('button[data-active="true"]'));
-  (activeRow ?? menu.querySelector('button'))?.focus();
+  (activeRow ?? /** @type {HTMLButtonElement | null} */ (menu.querySelector('button:not(:disabled)')))?.focus();
 
   /** The row whose side menu is open. */
   const subOwner = () => /** @type {HTMLButtonElement | null} */ (menu.querySelector('[aria-expanded="true"]'));
@@ -238,7 +238,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     const scope = sub?.contains(document.activeElement) ? sub : menu;
-    const bs = [...scope.querySelectorAll('button')];
+    const bs = [.../** @type {NodeListOf<HTMLButtonElement>} */ (scope.querySelectorAll('button:not(:disabled)'))];
     const active = document.activeElement;
     const i = active instanceof HTMLButtonElement ? bs.indexOf(active) : -1;
     e.preventDefault();

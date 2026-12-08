@@ -25,17 +25,25 @@ export class OllamaChatRuntime implements Runtime {
     let acc = '',
       inTok = 0,
       outTok = 0;
-    for await (const c of this.ollama().chat(input.model, messages, signal)) {
-      if (c.text) {
-        acc += c.text;
-        sink.delta(id, 'text', c.text);
+    try {
+      for await (const c of this.ollama().chat(input.model, messages, signal)) {
+        if (c.text) {
+          acc += c.text;
+          sink.delta(id, 'text', c.text);
+        }
+        if (c.done) {
+          inTok = c.promptTokens ?? 0;
+          outTok = c.outputTokens ?? 0;
+        }
       }
-      if (c.done) {
-        inTok = c.promptTokens ?? 0;
-        outTok = c.outputTokens ?? 0;
-      }
+    } catch (e) {
+      if (!signal.aborted) throw e;
     }
-    if (signal.aborted) return;
+    // stopped: what was shown is kept, so the history matches the screen
+    if (signal.aborted) {
+      if (acc) sink.message([{ type: 'text', text: acc }], input.model, id);
+      return;
+    }
     sink.message([{ type: 'text', text: acc }], input.model, id);
     sink.usage({ inputTokens: inTok, outputTokens: outTok, cacheReadTokens: 0, cacheWriteTokens: 0 });
   }

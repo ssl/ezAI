@@ -55,11 +55,31 @@ div[data-part="new-session"] > [data-part="composer"] {
 [data-part="ns-prompt"]:focus-visible {
   outline: none;
 }
+/* chat or code: one segmented control, as the usage page's range */
+[data-part="ns-kind"] {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ez-radius-pill);
+  background: var(--ez-surface-2);
+}
+[data-part="ns-kind-option"][aria-pressed="true"] {
+  background: var(--ez-glass-lens);
+  box-shadow: var(--ez-lens-shadow);
+  color: var(--ez-text);
+}
+[data-part="ns-kind-option"]:disabled {
+  color: var(--ez-text-faint);
+  background: transparent;
+  cursor: default;
+}
 [data-part="ns-profile-note"]:empty,
+[data-part="ns-kind-note"]:empty,
 [data-part="ns-error"]:empty {
   display: none;
 }
 [data-part="ns-profile-note"],
+[data-part="ns-kind-note"],
 [data-part="ns-error"] {
   margin: 0;
   padding: 0 4px;
@@ -406,6 +426,9 @@ button.ez-select[aria-expanded="true"] {
 [data-part="account-panel"] > [data-part="account-field"] {
   grid-column: auto;
 }
+[data-part="account-panel"] > [data-part="account-field"][data-wide] {
+  grid-column: 1 / -1;
+}
 [data-part="account-panel"] .ez-input,
 [data-part="account-panel"] .ez-select {
   width: 100%;
@@ -442,6 +465,14 @@ button.ez-select[aria-expanded="true"] {
 [data-part="account-paste"] form {
   padding-top: var(--ez-s2);
 }
+[data-part="api-advanced"] {
+  display: grid;
+  gap: var(--ez-s3);
+}
+[data-part="api-advanced"][hidden] {
+  display: none;
+}
+[data-part="api-advanced"] summary,
 [data-part="account-paste"] summary {
   cursor: pointer;
   color: var(--ez-text-muted);
@@ -721,4 +752,19 @@ button.ez-select[aria-expanded="true"] {
   [data-part="sheet"] [data-part="provider-pick"] {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* the key of an API account: never shown, only replaced */
+[data-part="api-key-replace"] {
+  display: grid;
+  gap: var(--ez-s2);
+}
+[data-part="api-key-replace"] p {
+  margin: 0;
+}
+[data-part="api-key-replace"] p:empty {
+  display: none;
+}
+[data-part="api-models"]:empty {
+  display: none;
 }

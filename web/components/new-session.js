@@ -1,8 +1,9 @@
-import { takesImages, usable, watchLimits } from '../core/accounts-data.js';
+import { hasEffort, kindsFor, takesImages, usable, watchLimits } from '../core/accounts-data.js';
 import { EFFORTS, MODES } from '../core/constants.js';
 import { errText } from '../core/errors.js';
 import { loadLast, saveLast } from '../core/last-choices.js';
 import { selectField } from '../core/select.js';
+import { KINDS, pickKind, reasonText, startKind } from '../core/session-kind.js';
 import { h, icon, navigate, t } from '../core/ui.js';
 import { accountChip, paintAccountChip } from './account-chip.js';
 import { openAccountMenu } from './account-menu.js';
@@ -14,8 +15,10 @@ import { attachInputExtras } from './session/input-extras.js';
 export function newSessionView(_params, outlet, ctx) {
   ctx.setHeader(t('nav.new-session'));
   const { client, store, state } = ctx;
-  /** @type {SessionKind} */
+  /** @type {SessionKind} what the session will be */
   let kind = 'code';
+  /** @type {SessionKind} what the user chose; `kind` differs while the model cannot run it */
+  let wanted = 'code';
   let busy = false;
   let modelsSeq = 0;
   /** @type {LastChoices} */
@@ -38,7 +41,11 @@ export function newSessionView(_params, outlet, ctx) {
     'aria-expanded': 'false',
     onclick: (e) =>
       openModelPicker(e.currentTarget, {
-        models,
+        // a model that cannot run the current kind is marked, and picking it switches the kind
+        models: models.map((m) => {
+          const k = kindsFor(profile(), m)[kind];
+          return k.ok ? m : { ...m, unavailable: reasonText(k.reason, profile(), m) };
+        }),
         value: modelValue,
         onSelect: (id) => {
           setModel(id);
@@ -52,7 +59,33 @@ export function newSessionView(_params, outlet, ctx) {
     modelSel.dataset.value = modelValue;
     modelSel.replaceChildren(h('span', {}, modelLabel(models, modelValue)), icon('chevronDown'));
     modelSel.setAttribute('aria-label', `${t('newSession.model')}: ${modelLabel(models, modelValue)}`);
+    applyKind();
   }
+  const modelOption = () => models.find((m) => m.id === modelValue) ?? null;
+
+  const kindNote = h('p', { class: 'ez-faint', id: 'ns-kind-note', 'data-part': 'ns-kind-note', 'aria-live': 'polite' });
+  const kindGroup = h(
+    'div',
+    { 'data-part': 'ns-kind', role: 'group', 'aria-label': t('newSession.kind'), 'aria-describedby': 'ns-kind-note' },
+    KINDS.map((k) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ez-pill',
+          'data-part': 'ns-kind-option',
+          'data-kind': k,
+          'aria-pressed': 'false',
+          onclick: () => {
+            wanted = k;
+            remember({ profileId, kind: k });
+            applyKind();
+          },
+        },
+        t(`newSession.kinds.${k}`),
+      ),
+    ),
+  );
   const cwd = { value: '' };
   /** @param {string} p */
   const shortPath = (p) => p.split('/').filter(Boolean).slice(-2).join('/') || p;
@@ -102,11 +135,10 @@ export function newSessionView(_params, outlet, ctx) {
   });
   /** @param {LastChoicesPatch} patch */
   const remember = (patch) => {
-    Object.assign(
-      last,
-      patch,
-      patch.model && patch.profileId != null ? { models: { ...last.models, [patch.profileId]: patch.model } } : {},
-    );
+    const { model, kind: k, ...rest } = patch;
+    Object.assign(last, rest);
+    if (model && patch.profileId != null) last.models = { ...last.models, [patch.profileId]: model };
+    if (k && patch.profileId != null) last.kinds = { ...last.kinds, [patch.profileId]: k };
     saveLast(store, patch);
   };
   modeSel.addEventListener('change', () => remember({ mode: /** @type {PermissionMode} */ (modeSel.value) }));
@@ -166,6 +198,7 @@ export function newSessionView(_params, outlet, ctx) {
     if (key === customKey) return;
     customKey = key;
     if (kind !== 'code' || !cwd.value || profile()?.type !== 'claude') {
+      customKey = '';
       custom = [];
       return;
     }
@@ -176,12 +209,26 @@ export function newSessionView(_params, outlet, ctx) {
       custom = [];
     }
   }
-  function renderKind() {
-    kind = profile()?.type === 'ollama' ? 'chat' : 'code';
+  /** Settles `kind` from the choice, the account and the model, and shows what goes with it. */
+  function applyKind() {
+    const p = profile();
+    const m = modelOption();
+    const picked = pickKind(p, m, wanted);
+    kind = picked.kind;
+    const kinds = kindsFor(p, m);
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (kindGroup.querySelectorAll('[data-part="ns-kind-option"]'))) {
+      const k = /** @type {SessionKind} */ (b.dataset.kind);
+      b.setAttribute('aria-pressed', String(k === kind));
+      b.dataset.active = String(k === kind);
+      b.disabled = !kinds[k].ok;
+      b.title = kinds[k].ok ? t(`newSession.kindHint.${k}`) : reasonText(kinds[k].reason, p, m);
+    }
+    kindNote.textContent = picked.note;
     cwdBtn.hidden = kind === 'chat';
     modeSel.hidden = kind === 'chat';
-    effortSel.hidden = kind === 'chat' || profile()?.type === 'google';
-    extras.repaintImages();
+    effortSel.hidden = kind === 'chat' || !hasEffort(p);
+    extras?.repaintImages();
+    loadCommands();
     syncSubmit();
   }
 
@@ -222,13 +269,10 @@ export function newSessionView(_params, outlet, ctx) {
     modelSel.disabled = true;
     paintProfile();
     profileNote.textContent = p && !usable(p) ? t('newSession.noToken') : '';
-    renderKind();
-    loadCommands();
-    if (!p) {
-      models = [];
-      setModel('');
-      return;
-    }
+    wanted = startKind(p, last.kinds?.[profileId]);
+    models = [];
+    setModel('');
+    if (!p) return;
     /** @type {ModelOption[]} */
     let list = [];
     try {
@@ -239,7 +283,8 @@ export function newSessionView(_params, outlet, ctx) {
     if (seq !== modelsSeq) return;
     models = list;
     const want = last.models[p.id];
-    setModel(want && models.some((m) => m.id === want) ? want : (models[0]?.id ?? ''));
+    const fits = models.find((m) => kindsFor(p, m)[wanted].ok);
+    setModel(want && models.some((m) => m.id === want) ? want : ((fits ?? models[0])?.id ?? ''));
     modelSel.disabled = false;
   }
 
@@ -287,12 +332,13 @@ export function newSessionView(_params, outlet, ctx) {
       prompt: text,
       ...(images.length ? { images } : {}),
       ...(modelValue ? { model: modelValue } : {}),
-      ...(kind === 'code' ? { permissionMode, effort, ...(dir ? { cwd: dir } : {}) } : {}),
+      ...(kind === 'code' ? { permissionMode, ...(hasEffort(p) ? { effort } : {}), ...(dir ? { cwd: dir } : {}) } : {}),
     };
     try {
       const s = await client.request('sessions.create', body);
       await saveLast(store, {
         profileId: p.id,
+        kind: wanted,
         ...(modelValue ? { model: modelValue } : {}),
         ...(kind === 'code' ? { cwd: cwd.value.trim(), mode: permissionMode, effort } : {}),
       });
@@ -324,13 +370,13 @@ export function newSessionView(_params, outlet, ctx) {
       h('div', { 'data-part': 'composer-end' }, cwdBtn, submit),
     ),
   );
-  const form = h('form', { 'data-part': 'ns-form', onsubmit: doSubmit }, box, profileNote, err);
+  const form = h('form', { 'data-part': 'ns-form', onsubmit: doSubmit }, box, kindNote, profileNote, err);
 
   outlet.append(
     h(
       'div',
       { 'data-part': 'new-session' },
-      h('div', { 'data-part': 'ns-stage' }, h('h2', {}, t('newSession.title'))),
+      h('div', { 'data-part': 'ns-stage' }, h('h2', {}, t('newSession.title')), kindGroup),
       h('div', { 'data-part': 'composer' }, suggest, form),
     ),
   );
@@ -339,7 +385,7 @@ export function newSessionView(_params, outlet, ctx) {
     box,
     thumbs,
     suggest,
-    takesImages: () => takesImages(profile()),
+    takesImages: () => takesImages(profile(), modelOption(), kind),
     getCommands: () =>
       kind === 'code' && profile()?.type === 'claude'
         ? [
@@ -382,7 +428,7 @@ export function newSessionView(_params, outlet, ctx) {
   const profilesKey = () =>
     state
       .get()
-      .profiles.map((p) => `${p.id}:${p.label}:${usable(p)}`)
+      .profiles.map((p) => `${p.id}:${p.label}:${usable(p)}:${JSON.stringify(p.kinds ?? null)}`)
       .join();
   let signature = profilesKey();
   unsub = state.subscribe(() => {

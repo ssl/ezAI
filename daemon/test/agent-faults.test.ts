@@ -110,10 +110,13 @@ test('google: updates, a permission request and answers with the wrong shapes ar
     ],
   );
   // of the model choices only the well-formed ones are offered
-  assert.deepEqual(await c.request('profiles.models', { id: 'goo' }), [
-    { id: 'gem-1', label: 'gem-1', profileType: 'google' },
-    { id: 'gem-2', label: 'Gem 2', profileType: 'google' },
-  ]);
+  assert.deepEqual(
+    (await c.request('profiles.models', { id: 'goo' })).map(({ kinds: _kinds, ...m }) => m),
+    [
+      { id: 'gem-1', label: 'gem-1', profileType: 'google' },
+      { id: 'gem-2', label: 'Gem 2', profileType: 'google' },
+    ],
+  );
 });
 
 test('google: a session/new answer that names no session fails the turn with that reason', async () => {

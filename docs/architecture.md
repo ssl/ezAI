@@ -18,7 +18,9 @@ supervisor            ezai start: starts the daemon, starts it again, rolls back
 
 One daemon runs per ezAI home. Before it opens the database a daemon takes `~/.ezai/daemon.lock`, a JSON file with its pid, its start time and a random id, and removes it when it stops. A second start on the same home, with or without the supervisor, exits with a message and a non-zero code and changes nothing. A lock whose process is gone (a crash, a kill) is taken over by the next start. The daemon holds the lock, not the supervisor, so a restart is the old daemon releasing it and the new one taking it.
 
-Chat sessions on a local model run inside the daemon: they have no process of their own and no tools that could be half done.
+Chat sessions run inside the daemon and have no tools that could be half done. A chat on Ollama or an API account is one streaming request per turn, with the whole history in it (`ollama-chat-runtime.ts`, `api-chat-runtime.ts`). A chat on a Claude subscription runs Claude Code through the Agent SDK with no tools, settings, MCP servers or skills, in `~/.ezai/chat`; that process stays in the daemon for 15 idle minutes like a code session's, so a daemon restart cuts its turn off and continues it on the same Claude session. ChatGPT and Google accounts have no chat: neither client can run a turn without tools.
+
+Code sessions on API accounts use the engines that already exist: Anthropic-compatible endpoints run Claude Code with the account's base URL and key, OpenAI-compatible ones run Codex with a custom model provider in the account's own `CODEX_HOME/config.toml`. The key is in the environment of that session's engine only, which the host asks the daemon for on every turn.
 
 `EZAI_SESSION_HOSTS=0` switches session hosts off: code sessions then run inside the daemon as well, and a restart cuts their turns off (see "When a turn is cut off").
 
@@ -60,6 +62,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 
 ## Limits
 
+* A chat on Ollama or an API account has no provider session: its new turn sends the stored history again, and the text that had streamed before the cut is not in it.
 * What the engine was doing at the moment it was cut off may be half done (a command that was running, a file half written). The engine is told it was interrupted, not what completed.
 * A message that is sent again after a cut-off turn is a new turn for the engine: rewinding to that message is not possible.
 * Stopping ezAI (Ctrl-C, SIGTERM) and a shutdown of the machine end running turns. They are not continued at the next start.

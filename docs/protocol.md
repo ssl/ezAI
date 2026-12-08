@@ -31,8 +31,9 @@ Maximum frame size is 8 MiB.
 { "id": 7, "op": "store.get", "params": { "key": "ui.sidebar" } }
 // success  (server -> client)
 { "id": 7, "ok": true, "result": { "value": { "open": true } } }
-// error
+// error (`details` only where an op documents it)
 { "id": 7, "ok": false, "error": { "code": "bad_request", "message": "params.key: expected string" } }
+{ "id": 8, "ok": false, "error": { "code": "bad_request", "message": "…", "details": { "reason": "no_tools" } } }
 // event    (server -> client, no id)
 { "ev": "session.delta", "sid": "…", "messageId": "…", "part": "text", "text": "Echo: " }
 ```
@@ -52,8 +53,8 @@ Maximum frame size is 8 MiB.
 | `forbidden` | Token lacks the op's scope, or path outside `fileRoots` |
 | `not_found` | Unknown op, session, profile, theme, ... |
 | `conflict` | State conflict (for example a routine already running) |
-| `unavailable` | Dependency down (Ollama, claude binary, missing token) |
-| `limit_reached` | Claude subscription usage limit hit |
+| `unavailable` | Dependency down (Ollama, claude binary, API provider, missing token or API key) |
+| `limit_reached` | Subscription usage limit hit, or an API provider's rate limit or credit |
 | `internal` | Unexpected failure (details only in the daemon log) |
 
 ## 3. Scopes
@@ -86,27 +87,83 @@ Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined
 
 | Op | Scope | Params | Result |
 | --- | --- | --- | --- |
-| `profiles.list` | sessions | | `Profile[]` with `hasSecret: boolean` (never the secret) and `images: boolean` (this account's engine takes images attached to a message: true for claude and ollama, false for chatgpt and google) |
-| `profiles.models` | sessions | `id` | `ModelOption[]` (`{id, label, profileType, local?, group?, description?, contextWindow?}`). Claude profiles: the live list from the Agent SDK `supportedModels()` (control query, 10 min cache per profile; fixed aliases if it fails) in group `Claude Code`, followed by a second group with the fixed catalogue. Ollama profiles: the local models |
+| `profiles.list` | sessions | | `Profile[]` with `hasSecret: boolean` (never the secret; an API account whose provider needs no key is always true), `kinds` (what each session kind can do on this account before a model is picked, see "Session kinds" below), `images: boolean` (`kinds.chat.images \|\| kinds.code.images`, kept for older clients) and, for API accounts, `api: ApiSettings` `{preset, protocol, baseUrl, codeProtocol, codeBaseUrl, wireApi?, models}` (`models`: the ids added by hand) |
+| `profiles.models` | sessions | `id`, `refresh?: boolean` | `ModelOption[]` (`{id, label, profileType, local?, group?, description?, contextWindow?, tools?, kinds}`); every option carries `kinds` for that model. Claude profiles: the live list from the Agent SDK `supportedModels()` (control query, 10 min cache per profile; fixed aliases if it fails) in group `Claude Code`, followed by a second group with the fixed catalogue. Ollama profiles: the local models, each with `tools` and `contextWindow` from Ollama's `/api/show` (asked at most 4 at a time and remembered per model version; a model it cannot tell about has neither). API profiles: the provider's list (group `Provider`, see "API model lists"), followed by the ids added by hand that it does not have (group `Added`, no facts). `refresh` asks an API provider again instead of using the cached list; other types ignore it. `unavailable` for an API account when nothing is cached, nothing was added by hand and the provider cannot be asked |
 | `profiles.get` | sessions | `id` | `Profile` (incl. `env?`, `additionalDirectories?`) |
-| `profiles.update` | admin | `id`, `env?`, `additionalDirectories?`, `label?`, `color?` | updated `Profile`; emits `profile.updated`. `env` replaces the whole map: names `^[A-Z_][A-Z0-9_]*$`, value at most 4 KB, forbidden: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH` (`bad_request`). `additionalDirectories` must lie inside `fileRoots` (`forbidden`); stored as absolute real paths. |
+| `profiles.update` | admin | `id`, `env?`, `additionalDirectories?`, `label?`, `color?`; API accounts also `baseUrl?`, `codeBaseUrl?`, `wireApi?: 'responses'\|'chat'`, `models?: string[]` | updated `Profile`; emits `profile.updated`. `env` replaces the whole map: names `^[A-Z_][A-Z0-9_]*$`, value at most 4 KB, forbidden: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH` (`bad_request`); claude only. `additionalDirectories` must lie inside `fileRoots` (`forbidden`); stored as absolute real paths. The API fields on another type are `bad_request`; base URLs are checked as for `profiles.addApi`; changing `baseUrl` also moves `codeBaseUrl` when the two were the same; `wireApi` only when code runs through Codex. A changed URL or wire API counts as new credentials: running processes of the account restart and its cached model list is dropped. `models` (at most 200 ids, trimmed, duplicates dropped) replaces the hand-added list |
 | `profiles.linkStart` | admin | | `{flowId, url}`. Runs `claude setup-token` in a temporary config dir; the user opens `url` and gets a code. One login per client, ends after 10 minutes or when the client disconnects. `unavailable` if `claude` cannot be started |
 | `profiles.linkFinish` | admin | `flowId`, `code`, and `id` (re-link) or `label`, `color?` (1..8), `isolated?` | `Profile`. The captured token goes straight into the secret store and is never returned. A flow can be finished once; on `unavailable` start again |
 | `profiles.linkCancel` | admin | `flowId` | `{}` |
 | `profiles.setToken` | admin | `token`, and `id` or `label`, `color?`, `isolated?` | `Profile`. Paste fallback for a token made with `claude setup-token`; whitespace is removed |
-| `profiles.providers` | sessions | | `ProviderStatus[]` `{type, name, install, docs, images, installed, version}` for claude, chatgpt, google and ollama |
-| `profiles.add` | admin | `type` (`chatgpt`\|`google`\|`ollama`), `label`, `color?` | `Profile`. Claude accounts are added with `linkFinish`/`setToken`. `conflict` for a second Google account |
+| `profiles.providers` | sessions | | `ProviderStatus[]` `{type, name, install, docs, images, installed, version}` for claude, chatgpt, google, ollama and api (`api` is always `installed: true`, `version: null`) |
+| `profiles.add` | admin | `type` (`chatgpt`\|`google`\|`ollama`), `label`, `color?` | `Profile`. Claude accounts are added with `linkFinish`/`setToken`, API accounts with `addApi`. `conflict` for a second Google account |
+| `profiles.apiPresets` | sessions | | `ApiPreset[]` `{id, name, protocol, baseUrl, codeProtocol, codeBaseUrl, wireApi?, needsKey, local, docs}`: the providers an API account can be added for, see "API accounts" |
+| `profiles.addApi` | admin | `preset`, `label`, `color?`, `baseUrl?`, `protocol?` (`anthropic`\|`openai`; required for `custom`, ignored otherwise), `codeBaseUrl?`, `wireApi?`, `key?` (1..4096 chars), `models?: string[]` | `Profile`; emits `profiles.changed`. The key goes straight into the secret store. `bad_request` for an unknown preset, a missing key when the preset needs one, a missing base URL or protocol (custom) and a base URL that is not allowed (see "API accounts") |
+| `profiles.setApiKey` | admin | `id`, `key: string \| null` | `Profile`; emits `profile.updated`, and running processes of the account restart. `null` removes the key, which only a provider that needs none allows (`bad_request` otherwise) |
+| `profiles.probeApi` | admin | `preset`, `baseUrl?`, `protocol?`, `codeBaseUrl?`, `wireApi?`, `key?` | `ApiProbeResult` `{ok, models: ModelOption[], error?}`: asks the provider for its model list with these settings, for the add-account form. Saves nothing, and never uses a stored key (a saved account is checked with `profiles.test`). Bad settings are `bad_request`; a provider that refuses or cannot be reached gives `ok: false` with its message (the key replaced by `…`) |
 | `profiles.login` | admin | `id` (chatgpt or google) | `{url?}`. Starts the official client's own sign-in: Codex returns the link, the Antigravity CLI opens the browser itself. Ends with the event `profiles.login`; times out after 10 minutes |
 | `profiles.loginCancel` | admin | `id` | `{}` |
-| `profiles.remove` | admin | `id` | `{}`. Signs the official client out (chatgpt, google), deletes a stored token and the profile; conversations and config dirs stay on disk. `conflict` while a session runs on it or an enabled routine uses it |
+| `profiles.remove` | admin | `id` | `{}`. Signs the official client out (chatgpt, google), deletes a stored token or API key, the cached model list and the profile; conversations and config dirs stay on disk. `conflict` while a session runs on it or an enabled routine uses it |
 | `profiles.limits` | sessions | | `ProfileLimits[]` `{profileId, windows: LimitWindow[]}` for every claude and chatgpt profile. `LimitWindow {key, utilization (0..1\|null), resetsAt (ISO\|null), status, updatedAt, overageStatus?, overageResetsAt?, isUsingOverage?}`; `key` is e.g. `five_hour`, `seven_day`. Filled from the `rate_limit_event` every Claude Code turn emits (last value per profile per window, persisted) |
 | `profiles.refreshLimits` | sessions | `id` | `ProfileLimits`. Runs a minimal Haiku turn (plan mode, "Reply with: ok"); costs a fraction of the subscription, so the UI asks for confirmation first. `bad_request` for ollama profiles |
 | `profiles.mcp` | sessions | `id` | `McpServerInfo[]` `{name, status, error?, serverInfo?, toolCount?}` from a control query (`mcpServerStatus()`, 5 min cache). `unavailable` if the claude binary cannot be queried |
-| `profiles.test` | sessions | `id` | `{ok:true, detail}` or `{ok:false, error}`. Cheap check (token present and `claude --version`, or Ollama version); no inference |
+| `profiles.test` | sessions | `id` | `{ok:true, detail}` or `{ok:false, error}`. Cheap check (token present and `claude --version`, Ollama version, or for an API account its model list: `detail` is `<n> models at <host>`, and the list is cached as by `profiles.models`); no inference |
 
 A control query starts Claude Code with an idle prompt (no tokens), calls one method and closes the process (20 s timeout).
 
 Errors: `not_found` for an unknown profile.
+
+#### Session kinds
+
+A session is `code` or `chat`:
+
+* `code` is an agent with tools: Claude Code for Claude, Ollama and Anthropic-compatible API accounts, Codex for ChatGPT and OpenAI-compatible API accounts, the Antigravity CLI for Google.
+* `chat` has no tools: Claude accounts chat through the Agent SDK with every tool, MCP server, skill and settings file turned off and a short system prompt (this uses the subscription and keeps a Claude Code process, see section 8); Ollama through its chat API; API accounts through a direct streaming client (Anthropic Messages or OpenAI Chat Completions, by the account's `protocol`). ChatGPT and Google have no chat: neither CLI can run a turn without tools.
+
+`KindAvailability` is `{ok, reason?, images}`. `Profile.kinds` holds it per kind for the account, `ModelOption.kinds` for one model. `reason` is set when `ok` is false:
+
+| Reason | When |
+| --- | --- |
+| `no_chat_client` | chat on ChatGPT and Google accounts |
+| `no_code_client` | code on an API account whose code runs through Codex with `wireApi: 'chat'` (Mistral, Google Gemini, Together, or a custom one set that way): Codex no longer speaks Chat Completions |
+| `no_tools` | code on an Ollama or API model that reports it cannot use tools |
+| `context_small` | code on an Ollama or API model whose context window is below 32768 tokens (`MIN_CODE_CONTEXT`); the agent's system prompt and tools take about 20k |
+
+What a provider does not report counts as allowed, so a model added by hand works. For Ollama the window is the model's maximum (`<arch>.context_length` from `/api/show`), not the `num_ctx` / `OLLAMA_CONTEXT_LENGTH` the server runs it with, which Ollama does not report: a model can pass and still run with a smaller window. `images` says whether that kind takes pictures: Claude both; ChatGPT and Google code no; Ollama by the model's `vision` capability (unknown: yes); API accounts by the model's list entry, else the preset's default, and never through Codex.
+
+`sessions.create`, a model change in `sessions.update`, `sessions.transfer`, `sessions.handover`, `routines.create`/`update`, `agents.create`/`update` and `tasks.start` check this for the account and model (routines, agents and tasks always run `code`). When the kind is not available they fail with `bad_request` and `details: {reason}`, so a client can say why. An account without a usable default model (an API account with no listed or added model for that kind) fails with `bad_request` `pick a model`.
+
+#### API accounts
+
+An API account (type `api`) uses a pay-per-token key. The preset decides the protocols and endpoints; `protocol`, `codeProtocol` and `codeBaseUrl` are copied into the account when it is added.
+
+| Preset | Chat and model list | Code |
+| --- | --- | --- |
+| `anthropic` | Anthropic, `https://api.anthropic.com` | Claude Code, same URL, key as `x-api-key` |
+| `openai` | OpenAI, `https://api.openai.com/v1` | Codex, `responses` |
+| `openrouter` | OpenAI, `https://openrouter.ai/api/v1` | Claude Code on `https://openrouter.ai/api`, key as bearer |
+| `deepseek` | OpenAI, `https://api.deepseek.com/v1` | Claude Code on `https://api.deepseek.com/anthropic`, key as bearer |
+| `groq`, `xai` | OpenAI, `https://api.groq.com/openai/v1`, `https://api.x.ai/v1` | Codex, `responses` |
+| `mistral`, `gemini`, `together` | OpenAI, `https://api.mistral.ai/v1`, `https://generativelanguage.googleapis.com/v1beta/openai`, `https://api.together.xyz/v1` | none (`no_code_client`, see above) |
+| `lmstudio`, `vllm` | OpenAI, `http://127.0.0.1:1234/v1`, `http://127.0.0.1:8000/v1`; no key needed | Codex, `responses` |
+| `custom` | the user's protocol and base URL; key optional | Claude Code (Anthropic, `x-api-key`; without a key a placeholder bearer token) or Codex (OpenAI, `wireApi` default `responses`) |
+
+* Base URLs must be `http://` or `https://` without user name, password, query or fragment; a trailing `/` is dropped, and for the Anthropic protocol a trailing `/v1` too. With a key, plain `http://` is only allowed to this computer or a private network address (`bad_request` otherwise).
+* Chat sessions send a short system prompt and the history (ezAI's own notes and thinking left out, tool calls as text, pictures as native image blocks when the model takes them). Anthropic gets `max_tokens` from the model's list entry (`max_tokens`, `max_output_tokens`, `max_completion_tokens` or `top_provider.max_completion_tokens`), at most 64000, else 8192. A reply that stops at that limit (Anthropic `stop_reason: "max_tokens"`, OpenAI `finish_reason: "length"`) is kept and followed by a system note in the app's language saying it was cut off. `session.usage` carries the provider's token counts and never `costUsd`.
+* A 429 or 402, `insufficient_quota` or a credit-balance message ends the turn with status `limit_reached`, so a client can offer another account. A refused key is `unavailable`. Messages from the provider have the key replaced by `…`.
+* `wireApi` stays in the config and the ops for older configs; the app offers no choice and always uses `responses`, and saving an account in its editor moves one set to `chat` back to `responses` unless its preset is chat-only.
+* Claude Code on a provider other than Anthropic gets the session's model as `ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS}_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL`, since its background calls ask for models the provider does not have. A model change in such a code session therefore starts a new Claude Code process, which resumes the conversation.
+* Presets other than `anthropic` and `openai` run with `effort: 'default'`: other endpoints refuse the effort parameter.
+
+#### API model lists
+
+`profiles.models`, `profiles.probeApi` and `profiles.test` ask `GET {baseUrl}/models` (OpenAI) or `GET {baseUrl}/v1/models?limit=1000` (Anthropic, following `has_more`/`last_id` for at most 5 pages). A 404 is tried once more at the other form (`/v1/models`, `/models`). Redirects are refused, and the request gives up after 15 s.
+
+* The body is `{data: [...]}` or a bare array. `label` is `display_name`, `name` or the id.
+* `contextWindow` is the first of `context_length`, `context_window`, `max_context_length`, `max_model_len`, `max_input_tokens`, `top_provider.context_length`.
+* `tools` comes from `supported_parameters` (contains `tools`), `capabilities.function_calling`, or a `capabilities` list (`tool_use`, `tools`); images likewise from `architecture.input_modalities`, `capabilities.vision` or a `capabilities` list (`vision`).
+* Models that cannot chat are left out: ids matching `embed`, `whisper`, `tts`, `dall-e`, `moderation`, `rerank`, `transcribe`, `-audio`, `realtime`, `imagen` or `sora`; a `type` of `embedding(s)`, `image`, `rerank`, `moderation`, `audio`, `transcribe` or `video`; `capabilities.completion_chat: false`. Such a model can still be added by hand.
+* A list is cached in the database for 10 minutes. When asking fails, the last list is served (the failure goes to the daemon log, without the key). A new key, base URL or wire API, and removing the account, drop it.
 
 ### 4.3 Sessions
 
@@ -114,26 +171,26 @@ Errors: `not_found` for an unknown profile.
 | --- | --- | --- | --- |
 | `sessions.list` | sessions | | `SessionInfo[]` |
 | `sessions.get` | sessions | `id` | `SessionDetail`: `{session, messages: SessionMessage[], pendingApprovals: PendingApproval[], tasks: AgentTask[], process, goal: SessionGoal \| null}` (history from transcript; `pendingApprovals` lets a reloaded client re-render open approval prompts) |
-| `sessions.create` | sessions | `kind:'code'\|'chat'`, `profileId`, `model?`, `cwd?` (inside `fileRoots`), `permissionMode?`, `prompt`, `images?`, `title?`, `background?`, `effort?: 'default'\|'low'\|'medium'\|'high'\|'xhigh'\|'max'`, `browser?: boolean` | `SessionInfo` |
-| `sessions.send` | sessions | `id`, `prompt`, `images?` | `{}` (continues or resumes). `images` is at most 8 `ImageData` `{mediaType, data}` (base64). On a profile with `images: false` (chatgpt, google) a message with images is refused with `bad_request` and nothing is stored; the same goes for `sessions.create` |
+| `sessions.create` | sessions | `kind:'code'\|'chat'`, `profileId`, `model?`, `cwd?` (inside `fileRoots`), `permissionMode?`, `prompt`, `images?`, `title?`, `background?`, `effort?: 'default'\|'low'\|'medium'\|'high'\|'xhigh'\|'max'`, `browser?: boolean` | `SessionInfo`. Without `model` the account's default for that kind. `bad_request` with `details: {reason}` when the kind is not available for the account and model (see "Session kinds") |
+| `sessions.send` | sessions | `id`, `prompt`, `images?` | `{}` (continues or resumes). `images` is at most 8 `ImageData` `{mediaType, data}` (base64). When the session's kind on its account and model takes no images (`kinds[kind].images` false: ChatGPT, Google, Codex-based API code, a model without vision) a message with images is refused with `bad_request` and nothing is stored; the same goes for `sessions.create` |
 | `sessions.interrupt` | sessions | `id` | `{}` (stops the turn; background tasks keep running) |
 | `sessions.stopTask` | sessions | `id, taskId` | `{}` (stops one subagent or background task) |
 | `sessions.close` | sessions | `id` | `{}` (ends the session's Claude Code process and its tasks) |
 | `sessions.approve` | sessions | `id`, `aid`, `allow: boolean`, `remember?: 'session'`, `updatedInput?` | `{}`. `updatedInput` (an object, used only with `allow: true`) replaces the tool's input: the answers to an `AskUserQuestion` card |
-| `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `archived?` | `SessionInfo` |
+| `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `archived?` | `SessionInfo`. A new `model` must be available for the session's kind (`bad_request` with `details: {reason}`) |
 | `sessions.delete` | sessions | `id` | `{}` |
-| `sessions.transfer` | sessions | `id`, `toProfileId`, `model?` | new `SessionInfo` with `transferredFrom = id` (same transcript, other token) |
+| `sessions.transfer` | sessions | `id`, `toProfileId`, `model?` | new `SessionInfo` with `transferredFrom = id`. The session's kind must be available on the target (`bad_request` with `details: {reason}`). The transcript carries over (same conversation, other token) for code between Claude Code accounts on the same backend (Claude and Ollama accounts, or API accounts with the same code base URL) and for chat between Claude accounts; everywhere else the history goes along as text with the next turn |
 | `sessions.commands` | sessions | `id`, or `cwd?`, `profileId?` | `{commands: CommandInfo[]}` `{name, description, kind:'command'\|'skill', hint?}`: custom commands and skills from the profile's config dir and `cwd/.claude` |
 | `sessions.files` | sessions | `id, q`, or `cwd?, q` | `{files: string[]}` (@-mention search under the session's cwd) |
 | `sessions.rewind` | sessions | `id`, `messageId`, `dryRun?` | `RewindResult` `{canRewind, error?, filesChanged?, insertions?, deletions?}` (Claude Code: puts the files back as they were at a user message) |
 | `sessions.mcp` | sessions | `id` | `{alive, servers: {name, status, error?, tools?}[]}` (the MCP servers of the live process; `tools` is a count) |
 | `sessions.mcpToggle` | sessions | `id`, `name`, `enabled` | `{}` |
-| `sessions.handover` | sessions | `id`, `toProfileId`, `model?`, `writerProfileId?` | new `SessionInfo` started from a generated handover document |
+| `sessions.handover` | sessions | `id`, `toProfileId`, `model?`, `writerProfileId?` | new `SessionInfo` started from a generated handover document. An Ollama or API writer writes it in a chat turn (no tools) when its model can chat. The new session keeps the kind when the target has it, else takes the other one |
 
 `SessionInfo` also carries `effort` (default `'default'`: the SDK option is left unset), `browser` (the side browser tools are available: always true for code sessions) and `context?: {used, window} | null` (context fill after the last turn: input + cache read + cache write tokens of the last main-thread call; window = `contextWindow` of the main model from `modelUsage`). `turnPermissionMode?` is there while a running turn keeps another mode than `permissionMode`: ChatGPT takes a mode change with the next message, Claude and Google take it during the turn.
 
 Permission modes: `ask` (default), `accept-edits`, `plan`, `bypass`. Statuses: `idle`, `running`, `waiting_approval`, `limit_reached`, `error`, `done`.
-Possible errors: `not_found`, `forbidden` (cwd outside roots), `unavailable` (no token / binary / Ollama), `limit_reached`.
+Possible errors: `not_found`, `forbidden` (cwd outside roots), `bad_request` (also with `details: {reason}` for a kind the account or model cannot run), `unavailable` (no token, key, binary, Ollama or API provider), `limit_reached`.
 
 Message parts (`MessagePart`): `text`, `thinking`, `tool_use {toolUseId,name,input}`, `tool_result {toolUseId,content,isError?,images?}` (`images`: what a tool returned as pictures, such as a screenshot) and `image {mediaType,data}` (a picture the user sent along, base64).
 
@@ -200,7 +257,7 @@ Errors: `unavailable` when Ollama is not reachable (`models.list`/`ps`). A pull 
 | `tasks.get` | `id` | `TaskInfo` |
 | `tasks.start` | `profileId`, `model?`, `cwd?`, `prompt`, `permissionMode?` (default `plan`), `title?` | `TaskInfo` (background session) |
 
-`TaskInfo.sessionId` is `''` while the task is `queued`. Cron expressions are 5-field (`*`, lists, ranges, steps, month/day names; day-of-month and day-of-week both restricted means either matches) in local time. Runs missed while the daemon was down are not caught up.
+`routines.create`/`update` and `tasks.start` refuse an account and model that cannot run code sessions (`bad_request` with `details: {reason}`, see "Session kinds"); so do `agents.create`/`update`. `TaskInfo.sessionId` is `''` while the task is `queued`. Cron expressions are 5-field (`*`, lists, ranges, steps, month/day names; day-of-month and day-of-week both restricted means either matches) in local time. Runs missed while the daemon was down are not caught up.
 
 ### 4.7 Agents (scope `sessions`)
 
@@ -271,10 +328,10 @@ On success `update.applied {rev, web, desktop, daemon}` says what changed. With 
 | `session.model` | sessions | `{sid, from, to, reason, category}` Claude Code switched the model on its own (fallback after a refusal); the session's `model` is now `to` and a system note is added |
 | `session.approval` | sessions | `{sid} & PendingApproval` (`input` is whatever the tool takes, usually an object) |
 | `session.goal` | sessions | `{sid, goal: {condition, iterations, lastReason?} \| null}` the `/goal` state of Claude Code |
-| `session.usage` | sessions | `{sid, profileId, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd?, context?: {used, window}}` |
+| `session.usage` | sessions | `{sid, profileId, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd?, context?: {used, window}}`; no `costUsd` for API accounts (Claude Code prices with Anthropic's list prices, which do not hold for other providers) |
 | `profile.limits` | sessions | `{profileId, windows: LimitWindow[]}` after a turn or `profiles.refreshLimits` |
 | `profiles.login` | the client that asked | `{id, ok, error?}` end of a `profiles.login` |
-| `profile.updated` | sessions | `{profile: Profile}` after `profiles.update` |
+| `profile.updated` | sessions | `{profile: Profile}` after `profiles.update` and `profiles.setApiKey` |
 | `profiles.changed` | sessions | `{profiles: Profile[]}` after an account is added, re-linked or removed |
 | `session.error` | sessions | `{sid, code: ErrorCode, message}` |
 | `session.deleted` | sessions | `{id}` |
@@ -313,7 +370,7 @@ With the fake engines every `code` session on a Claude or Ollama profile uses a 
 * A prompt containing `[slow]` waits 300 ms between chunks (for interrupt tests).
 * A prompt containing `[long]` waits 1 s between chunks (for restart tests).
 
-`chat` sessions (ollama profiles) use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools.
+`chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`).
 Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 
 | Variable | Read by | Effect |
@@ -337,7 +394,7 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 
 ## 8. One Claude Code process per session
 
-A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort or extra directories change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process.
+A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort or extra directories change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process. A chat session on a Claude account keeps a Claude Code process the same way (without tools), always inside the daemon; a daemon restart ends it and the next turn resumes the conversation.
 
 ## 9. Side browser
 

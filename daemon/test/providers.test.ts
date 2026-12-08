@@ -518,6 +518,7 @@ test('images: accounts say whether their engine takes them, and one that does no
         ['chatgpt', false],
         ['google', false],
         ['ollama', true],
+        ['api', true],
       ],
     );
 
@@ -570,7 +571,11 @@ test('google: the models an agent offered are still there after a restart, until
   try {
     const profiles = td.app.service('profiles');
     assert.deepEqual(profiles.offeredModels('g'), models);
-    assert.deepEqual(await c.request('profiles.models', { id: 'g' }), models);
+    const kinds = { chat: { ok: false, reason: 'no_chat_client', images: false }, code: { ok: true, images: false } };
+    assert.deepEqual(
+      await c.request('profiles.models', { id: 'g' }),
+      models.map((m) => ({ ...m, kinds })),
+    );
     assert.deepEqual(profiles.offeredModels('gone'), []);
     // a row that is not a list of models reads as none instead of reaching the picker
     td.app.db
@@ -579,7 +584,7 @@ test('google: the models an agent offered are still there after a restart, until
     assert.deepEqual(profiles.offeredModels('g'), [{ id: 'gem-3', label: 'Gem 3', profileType: 'google' }]);
     td.app.bus.emit('profile.credentials', 'g');
     assert.deepEqual(profiles.offeredModels('g'), []);
-    assert.deepEqual(await c.request('profiles.models', { id: 'g' }), [{ id: 'default', label: 'Default', profileType: 'google' }]);
+    assert.deepEqual(await c.request('profiles.models', { id: 'g' }), [{ id: 'default', label: 'Default', profileType: 'google', kinds }]);
   } finally {
     c.close();
     await td.stop();

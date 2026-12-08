@@ -1,14 +1,27 @@
 // An isolated daemon for Playwright: temp home, file secrets, fake runtimes.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { join } from 'node:path';
-import { E2E_DIR, E2E_INFO_FILE, E2E_PORT, OLLAMA_STUB_PORT, OLLAMA_STUB_URL, PHONE_ORIGIN } from './env.ts';
+import {
+  API_STUB_KEY,
+  API_STUB_MODELS,
+  API_STUB_PORT,
+  API_STUB_URL,
+  E2E_DIR,
+  E2E_INFO_FILE,
+  E2E_PORT,
+  OLLAMA_STUB_PORT,
+  OLLAMA_STUB_URL,
+  PHONE_ORIGIN,
+} from './env.ts';
 
 const E2E_TOKEN = 'e2e-test-token-0123456789abcdef';
 
-// Ollama stub. POST /__ctl {up, models, resetUpdate} controls it; while down, every API call gets a reset connection.
+// Ollama stub. POST /__ctl {up, models, show, resetUpdate} controls it; while down, every API call gets a reset connection.
+// `show` maps a model to what /api/show reports; a model not in it has tools and a large context.
 let ollamaUp = false;
 let stubModels: string[] = [];
+let stubShow: Record<string, { capabilities: string[]; contextLength: number }> = {};
 let resetUpdate = () => {};
 const stub = createServer((req, res) => {
   let body = '';
@@ -21,6 +34,7 @@ const stub = createServer((req, res) => {
       const j = JSON.parse(body || '{}');
       if (typeof j.up === 'boolean') ollamaUp = j.up;
       if (Array.isArray(j.models)) stubModels = j.models;
+      if (j.show && typeof j.show === 'object') stubShow = j.show;
       if (j.resetUpdate === true) resetUpdate();
       res.end(JSON.stringify({ up: ollamaUp, models: stubModels }));
       return;
@@ -44,6 +58,11 @@ const stub = createServer((req, res) => {
         })),
       });
     if (url === '/api/ps') return json({ models: [] });
+    if (url === '/api/show') {
+      const { model } = JSON.parse(body || '{}');
+      const facts = stubShow[model] ?? { capabilities: ['completion', 'tools'], contextLength: 131_072 };
+      return json({ capabilities: facts.capabilities, model_info: { 'stub.context_length': facts.contextLength } });
+    }
     if (url === '/api/delete') {
       const { model } = JSON.parse(body || '{}');
       stubModels = stubModels.filter((m) => m !== model);
@@ -55,6 +74,31 @@ const stub = createServer((req, res) => {
   });
 });
 await new Promise<void>((r) => stub.listen(OLLAMA_STUB_PORT, '127.0.0.1', () => r()));
+
+// API stub: the fake provider, reached through the run's own port. POST /__ctl takes a Partial<FakeProviderState>.
+const { startFakeProvider } = await import('../daemon/test/fakes/fake-provider.ts');
+const fakeApi = await startFakeProvider({ key: API_STUB_KEY, models: API_STUB_MODELS });
+const apiStub = createServer((req, res) => {
+  if (req.url === '/__ctl') {
+    let body = '';
+    req.on('data', (d) => {
+      body += d;
+    });
+    req.on('end', () => {
+      fakeApi.set(JSON.parse(body || '{}'));
+      res.end('{}');
+    });
+    return;
+  }
+  const fwd = request(`${fakeApi.url}${req.url ?? '/'}`, { method: req.method, headers: req.headers }, (up) => {
+    res.writeHead(up.statusCode ?? 502, up.headers);
+    up.pipe(res);
+  });
+  fwd.on('error', () => res.destroy());
+  res.on('close', () => fwd.destroy()); // a cancelled stream reaches the provider
+  req.pipe(fwd);
+});
+await new Promise<void>((r) => apiStub.listen(API_STUB_PORT, '127.0.0.1', () => r()));
 
 const home = join(E2E_DIR, 'home');
 const work = join(home, 'work');
@@ -81,11 +125,24 @@ config.profiles = [
   { id: 'personal', label: 'Personal', type: 'claude', color: 1, secretRef: 'keychain:ezai/personal' },
   { id: 'work', label: 'Work', type: 'claude', color: 2, secretRef: 'keychain:ezai/work' },
   { id: 'local', label: 'Local', type: 'ollama', color: 4 },
+  {
+    id: 'router',
+    label: 'Router',
+    type: 'api',
+    color: 5,
+    secretRef: 'keychain:ezai/router',
+    preset: 'openrouter',
+    protocol: 'openai',
+    baseUrl: `${API_STUB_URL}/api/v1`,
+    codeProtocol: 'anthropic',
+    codeBaseUrl: `${API_STUB_URL}/api`,
+  },
 ];
 saveConfig(config);
 const secrets = createSecrets();
 await secrets.set('keychain:ezai/personal', 'dummy-token-1');
 await secrets.set('keychain:ezai/work', 'dummy-token-2');
+await secrets.set('keychain:ezai/router', API_STUB_KEY);
 writeFileSync(join(home, 'token'), `${E2E_TOKEN}\n`, { mode: 0o600 });
 writeFileSync(E2E_INFO_FILE, JSON.stringify({ token: E2E_TOKEN, work }), { mode: 0o600 });
 
@@ -116,6 +173,7 @@ d.app.db
 console.log(`ezai e2e daemon on ${d.url} home=${home}`);
 const stop = async () => {
   await d.stop();
+  await fakeApi.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);

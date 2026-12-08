@@ -1,5 +1,5 @@
 // Transfer moves the session to another account; handover starts a new one there with a summary.
-import { headroom, PROVIDER_NAMES } from '../../core/accounts-data.js';
+import { headroom, keepsConversation, PROVIDER_NAMES } from '../../core/accounts-data.js';
 import { confirmDialog, pickDialog } from '../../core/dialogs.js';
 import { pct } from '../../core/limits.js';
 import { h, navigate, profileColorVar, t } from '../../core/ui.js';
@@ -25,8 +25,7 @@ export function createAccountSwitch({ client, id, data, append, notice, fail, on
   /** @param {SwitchKind} kind */
   function pickTarget(kind) {
     const map = data.limitMap();
-    const others = data
-      .otherUsable()
+    const others = (kind === 'transfer' ? data.transferTargets() : data.otherUsable())
       .map((p) => ({ p, room: headroom(map.get(p.id)) }))
       .sort((a, b) => (b.room ?? -1) - (a.room ?? -1));
     return pickDialog({
@@ -42,8 +41,7 @@ export function createAccountSwitch({ client, id, data, append, notice, fail, on
   /** @param {string} to account id */
   function confirmTransfer(to) {
     const target = data.profileOf(to);
-    // only Claude to Claude keeps the conversation itself; everywhere else it travels as text
-    const asText = !(data.profileOf(data.session?.profileId)?.type === 'claude' && target?.type === 'claude');
+    const asText = !keepsConversation(data.profileOf(data.session?.profileId), target, data.session?.kind ?? 'code');
     return confirmDialog({
       title: t('session.transfer.title'),
       message: t(asText ? 'session.transfer.warnText' : 'session.transfer.warn', {
@@ -68,7 +66,7 @@ export function createAccountSwitch({ client, id, data, append, notice, fail, on
    */
   async function start(kind, preset = null) {
     if (switching || !data.session) return;
-    if (!data.otherUsable().length) {
+    if (!(kind === 'transfer' ? data.transferTargets() : data.otherUsable()).length) {
       notice(t('session.noOtherProfiles'), 'warning');
       return;
     }
@@ -98,6 +96,7 @@ export function createAccountSwitch({ client, id, data, append, notice, fail, on
         limits: data.limitMap(),
         value: data.session?.profileId,
         label: t('session.pill.profile'),
+        kind: data.session?.kind,
         onSelect: (pid) => {
           if (pid !== data.session?.profileId) start('transfer', pid);
         },

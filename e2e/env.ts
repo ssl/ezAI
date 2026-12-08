@@ -12,7 +12,7 @@ const free = (port) => new Promise((done) => {
 });
 (async () => {
   const ports = [];
-  while (ports.length < 4) {
+  while (ports.length < 5) {
     const port = 20000 + Math.floor(Math.random() * 29000);
     if (!ports.includes(port) && (await free(port))) ports.push(port);
   }
@@ -21,12 +21,13 @@ const free = (port) => new Promise((done) => {
 
 // the config loads once in the runner and again in every worker; only the first load picks, the rest inherit
 if (!process.env.EZAI_E2E_DIR) {
-  const [port, ollama, cdp, phone] = execFileSync(process.execPath, ['-e', FREE_PORTS], { encoding: 'utf8' }).trim().split(' ');
-  if (!port || !ollama || !cdp || !phone) throw new Error('could not find free ports for the e2e run');
+  const [port, ollama, cdp, phone, api] = execFileSync(process.execPath, ['-e', FREE_PORTS], { encoding: 'utf8' }).trim().split(' ');
+  if (!port || !ollama || !cdp || !phone || !api) throw new Error('could not find free ports for the e2e run');
   process.env.EZAI_E2E_PORT = port;
   process.env.EZAI_E2E_OLLAMA_PORT = ollama;
   process.env.EZAI_E2E_CDP_PORT = cdp;
   process.env.EZAI_E2E_PHONE_PORT = phone;
+  process.env.EZAI_E2E_API_PORT = api;
   process.env.EZAI_E2E_DIR = join(tmpdir(), `ezai-e2e-${randomBytes(6).toString('hex')}`);
 }
 
@@ -38,6 +39,23 @@ export const CDP_PORT = Number(process.env.EZAI_E2E_CDP_PORT);
 /** The HTTPS address a phone uses, as a private network such as Tailscale would serve the app. */
 export const PHONE_PORT = Number(process.env.EZAI_E2E_PHONE_PORT);
 export const PHONE_ORIGIN = `https://ezai-phone.test:${PHONE_PORT}`;
+/** A pay-per-token API provider: the fake one of daemon/test/fakes/fake-provider.ts, reached through this port. */
+export const API_STUB_PORT = Number(process.env.EZAI_E2E_API_PORT);
+export const API_STUB_URL = `http://127.0.0.1:${API_STUB_PORT}`;
+export const API_STUB_KEY = 'sk-or-e2e-0123456789';
+/** What its /models lists, in OpenRouter's shape: one model for code, one without tools. */
+export const API_STUB_MODELS = {
+  data: [
+    {
+      id: 'stub/coder',
+      name: 'Stub Coder',
+      context_length: 131_072,
+      supported_parameters: ['tools', 'temperature'],
+      architecture: { input_modalities: ['text', 'image'] },
+    },
+    { id: 'stub/chatty', name: 'Stub Chatty', context_length: 131_072, supported_parameters: ['temperature'] },
+  ],
+};
 export const E2E_HOST = `127.0.0.1:${E2E_PORT}`;
 export const E2E_URL = `http://${E2E_HOST}`;
 export const OLLAMA_STUB_URL = `http://127.0.0.1:${OLLAMA_STUB_PORT}`;
@@ -51,4 +69,5 @@ export const e2eEnv = () => ({
   EZAI_E2E_OLLAMA_PORT: String(OLLAMA_STUB_PORT),
   EZAI_E2E_CDP_PORT: String(CDP_PORT),
   EZAI_E2E_PHONE_PORT: String(PHONE_PORT),
+  EZAI_E2E_API_PORT: String(API_STUB_PORT),
 });

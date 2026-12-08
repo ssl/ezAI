@@ -226,6 +226,12 @@ export function fake(node) {
 const CREATED = '2026-01-01T00:00:00.000Z';
 
 /**
+ * Availability of both kinds, for `profile({ kinds })` and model options.
+ * @returns {Record<SessionKind, KindAvailability>}
+ */
+export const bothKinds = (images = true) => ({ chat: { ok: true, images }, code: { ok: true, images } });
+
+/**
  * @param {Partial<Profile>} [overrides]
  * @returns {Profile}
  */
@@ -236,6 +242,7 @@ export const profile = (overrides = {}) => ({
   color: 1,
   hasSecret: true,
   images: true,
+  kinds: { chat: { ok: true, images: true }, code: { ok: true, images: true } },
   ...overrides,
 });
 

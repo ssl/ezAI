@@ -13,7 +13,7 @@ import type {
 } from '../../../../protocol/index.ts';
 import type { App, Client, StopMode } from '../../core/app.ts';
 import { ProtoErr } from '../../core/app.ts';
-import { engineOf } from '../../lib/providers.ts';
+import { chatEngineOf, engineOf, PROVIDERS } from '../../lib/providers.ts';
 import { createAcpRuntime } from '../../sessions/acp-runtime.ts';
 import { createCodexRuntime } from '../../sessions/codex-runtime.ts';
 import type { ApprovalDecision, Runtime } from '../../sessions/runtime.ts';
@@ -68,6 +68,8 @@ export function createSessionsContext(app: App): SessionsCtx {
   const claudeRt = app.engines.claudeCode();
   const codexRt = createCodexRuntime();
   const acpRt = createAcpRuntime();
+  const ollamaChatRt = app.engines.chat(() => profiles.ollama());
+  const apiChatRt = app.engines.apiChat((id, model) => profiles.apiTarget(id, model));
   /** The events held back by the `atomic` that runs now. */
   let held: Array<() => void> | null = null;
 
@@ -86,8 +88,16 @@ export function createSessionsContext(app: App): SessionsCtx {
       return kind === 'code' && ctx.remote ? ctx.remote : ctx.localRuntimeFor(kind, profileId);
     },
     localRuntimeFor(kind, profileId) {
-      if (kind === 'chat') return app.engines.chat(() => profiles.ollama());
-      const engine = engineOf(profiles.get(profileId).type);
+      const p = profiles.get(profileId);
+      if (kind === 'chat') {
+        const ce = chatEngineOf(p);
+        if (ce === 'ollama') return ollamaChatRt;
+        if (ce === 'api') return apiChatRt;
+        // Claude Code with no tools, in the daemon: a session host only runs code sessions
+        if (ce === 'claude-sdk') return claudeRt;
+        throw new ProtoErr('bad_request', `${PROVIDERS[p.type].name} accounts have no chat sessions`);
+      }
+      const engine = engineOf(p);
       if (engine === 'codex') return codexRt;
       if (engine === 'acp') return acpRt;
       return claudeRt;

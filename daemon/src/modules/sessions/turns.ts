@@ -1,11 +1,13 @@
 import type { MessagePart, SessionKind, SessionMessage } from '../../../../protocol/index.ts';
 import { type Client, ProtoErr } from '../../core/app.ts';
 import { errText } from '../../lib/errors.ts';
-import { engineOf } from '../../lib/providers.ts';
+import { chatEngineOf, engineOf } from '../../lib/providers.ts';
 import { looksLikeLimit } from '../../sessions/claude-sdk-mapping.ts';
 import type { TurnSink } from '../../sessions/runtime.ts';
+import { getSettings } from '../core-modules.ts';
 import { requestApproval } from './approvals.ts';
 import { emitUpdated, type LiveTurn, mustGet, nowIso, type SessionsCtx, setStatus } from './context.ts';
+import { text } from './texts.ts';
 
 const hearsSessions = (c: Client): boolean => c.scopes.has('admin') || c.scopes.has('sessions');
 
@@ -21,7 +23,7 @@ export function catchUpStream(ctx: SessionsCtx, id: string, client: Client): voi
 /** Codex gets the mode with turn/start, so a change during a turn waits for the next one. */
 function takesModePerTurn(ctx: SessionsCtx, profileId: string, kind: SessionKind): boolean {
   try {
-    return kind === 'code' && engineOf(ctx.profiles.get(profileId).type) === 'codex';
+    return kind === 'code' && engineOf(ctx.profiles.get(profileId)) === 'codex';
   } catch {
     return false;
   }
@@ -59,6 +61,15 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
   setStatus(ctx, id, 'running');
   let limited = false,
     failed = false;
+  // Claude Code chats resume their own transcript and report subscription windows, like code sessions
+  const claudeChat = () => {
+    try {
+      return chatEngineOf(profiles.get(row.profileId)) === 'claude-sdk';
+    } catch {
+      return false;
+    }
+  };
+  const ownSession = row.kind === 'code' || claudeChat();
 
   const sink: TurnSink = {
     delta: (messageId, part, text) => {
@@ -94,7 +105,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
     rateLimit: (info) => {
       try {
         const c = store.get(id);
-        if (c && c.kind === 'code') profiles.recordLimit(c.profileId, info);
+        if (c && ownSession) profiles.recordLimit(c.profileId, info);
       } catch {
         /* best effort */
       }
@@ -106,14 +117,27 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
         store.patch(id, { context: u.context });
         emitUpdated(ctx, id);
       }
-      const data = { sid: id, profileId: cur.profileId, model: cur.model, ...u };
+      // Claude Code prices every model at Anthropic's list prices, which says nothing about another provider's bill
+      const { costUsd, ...tokens } = u;
+      const priced = costUsd !== undefined && profiles.list().find((p) => p.id === cur.profileId)?.type !== 'api' ? { costUsd } : {};
+      const data = { sid: id, profileId: cur.profileId, model: cur.model, ...tokens, ...priced };
       ctx.emit('session.usage', data, 'sessions');
       app.bus.emit('session.usage', data);
     },
     sdkSession: (sdkId) => {
-      if (row.kind === 'code') store.patch(id, { sdkSessionId: sdkId });
+      if (ownSession) store.patch(id, { sdkSessionId: sdkId });
     },
     models: (options) => profiles.recordModels(row.profileId, options),
+    cutOff: () => {
+      const note: SessionMessage = {
+        id: app.newId(),
+        role: 'system',
+        parts: [{ type: 'text', text: `⚠ ${text(getSettings(app).language, 'cutOff')}` }],
+        createdAt: nowIso(),
+      };
+      store.addMessage(id, note);
+      ctx.emit('session.message', { sid: id, message: note }, 'sessions');
+    },
     limit: (message) => {
       limited = true;
       setStatus(ctx, id, 'limit_reached');

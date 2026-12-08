@@ -36,6 +36,12 @@ ezai start     # prints the address to open, with your access token
 
 `ezai desktop` opens the desktop app. `ezai doctor` checks your setup. Add your accounts under Accounts in the app; ChatGPT and Google support is newer and less tested than Claude and local models.
 
+## API accounts
+
+Pay per token with your own key: Anthropic, OpenAI, OpenRouter, DeepSeek, Groq, Mistral, xAI, Google Gemini, Together, an LM Studio or vLLM / llama.cpp server on your computer, or any Anthropic- or OpenAI-compatible address. Add one under Accounts: pick the provider, paste the key and use Test and fetch models to see what it offers. The key stays in the Keychain on macOS (elsewhere in a private file) and only reaches that account's sessions.
+
+At New you choose Chat, the model alone and quick, or Code, an agent with tools through Claude Code or the Codex CLI. Code needs a model that can use tools and has enough context; ezAI says so when one does not. Mistral, Google Gemini and Together are chat only: the Codex CLI no longer speaks their Chat Completions API.
+
 ## Use it from your phone
 
 ezAI only listens on your own computer. To reach it from your phone, put both on a private network such as [Tailscale](https://tailscale.com) and let it forward the app:

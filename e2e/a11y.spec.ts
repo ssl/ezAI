@@ -165,3 +165,23 @@ test('the open file in the Files list is marked on its button, and the list hold
   await expect(page.locator('[data-part="file-row"][data-name="two.txt"] [data-part="file-open"]')).toHaveAttribute('aria-current', 'true');
   await expect(list.locator('[aria-current="true"]')).toHaveCount(1);
 });
+
+test('Chat or Code is a named group of toggle buttons that the keyboard reaches, described by its note', async ({ page }) => {
+  await page.goto('/#/new');
+  const group = page.getByRole('group', { name: 'Session type' });
+  await expect(group).toBeVisible();
+  const chat = group.getByRole('button', { name: 'Chat' });
+  const code = group.getByRole('button', { name: 'Code' });
+  await expect(code).toHaveAttribute('aria-pressed', 'true');
+  await expect(chat).toHaveAttribute('aria-pressed', 'false');
+  const describedBy = await group.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`#${describedBy}`)).toHaveAttribute('data-part', 'ns-kind-note');
+  await chat.focus();
+  await page.keyboard.press('Enter');
+  await expect(chat).toHaveAttribute('aria-pressed', 'true');
+  await expect(code).toHaveAttribute('aria-pressed', 'false');
+  await code.focus();
+  await page.keyboard.press('Space');
+  await expect(code).toHaveAttribute('aria-pressed', 'true');
+});

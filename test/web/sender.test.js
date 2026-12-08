@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
-import { fakeClient, fakeDom, loadTranslations, profile, session } from './helpers.js';
+import { bothKinds, fakeClient, fakeDom, loadTranslations, profile, session } from './helpers.js';
 
 fakeDom();
 const { createSendQueue } = await import('../../web/components/session/send-queue.js');
@@ -14,9 +14,10 @@ before(() => loadTranslations('en'));
  * @param {() => unknown} reply answers `sessions.send`
  * @param {Partial<Profile>} [account]
  */
-function setup(reply, account) {
+function setup(reply, account, models = /** @type {ModelOption[]} */ ([])) {
   const data = createSessionData(() => [profile(account)]);
-  data.setSession(session());
+  data.setSession(session(models[0] ? { model: models[0].id } : {}));
+  data.setModels(models);
   /** @type {string[]} */
   const sent = [];
   /** @type {number[]} images per message that went out */
@@ -91,7 +92,7 @@ test('images go out with the message on an account that takes them', async () =>
 });
 
 test('images for an account that refuses them are never sent: the text goes alone and the user is told', async () => {
-  const { sender, sent, sentImages, failures } = setup(() => ({}), { images: false });
+  const { sender, sent, sentImages, failures } = setup(() => ({}), { images: false, kinds: bothKinds(false) });
   assert.equal(await sender.send('look', [image]), true);
   assert.deepEqual(sent, ['look']);
   assert.deepEqual(sentImages, [0]);
@@ -101,6 +102,15 @@ test('images for an account that refuses them are never sent: the text goes alon
   );
   assert.equal(await sender.send('', [image]), true);
   assert.deepEqual(sent, ['look'], 'nothing is left to send without the images');
+});
+
+test("the session's model decides about images: one without vision gets the text alone", async () => {
+  const { sender, sentImages, failures } = setup(() => ({}), {}, [
+    { id: 'blind', label: 'Blind', profileType: 'api', kinds: bothKinds(false) },
+  ]);
+  assert.equal(await sender.send('look', [image]), true);
+  assert.deepEqual(sentImages, [0]);
+  assert.equal(failures.length, 1);
 });
 
 test('a send the daemon refuses for a reached limit sets that status once, and is no error line', async () => {

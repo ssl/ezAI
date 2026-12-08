@@ -10,3 +10,6 @@ export const EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const ROUTINE_MODES = ['plan', 'ask', 'accept-edits', 'bypass'];
 /** @type {PermissionMode[]} */
 export const AGENT_MODES = ['accept-edits', 'plan', 'ask', 'bypass'];
+
+/** Smallest context window (tokens) a model needs for code sessions. */
+export const MIN_CODE_CONTEXT = 32_768;

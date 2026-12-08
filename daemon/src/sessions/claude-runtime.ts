@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
   CanUseTool,
   McpSdkServerConfigWithInstance,
@@ -14,6 +16,7 @@ import type {
   PermissionMode as SdkPermissionMode,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentTask, ImageData, MessagePart, PermissionMode } from '../../../protocol/index.ts';
+import { ezaiHome } from '../core/config.ts';
 import { findOnPath } from '../lib/bin-path.ts';
 import { errText as thrownText } from '../lib/errors.ts';
 import {
@@ -26,9 +29,19 @@ import {
   toolResultPart,
   userContent,
 } from './claude-sdk-mapping.ts';
-import type { Runtime, SessionHost, TurnInput, TurnSink } from './runtime.ts';
+import { chatSystemPrompt, type Runtime, type SessionHost, type TurnInput, type TurnSink } from './runtime.ts';
 
 type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
+
+/**
+ * Where a chat's Claude Code runs: a folder of its own, so no project's files or settings come along. One folder for
+ * every account, because Claude Code finds a transcript by its folder, and a chat moved to another account resumes it.
+ */
+function chatDir(): string {
+  const dir = join(ezaiHome(), 'chat');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
 
 /** The user's installed `claude` binary is preferred over the SDK's bundled build. */
 export function resolveClaudeBinary(path: string | undefined): string | undefined {
@@ -104,7 +117,17 @@ const noopHost: SessionHost = { task() {}, part() {}, autoTurn: () => null, proc
 
 /** Process key: anything that needs a restart when it changes (model and permission mode are switched live). */
 function processKey(i: TurnInput): string {
-  return JSON.stringify([i.profileId, i.kind, i.cwd, i.configDir, i.effort, i.browser, i.additionalDirectories, i.credentialVersion ?? 0]);
+  return JSON.stringify([
+    i.profileId,
+    i.kind,
+    i.cwd,
+    i.configDir,
+    i.effort,
+    i.browser,
+    i.additionalDirectories,
+    i.credentialVersion ?? 0,
+    i.envModel ?? null,
+  ]);
 }
 
 /** One long-lived Claude Code process for one ezAI session (streaming input). */
@@ -118,6 +141,8 @@ class ClaudeProcess {
   private stderrTail = '';
   private model: string;
   private mode: SdkPermissionMode;
+  /** A chat has no tools, so its permission mode never changes. */
+  private chat: boolean;
   closed = false;
   sdkSessionId: string | null;
 
@@ -132,33 +157,53 @@ class ClaudeProcess {
     loadQuery: () => Promise<QueryFn>,
   ): Promise<ClaudeProcess> {
     const env = await input.env();
-    const browser = input.browser && input.browserServer ? await input.browserServer() : null;
+    const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
     const claudeBin = resolveClaudeBinary(env.PATH);
     // the SDK's callbacks need the process and the process needs the SDK's query: they meet here
     let proc: ClaudeProcess | null = null;
-    const options: Options = {
+    const common = {
       model: input.model,
       env,
       // this process's node flags (e.g. node --test) must never reach Claude Code
       ...(claudeBin ? { pathToClaudeCodeExecutable: claudeBin } : {}),
       executableArgs: [],
       stderr: (d: string) => proc?.onStderr(d),
-      permissionMode: MODE_MAP[input.permissionMode] ?? 'default',
-      ...sdkExtras(input),
-      // browserServer() is typed unknown in TurnInput; it returns what createSdkMcpServer() built
-      ...(browser ? { mcpServers: { browser: browser as McpSdkServerConfigWithInstance }, allowedTools: input.autoAllowTools ?? [] } : {}),
-      // bypass must be allowed at launch so it can be switched to later without a restart
-      allowDangerouslySkipPermissions: true,
-      // CLAUDE.md, skills, commands, hooks and project MCP servers, as in Claude Code itself
-      settingSources: ['user', 'project', 'local'],
-      enableFileCheckpointing: true,
-      canUseTool: async (tool, toolInput, opts) =>
-        proc ? proc.approve(tool, toolInput, opts) : { behavior: 'deny', message: 'No active turn' },
       includePartialMessages: true,
-      forwardSubagentText: true,
-      ...(input.cwd ? { cwd: input.cwd } : {}),
       ...(input.sdkSessionId ? { resume: input.sdkSessionId } : {}),
-    };
+    } satisfies Options;
+    const options: Options =
+      input.kind === 'chat'
+        ? {
+            ...common,
+            // a chat: no tools, no MCP servers, no skills, and nothing of the user's Claude Code settings or CLAUDE.md
+            tools: [],
+            mcpServers: {},
+            strictMcpConfig: true,
+            settingSources: [],
+            skills: [],
+            systemPrompt: chatSystemPrompt(),
+            permissionMode: 'default',
+            canUseTool: async () => ({ behavior: 'deny', message: 'Chat sessions have no tools' }),
+            cwd: chatDir(),
+          }
+        : {
+            ...common,
+            permissionMode: MODE_MAP[input.permissionMode] ?? 'default',
+            ...sdkExtras(input),
+            // browserServer() is typed unknown in TurnInput; it returns what createSdkMcpServer() built
+            ...(browser
+              ? { mcpServers: { browser: browser as McpSdkServerConfigWithInstance }, allowedTools: input.autoAllowTools ?? [] }
+              : {}),
+            // bypass must be allowed at launch so it can be switched to later without a restart
+            allowDangerouslySkipPermissions: true,
+            // CLAUDE.md, skills, commands, hooks and project MCP servers, as in Claude Code itself
+            settingSources: ['user', 'project', 'local'],
+            enableFileCheckpointing: true,
+            canUseTool: async (tool, toolInput, opts) =>
+              proc ? proc.approve(tool, toolInput, opts) : { behavior: 'deny', message: 'No active turn' },
+            forwardSubagentText: true,
+            ...(input.cwd ? { cwd: input.cwd } : {}),
+          };
     const query = await loadQuery();
     const queue = new InputQueue();
     proc = new ClaudeProcess(input, host, onClosed, queue, query({ prompt: queue, options }));
@@ -172,7 +217,8 @@ class ClaudeProcess {
     this.q = q;
     this.key = processKey(input);
     this.model = input.model;
-    this.mode = MODE_MAP[input.permissionMode] ?? 'default';
+    this.chat = input.kind === 'chat';
+    this.mode = this.chat ? 'default' : (MODE_MAP[input.permissionMode] ?? 'default');
     this.sdkSessionId = input.sdkSessionId;
     this.host.process({ stopTask: (id) => this.q.stopTask(id), close: () => this.close() });
     void this.pump();
@@ -204,7 +250,7 @@ class ClaudeProcess {
       clearTimeout(this.idle);
       this.idle = null;
     }
-    await this.configure({ model: input.model, permissionMode: input.permissionMode });
+    await this.configure({ model: input.model, ...(this.chat ? {} : { permissionMode: input.permissionMode }) });
     // stopped while the process was starting or being configured: a prompt queued now would still run
     if (signal.aborted) {
       this.scheduleIdle();
@@ -276,6 +322,7 @@ class ClaudeProcess {
   /** Takes effect at Claude's next request. */
   async configure(c: { model?: string; permissionMode?: PermissionMode }): Promise<void> {
     if (this.closed) return;
+    if (this.chat) c = { model: c.model };
     if (c.model && c.model !== this.model) {
       await this.q.setModel(c.model);
       this.model = c.model;

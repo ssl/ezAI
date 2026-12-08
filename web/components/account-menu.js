@@ -1,4 +1,4 @@
-import { headroom, PROVIDER_NAMES, usable } from '../core/accounts-data.js';
+import { headroom, kindsFor, metered, PROVIDER_NAMES, usable } from '../core/accounts-data.js';
 import { openChoiceMenu } from '../core/choice-menu.js';
 import { pct } from '../core/limits.js';
 import { h, profileColorVar, t } from '../core/ui.js';
@@ -11,6 +11,7 @@ import { h, profileColorVar, t } from '../core/ui.js';
 function room(profile, windows) {
   if (!usable(profile)) return h('span', { 'data-part': 'room-note' }, t('accounts.signedOut'));
   if (profile.type === 'ollama') return h('span', { 'data-part': 'room-note' }, t('accounts.localShort'));
+  if (!metered(profile)) return h('span', { 'data-part': 'room-note' }, t('accounts.payShort'));
   const free = headroom(windows);
   if (free == null)
     return h(
@@ -39,6 +40,7 @@ function room(profile, windows) {
  * @property {(id: string) => void} [onSelect]
  * @property {ChoiceFooter[]} [footer]
  * @property {string} [label]
+ * @property {SessionKind} [kind] accounts that cannot run this kind of session are shown but cannot be picked
  */
 
 /**
@@ -46,13 +48,13 @@ function room(profile, windows) {
  * @param {AccountMenuOptions} options
  * @returns {() => void} closes the menu
  */
-export function openAccountMenu(anchor, { profiles, limits, value = null, onSelect, footer = [], label = '' }) {
+export function openAccountMenu(anchor, { profiles, limits, value = null, onSelect, footer = [], label = '', kind }) {
   /** @type {ChoiceRow[]} */
   const rows = profiles.map((p) => ({
     value: p.id,
     label: p.label,
     dot: profileColorVar(p.color),
-    disabled: !usable(p),
+    disabled: !usable(p) || (!!kind && p.id !== value && !kindsFor(p)[kind].ok),
     hint: PROVIDER_NAMES[p.type] ?? p.type,
     aside: room(p, limits.get(p.id)),
     checked: p.id === value,

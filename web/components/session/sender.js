@@ -28,7 +28,7 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
     const session = data.session;
     if (!session) return false;
     // a queued message can outlive a switch to an account that refuses images
-    if (images.length && !takesImages(data.profileOf(session.profileId))) {
+    if (images.length && !takesImages(data.profileOf(session.profileId), data.currentModel(), session.kind)) {
       images = [];
       fail(new Error(t('session.composer.imagesIgnored')));
       if (!text) return true;

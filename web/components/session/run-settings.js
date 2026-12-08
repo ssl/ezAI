@@ -1,4 +1,6 @@
 // The menus under the composer pills: model, permission mode and effort of a running session.
+
+import { kindsFor } from '../../core/accounts-data.js';
 import { openChoiceMenu } from '../../core/choice-menu.js';
 import { EFFORTS, MODES } from '../../core/constants.js';
 import { saveLast } from '../../core/last-choices.js';
@@ -32,7 +34,10 @@ export function createRunSettings({ data, store, loadModels, update }) {
     async modelMenu(anchor) {
       if (!data.session) return;
       if (!data.models.length) await loadModels();
-      const models = data.models;
+      const profile = data.profileOf(data.session.profileId);
+      const kind = data.session.kind;
+      // a session keeps its kind: only the models that can run it
+      const models = data.models.filter((m) => kindsFor(profile, m)[kind].ok);
       const current = data.session.model;
       const known = !current || models.some((m) => m.id === current);
       openModelPicker(anchor, {

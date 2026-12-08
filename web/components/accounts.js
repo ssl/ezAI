@@ -1,6 +1,6 @@
 // Adding, signing in and removing accounts (admin only).
 
-import { PROVIDER_NAMES } from '../core/accounts-data.js';
+import { loadApiPresets, PROVIDER_NAMES } from '../core/accounts-data.js';
 import { copyButton } from '../core/copy.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
@@ -9,7 +9,9 @@ import { openSheet, spacer } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
 
 /** @type {ProfileType[]} */
-const TYPES = ['claude', 'chatgpt', 'google', 'ollama'];
+const TYPES = ['claude', 'chatgpt', 'google', 'ollama', 'api'];
+/** How many model ids a probe shows. */
+const PROBE_SHOWN = 4;
 /**
  * Ollama is detected through its server, the others through their binary.
  * @param {ProfileType} type
@@ -63,6 +65,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
   let providers = [];
   /** @type {(() => void) | null} */
   let offLogin = null;
+  /** @type {ApiPresetId | null} the provider picked for an API account; null: the first one */
+  let apiPreset = null;
 
   const cancelFlow = () => {
     if (flowId) client.request('profiles.linkCancel', { flowId }).catch(() => {});
@@ -460,6 +464,210 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
     return [installNote('ollama'), hint(t('accounts.signInHint.ollama')), h('div', {}, save)];
   }
 
+  // API: a provider preset, its address and a key
+  /** @param {Identity} identity */
+  function apiSteps(identity) {
+    const gen = generation;
+    const presets = loadApiPresets(client);
+    if (!presets.list) {
+      presets.ready
+        .then(() => {
+          if (gen === generation && !panel.hidden) render('api', null);
+        })
+        .catch((e) => gen === generation && say(errText(e), true));
+      return [hint(t('common.loading'))];
+    }
+    const list = presets.list;
+    const preset = list.find((x) => x.id === apiPreset) ?? list[0];
+    if (!preset) return [];
+    const custom = preset.id === 'custom';
+    const picker = selectField({
+      id: 'acc-api-preset',
+      'data-part': 'api-preset',
+      'aria-label': t('accounts.api.preset'),
+      options: list.map((x) => ({ value: x.id, label: x.name })),
+      value: preset.id,
+    });
+    // another provider starts from its own address, and a key typed for one provider is never sent to another
+    picker.addEventListener('change', () => {
+      apiPreset = /** @type {ApiPresetId} */ (picker.value);
+      render('api', null);
+    });
+    const protocol = custom
+      ? selectField({
+          id: 'acc-api-protocol',
+          'data-part': 'api-protocol',
+          'aria-label': t('accounts.api.protocol'),
+          options: /** @type {ApiProtocol[]} */ (['openai', 'anthropic']).map((x) => ({
+            value: x,
+            label: t(`accounts.api.protocols.${x}`),
+          })),
+          value: 'openai',
+        })
+      : null;
+    /**
+     * @param {string} id
+     * @param {string} part
+     * @param {string} value
+     */
+    const urlInput = (id, part, value) =>
+      h('input', {
+        class: 'ez-input',
+        type: 'url',
+        id,
+        'data-part': part,
+        value,
+        autocomplete: 'off',
+        spellcheck: 'false',
+        maxlength: '2048',
+      });
+    const baseUrl = urlInput('acc-api-base', 'api-base-url', preset.baseUrl);
+    const codeBaseUrl =
+      preset.codeBaseUrl !== preset.baseUrl ? urlInput('acc-api-code-base', 'api-code-base-url', preset.codeBaseUrl) : null;
+    const keyless = !preset.needsKey && preset.local;
+    const key = keyless
+      ? null
+      : h('input', {
+          class: 'ez-input',
+          type: 'password',
+          id: 'acc-api-key',
+          'data-part': 'api-key',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          maxlength: '4096',
+        });
+    const models = h('p', { class: 'ez-faint', 'data-part': 'api-models', 'aria-live': 'polite' });
+    const advanced = codeBaseUrl
+      ? h(
+          'details',
+          { 'data-part': 'api-advanced' },
+          h('summary', {}, t('accounts.api.advanced')),
+          field(t('accounts.api.codeBaseUrl'), 'acc-api-code-base', codeBaseUrl, t('accounts.api.codeBaseUrlHint')),
+        )
+      : null;
+
+    /** The settings both the probe and the save send; throws when something required is missing. */
+    const settings = () => {
+      const url = baseUrl.value.trim();
+      if (!url) {
+        baseUrl.focus();
+        throw new Error(t('accounts.api.urlRequired'));
+      }
+      const k = key?.value.trim() ?? '';
+      if (preset.needsKey && !k) {
+        key?.focus();
+        throw new Error(t('accounts.api.keyRequired'));
+      }
+      const code = codeBaseUrl?.value.trim();
+      return {
+        preset: preset.id,
+        baseUrl: url,
+        ...(protocol ? { protocol: protocol.value } : {}),
+        ...(code ? { codeBaseUrl: code } : {}),
+        ...(k ? { key: k } : {}),
+      };
+    };
+    const probe = h(
+      'button',
+      {
+        class: 'ez-btn',
+        type: 'button',
+        'data-part': 'api-probe',
+        onclick: async () => {
+          let body;
+          try {
+            body = settings();
+          } catch (e) {
+            return say(/** @type {Error} */ (e).message, true);
+          }
+          say('');
+          probe.disabled = true;
+          models.className = 'ez-faint';
+          models.textContent = t('accounts.api.probing');
+          try {
+            const r = await client.request('profiles.probeApi', body);
+            if (gen !== generation) return;
+            models.className = r.ok ? 'ez-faint' : 'ez-error';
+            const ids = r.models.map((m) => m.id);
+            models.textContent = !r.ok
+              ? (r.error ?? '')
+              : ids.length
+                ? t('accounts.api.models', {
+                    n: ids.length,
+                    list: `${ids.slice(0, PROBE_SHOWN).join(', ')}${ids.length > PROBE_SHOWN ? ', …' : ''}`,
+                  })
+                : t('accounts.api.noModels');
+          } catch (e) {
+            if (gen !== generation) return;
+            models.className = 'ez-error';
+            models.textContent = errText(e);
+          }
+          probe.disabled = false;
+        },
+      },
+      t('accounts.api.probe'),
+    );
+    const save = h(
+      'button',
+      {
+        class: 'ez-btn',
+        'data-variant': 'primary',
+        type: 'button',
+        'data-part': 'api-save',
+        onclick: async () => {
+          let body;
+          try {
+            body = { ...identity.value(), ...settings() };
+          } catch (e) {
+            return say(/** @type {Error} */ (e).message, true);
+          }
+          save.disabled = true;
+          try {
+            const p = await client.request('profiles.addApi', body);
+            if (key) key.value = '';
+            if (gen !== generation) return;
+            close();
+            say(t('settings.accounts.added', { name: p.label }));
+          } catch (e) {
+            if (gen !== generation) return;
+            save.disabled = false;
+            say(errText(e), true);
+          }
+        },
+      },
+      t('accounts.api.save'),
+    );
+    const docs = preset.docs ? h('a', { href: preset.docs, target: '_blank', rel: 'noopener noreferrer' }, t('accounts.api.docs')) : null;
+    return [
+      field(t('accounts.api.preset'), 'acc-api-preset', picker),
+      protocol ? field(t('accounts.api.protocol'), 'acc-api-protocol', protocol) : null,
+      wide(
+        h(
+          'div',
+          { 'data-part': 'account-field' },
+          h('label', { class: 'ez-label', for: 'acc-api-base' }, t('accounts.api.baseUrl')),
+          baseUrl,
+          h('p', { class: 'ez-faint', 'data-part': 'account-hint' }, t('accounts.api.baseUrlHint'), docs ? ' ' : null, docs),
+        ),
+      ),
+      key
+        ? wide(field(t(preset.needsKey ? 'accounts.api.key' : 'accounts.api.keyOptional'), 'acc-api-key', key, t('accounts.api.keyHint')))
+        : hint(t('accounts.api.noKeyNeeded')),
+      advanced,
+      h('div', { 'data-part': 'account-actions' }, probe, save),
+      models,
+    ].filter((n) => n !== null);
+  }
+  /**
+   * @template {HTMLElement} E
+   * @param {E} el
+   * @returns {E}
+   */
+  const wide = (el) => {
+    el.dataset.wide = '';
+    return el;
+  };
+
   const FILLED = ['account-name', 'account-color', 'account-isolated'];
   /** @param {string} part */
   const filled = (part) => /** @type {HTMLInputElement | null} */ (panel.querySelector(`[data-part="${part}"]`));
@@ -493,7 +701,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
               },
               h('strong', {}, PROVIDER_NAMES[x]),
               h('span', {}, t(`accounts.what.${x}`)),
-              info ? h('span', { 'data-missing': String(!info.installed) }, t(statusKey(x, info.installed))) : null,
+              info && x !== 'api' ? h('span', { 'data-missing': String(!info.installed) }, t(statusKey(x, info.installed))) : null,
             );
           }),
         );
@@ -503,9 +711,11 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
           ...(identity?.nodes ?? []),
           ...(type === 'claude'
             ? claudeSteps(profile, identity)
-            : type === 'ollama'
+            : type === 'ollama' || type === 'api'
               ? identity
-                ? localSteps(identity)
+                ? type === 'api'
+                  ? apiSteps(identity)
+                  : localSteps(identity)
                 : []
               : clientSteps(type, profile, identity)),
         ];
@@ -534,6 +744,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
   function open(profile) {
     close();
     panel.hidden = false;
+    apiPreset = null;
+    if (!profile) loadApiPresets(client).ready.catch(() => {});
     const type = profile?.type ?? 'claude';
     sheet = openSheet({
       title: profile ? t('settings.accounts.relinkTitle', { name: profile.label }) : t('settings.accounts.add'),
@@ -584,7 +796,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
           if (!profile)
             for (const b of /** @type {NodeListOf<HTMLElement>} */ (panel.querySelectorAll('[data-part="provider-option"]'))) {
               const info = list.find((x) => x.type === b.dataset.type);
-              if (info && !b.querySelector('[data-missing]'))
+              if (info && info.type !== 'api' && !b.querySelector('[data-missing]'))
                 b.append(h('span', { 'data-missing': String(!info.installed) }, t(statusKey(info.type, info.installed))));
             }
           if (missing) render(current, profile ?? null);

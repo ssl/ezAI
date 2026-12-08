@@ -1,4 +1,4 @@
-import { headroom, usable } from '../core/accounts-data.js';
+import { headroom, metered, usable } from '../core/accounts-data.js';
 import { pct } from '../core/limits.js';
 import { dial, h, icon, profileColorVar, t } from '../core/ui.js';
 
@@ -28,7 +28,7 @@ export function accountChip(part, onOpen) {
  * @param {{ fallback?: string, title?: string, label?: string, namePart?: string }} [options] `fallback` is the name shown without a profile
  */
 export function paintAccountChip(btn, profile, windows, { fallback = '', title = '', label = '', namePart = 'account-name' } = {}) {
-  const free = profile && usable(profile) && profile.type !== 'ollama' ? headroom(windows) : null;
+  const free = profile && usable(profile) && metered(profile) ? headroom(windows) : null;
   const name = profile?.label ?? fallback;
   const text = free == null ? null : t('accounts.free', { n: pct(free).replace('%', '') });
   btn.replaceChildren(
