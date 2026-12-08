@@ -1,0 +1,233 @@
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { AgentTask } from '../../../protocol/index.ts';
+import type { Runtime, SessionHost, TurnInput, TurnSink } from '../../src/sessions/runtime.ts';
+import { HANDOVER_INSTRUCTIONS } from '../../src/sessions/transfer.ts';
+import { chunkText, sleep } from './streaming.ts';
+
+function cwdSlug(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+/**
+ * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
+ * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
+ * background task.
+ */
+export class FakeRuntime implements Runtime {
+  /** sid -> fake process (only its background tasks matter). */
+  private procs = new Map<
+    string,
+    { host: SessionHost; timers: Map<string, ReturnType<typeof setTimeout>>; tasks: Map<string, AgentTask> }
+  >();
+
+  private proc(input: TurnInput) {
+    let p = this.procs.get(input.sid);
+    if (!p && input.host) {
+      const host = input.host;
+      const np = { host, timers: new Map<string, ReturnType<typeof setTimeout>>(), tasks: new Map<string, AgentTask>() };
+      this.procs.set(input.sid, np);
+      host.process({
+        stopTask: async (taskId) => this.endTask(input.sid, taskId, 'stopped'),
+        close: () => this.close(input.sid),
+      });
+      p = np;
+    }
+    return p;
+  }
+
+  private endTask(sid: string, taskId: string, status: AgentTask['status']): void {
+    const p = this.procs.get(sid);
+    const t = p?.tasks.get(taskId);
+    if (!p || !t || t.status !== 'running') return;
+    const timer = p.timers.get(taskId);
+    if (timer) clearTimeout(timer);
+    p.timers.delete(taskId);
+    const done: AgentTask = {
+      ...t,
+      status,
+      endedAt: new Date().toISOString(),
+      summary: status === 'completed' ? 'fake background task finished' : 'stopped by the user',
+    };
+    p.tasks.set(taskId, done);
+    p.host.task(done);
+  }
+
+  close(sid: string): void {
+    const p = this.procs.get(sid);
+    if (!p) return;
+    for (const id of [...p.tasks.keys()]) this.endTask(sid, id, 'stopped');
+    this.procs.delete(sid);
+    p.host.process(null);
+  }
+  closeAll(): void {
+    for (const sid of [...this.procs.keys()]) this.close(sid);
+  }
+
+  async run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
+    const { prompt } = input;
+    // asked for a handover document: answer nothing, so the daemon writes its own deterministic one from the transcript
+    if (prompt.startsWith(HANDOVER_INSTRUCTIONS)) return;
+    const proc = this.proc(input);
+    let sdkId = input.sdkSessionId;
+    if (!sdkId) {
+      sdkId = `fake-${randomUUID()}`;
+      sink.sdkSession(sdkId);
+    }
+    // stub transcript so transfer-to-isolated can be verified
+    if (input.kind === 'code' && input.cwd) {
+      const dir = join(input.configDir, 'projects', cwdSlug(input.cwd));
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(join(dir, `${sdkId}.jsonl`), `${JSON.stringify({ type: 'user', prompt })}\n`);
+    }
+    // every turn reports a seven_day limit of 10% and a context fill of 1000/200000
+    sink.rateLimit({
+      status: 'allowed',
+      rateLimitType: 'seven_day',
+      utilization: 0.1,
+      resetsAt: Math.floor(Date.now() / 1000) + 7 * 86400,
+    });
+    const delay = prompt.includes('[long]') ? 1000 : prompt.includes('[slow]') ? 300 : 0;
+
+    if (prompt.includes('[limit]')) {
+      sink.limit('Usage limit reached (fake)');
+      return;
+    }
+
+    // like Claude Code's refusal fallback: the session continues on another model
+    if (prompt.includes('[refusal]')) {
+      input.host?.modelSwitched?.({ from: input.model, to: 'claude-opus-4-8', reason: 'refusal', category: 'cyber' });
+      await this.reply(input, sink, signal, 'Answered by the fallback model.', delay);
+      return;
+    }
+
+    if (prompt.includes('[bg]') && proc) {
+      const taskId = `task_${randomUUID().slice(0, 8)}`;
+      const t: AgentTask = {
+        id: taskId,
+        type: 'local_bash',
+        description: 'sleep 1.5 (fake)',
+        status: 'running',
+        background: true,
+        startedAt: new Date().toISOString(),
+      };
+      proc.tasks.set(taskId, t);
+      proc.host.task(t);
+      proc.timers.set(
+        taskId,
+        setTimeout(() => this.endTask(input.sid, taskId, 'completed'), 1500),
+      );
+      await this.reply(input, sink, signal, 'Started a background task.', delay);
+      return;
+    }
+
+    if (prompt.includes('[subagent]')) {
+      const taskUse = `tu_${randomUUID()}`;
+      sink.tool({
+        type: 'tool_use',
+        toolUseId: taskUse,
+        name: 'Task',
+        input: { description: 'Find the config', subagent_type: 'Explore', prompt: 'Find the config file' },
+      });
+      sink.tool({ type: 'text', text: 'Looking for the config.', parentToolUseId: taskUse });
+      const readUse = `tu_${randomUUID()}`;
+      sink.tool({ type: 'tool_use', toolUseId: readUse, name: 'Read', input: { file_path: '/tmp/config.json' }, parentToolUseId: taskUse });
+      sink.tool({ type: 'tool_result', toolUseId: readUse, content: '{"ok":true}', parentToolUseId: taskUse });
+      sink.tool({ type: 'tool_result', toolUseId: taskUse, content: 'The config is /tmp/config.json' });
+      await this.reply(input, sink, signal, 'Found it.', delay);
+      return;
+    }
+
+    if (prompt.includes('[todo]')) {
+      sink.tool({
+        type: 'tool_use',
+        toolUseId: `tu_${randomUUID()}`,
+        name: 'TodoWrite',
+        input: {
+          todos: [
+            { content: 'Write tests', status: 'completed', activeForm: 'Writing tests' },
+            { content: 'Fix the bug', status: 'in_progress', activeForm: 'Fixing the bug' },
+            { content: 'Ship', status: 'pending', activeForm: 'Shipping' },
+          ],
+        },
+      });
+      await this.reply(input, sink, signal, 'Planned.', delay);
+      return;
+    }
+
+    // approval-shaped tools: Edit (diff), ExitPlanMode (plan), AskUserQuestion (answers come back as updatedInput)
+    const special = prompt.includes('[edit]')
+      ? { name: 'Edit', input: { file_path: '/tmp/a.txt', old_string: 'one', new_string: 'two' } }
+      : prompt.includes('[plan]')
+        ? { name: 'ExitPlanMode', input: { plan: '## Plan\n\n1. Do the thing' } }
+        : prompt.includes('[ask]')
+          ? {
+              name: 'AskUserQuestion',
+              input: {
+                questions: [
+                  {
+                    question: 'Which colour?',
+                    header: 'Colour',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Purple', description: 'Brand' },
+                      { label: 'Blue', description: 'Calm' },
+                    ],
+                  },
+                ],
+              },
+            }
+          : null;
+    // any tool with any input: `[use Bash {"command":"git status"}]`
+    const use = /\[use (\S+) (\{.*\})\]/.exec(prompt);
+    if (use?.[1] && use[2]) {
+      const request: { tool: string; input: unknown } = { tool: use[1], input: JSON.parse(use[2]) };
+      const d = await sink.approval(request);
+      if (signal.aborted) return;
+      await this.reply(input, sink, signal, d.allow ? 'Used.' : 'Refused.', delay);
+      return;
+    }
+
+    if (special) {
+      const toolUseId = `tu_${randomUUID()}`;
+      sink.tool({ type: 'tool_use', toolUseId, name: special.name, input: special.input });
+      const d = await sink.approval({ tool: special.name, input: special.input });
+      if (signal.aborted) return;
+      const answers = d.updatedInput?.answers;
+      sink.tool({ type: 'tool_result', toolUseId, content: d.allow ? 'ok' : 'denied', ...(d.allow ? {} : { isError: true }) });
+      await this.reply(input, sink, signal, answers ? `Answers: ${JSON.stringify(answers)}` : d.allow ? 'Approved.' : 'Declined.', delay);
+      return;
+    }
+
+    if (prompt.includes('[tool]')) {
+      const toolUseId = `tu_${randomUUID()}`;
+      sink.tool({ type: 'tool_use', toolUseId, name: 'Bash', input: { command: 'echo hi' } });
+      const d = await sink.approval({ tool: 'Bash', input: { command: 'echo hi' } });
+      if (signal.aborted) return;
+      if (d.allow) {
+        sink.tool({ type: 'tool_result', toolUseId, content: 'hi' });
+        await this.reply(input, sink, signal, 'Done.', delay);
+      } else {
+        sink.tool({ type: 'tool_result', toolUseId, content: 'denied', isError: true });
+        await this.reply(input, sink, signal, 'Okay, skipped.', delay);
+      }
+      return;
+    }
+    await this.reply(input, sink, signal, `Echo: ${prompt}${input.images?.length ? ` [${input.images.length} image]` : ''}`, delay);
+  }
+
+  private async reply(input: TurnInput, sink: TurnSink, signal: AbortSignal, text: string, delay: number): Promise<void> {
+    const id = randomUUID();
+    let acc = '';
+    for (const c of chunkText(text, 3)) {
+      if (signal.aborted) return;
+      sink.delta(id, 'text', c);
+      acc += c;
+      if (delay) await sleep(delay, signal);
+    }
+    if (signal.aborted) return;
+    sink.message([{ type: 'text', text: acc }], input.model, id);
+    sink.usage({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, context: { used: 1000, window: 200000 } });
+  }
+}

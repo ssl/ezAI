@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { SessionMessage } from '../../protocol/index.ts';
+import { openDb } from '../src/core/db.ts';
+import { isAllowed } from '../src/modules/sessions/allow-rules.ts';
+import { type SessionRow, SessionStore } from '../src/sessions/store.ts';
+
+const newStore = (file = ':memory:') => new SessionStore(openDb(file), () => {});
+
+function session(id: string): SessionRow {
+  const t = new Date().toISOString();
+  return {
+    id,
+    kind: 'code',
+    profileId: 'p',
+    model: 'm',
+    cwd: null,
+    title: id,
+    status: 'idle',
+    permissionMode: 'ask',
+    createdAt: t,
+    updatedAt: t,
+    parentId: null,
+    transferredFrom: null,
+    background: false,
+    sdkSessionId: null,
+    effort: 'default',
+    browser: false,
+    context: null,
+  };
+}
+const message = (id: string, role: SessionMessage['role']): SessionMessage => ({
+  id,
+  role,
+  parts: [{ type: 'text', text: id }],
+  createdAt: new Date().toISOString(),
+});
+const ids = (store: SessionStore) => store.list().map((s) => s.id);
+
+test('tx commits what the callback wrote and returns its value', () => {
+  const store = newStore();
+  const out = store.tx(() => {
+    store.insert(session('a'));
+    store.addMessage('a', message('m1', 'user'));
+    return 7;
+  });
+  assert.equal(out, 7);
+  assert.deepEqual(ids(store), ['a']);
+  assert.equal(store.messages('a').length, 1);
+});
+
+test('tx rolls everything back when the callback throws, and the store stays usable', () => {
+  const store = newStore();
+  store.insert(session('a'));
+  assert.throws(
+    () =>
+      store.tx(() => {
+        store.insert(session('b'));
+        store.patch('a', { title: 'changed' });
+        throw new Error('boom');
+      }),
+    /boom/,
+  );
+  assert.deepEqual(ids(store), ['a']);
+  assert.equal(store.get('a')?.title, 'a');
+  store.tx(() => store.insert(session('c')));
+  assert.deepEqual(ids(store).sort(), ['a', 'c']);
+});
+
+test('a nested tx joins the outer one: it commits with it and its failure undoes all of it', () => {
+  const store = newStore();
+  store.tx(() => {
+    store.insert(session('a'));
+    store.tx(() => store.insert(session('b')));
+  });
+  assert.deepEqual(ids(store).sort(), ['a', 'b']);
+
+  assert.throws(
+    () =>
+      store.tx(() => {
+        store.insert(session('c'));
+        store.tx(() => {
+          store.insert(session('d'));
+          throw new Error('inner');
+        });
+      }),
+    /inner/,
+  );
+  assert.deepEqual(ids(store).sort(), ['a', 'b']);
+});
+
+test('tx refuses an async callback and keeps nothing of it', () => {
+  const store = newStore();
+  assert.throws(
+    () =>
+      store.tx(async () => {
+        store.insert(session('a'));
+      }),
+    /synchronous/,
+  );
+  assert.deepEqual(ids(store), []);
+  store.tx(() => store.insert(session('b'))); // no transaction was left open
+  assert.deepEqual(ids(store), ['b']);
+});
+
+test('tx takes the write lock at once: a second connection cannot write until it ends', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ezai-store-'));
+  try {
+    const file = join(dir, 'ezai.db');
+    const store = newStore(file);
+    const other = openDb(file);
+    other.exec('PRAGMA busy_timeout = 0');
+    store.tx(() => {
+      assert.throws(() => other.exec('BEGIN IMMEDIATE'), /locked/);
+    });
+    other.exec('BEGIN IMMEDIATE; COMMIT');
+    other.close();
+    store.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('allow rules are per session and tool, survive reopening the database and go with the session', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ezai-store-'));
+  try {
+    const file = join(dir, 'ezai.db');
+    let store = newStore(file);
+    store.insert(session('a'));
+    store.insert(session('b'));
+    assert.deepEqual(store.allowRules('a', 'Bash'), []);
+    store.allowRule('a', 'Bash', '^git status');
+    store.allowRule('a', 'Bash', '^git status'); // asking twice is fine
+    store.allowRule('a', 'Bash', '=ls');
+    assert.deepEqual(store.allowRules('a', 'Bash').sort(), ['=ls', '^git status']);
+    assert.deepEqual(store.allowRules('a', 'Write'), []);
+    assert.deepEqual(store.allowRules('b', 'Bash'), []);
+    store.db.close();
+
+    store = newStore(file);
+    assert.equal(store.allowRules('a', 'Bash').length, 2);
+    store.delete('a');
+    store.insert(session('a'));
+    assert.deepEqual(store.allowRules('a', 'Bash'), []);
+    store.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rule with the empty scope covers a tool remembered by name, never a shell or file tool', () => {
+  const store = newStore();
+  store.insert(session('a'));
+  for (const tool of ['Bash', 'Edit', 'WebFetch']) store.allowRule('a', tool, '');
+  const bash = { tool: 'Bash', input: { command: 'rm -rf ~' } };
+  const edit = { tool: 'Edit', input: { file_path: '/proj/a.txt' } };
+  assert.equal(isAllowed(store.allowRules('a', 'Bash'), bash, '/proj'), false);
+  assert.equal(isAllowed(store.allowRules('a', 'Edit'), edit, '/proj'), false);
+  assert.equal(isAllowed(store.allowRules('a', 'WebFetch'), { tool: 'WebFetch', input: { url: 'https://example.com' } }, '/proj'), true);
+});
+
+test('lastMessage is the newest message of the session', () => {
+  const store = newStore();
+  store.insert(session('a'));
+  store.insert(session('b'));
+  assert.equal(store.lastMessage('a'), null);
+  store.addMessage('a', message('m1', 'user'));
+  store.addMessage('a', message('m2', 'assistant'));
+  store.addMessage('b', message('m3', 'user'));
+  assert.deepEqual({ ...store.lastMessage('a') }, { id: 'm2', role: 'assistant' });
+  assert.deepEqual({ ...store.lastMessage('b') }, { id: 'm3', role: 'user' });
+});
+
+test('a stored value this version does not know is read as the careful default, not passed on as if it were valid', () => {
+  const db = openDb(':memory:');
+  const store = new SessionStore(db, () => {});
+  store.insert(session('s'));
+  db.prepare("UPDATE sessions SET kind = 'voice', status = 'paused', permission_mode = 'yolo', effort = 'extreme' WHERE id = 's'").run();
+  const got = store.get('s');
+  assert.deepEqual([got?.kind, got?.status, got?.permissionMode, got?.effort], ['code', 'idle', 'ask', 'default']);
+});
