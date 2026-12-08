@@ -1,0 +1,555 @@
+{
+  "common": {
+    "save": "Opslaan",
+    "cancel": "Annuleren",
+    "delete": "Verwijderen",
+    "confirm": "Bevestigen",
+    "loading": "Laden…",
+    "retry": "Opnieuw",
+    "close": "Sluiten",
+    "discardTitle": "Wijzigingen weggooien?",
+    "discardText": "Wat je hebt ingevuld is nog niet opgeslagen.",
+    "discard": "Weggooien"
+  },
+  "login": {
+    "label": "Toegangstoken",
+    "help": "Draai `ezai token` in je terminal, of open de link die `ezai start` toont.",
+    "submit": "Verbinden",
+    "empty": "Vul je token in",
+    "invalid": "Dat token klopt niet.",
+    "unreachable": "De ezAI-daemon is niet bereikbaar."
+  },
+  "conn": {
+    "connecting": "Verbinden…",
+    "closed": "Verbinding weg, opnieuw proberen…",
+    "unauthorized": "Niet geautoriseerd",
+    "idle": ""
+  },
+  "nav": {
+    "sidebar": "Navigatie",
+    "menu": "Menu",
+    "new": "Nieuwe sessie",
+    "session": "Sessie",
+    "new-session": "Nieuwe sessie",
+    "files": "Bestanden",
+    "models": "Modellen",
+    "agents": "Agents",
+    "routines": "Routines",
+    "usage": "Verbruik",
+    "settings": "Instellingen",
+    "accounts": "Abonnementen",
+    "update": "Bijwerken"
+  },
+  "sidebar": {
+    "sessions": "Sessies",
+    "navLabel": "Hoofdnavigatie",
+    "empty": "Nog geen sessies",
+    "untitled": "Zonder titel",
+    "status": {
+      "running": "Bezig",
+      "waiting_approval": "Goedkeuring",
+      "limit_reached": "Limiet"
+    },
+    "today": "Vandaag",
+    "yesterday": "Gisteren",
+    "earlier": "Eerder",
+    "archive": "Archief"
+  },
+  "newSession": {
+    "title": "Wat gaan we doen?",
+    "profile": "Profiel",
+    "model": "Model",
+    "cwd": "Werkmap",
+    "cwdPlaceholder": "~/Projects/...",
+    "cwdChip": "Map kiezen",
+    "cwdPath": "Pad",
+    "cwdUp": "Bovenliggende map",
+    "cwdFolders": "Mappen",
+    "cwdUse": "Deze map gebruiken",
+    "cwdNoFolders": "Geen submappen",
+    "permissionMode": "Rechten",
+    "mode": {
+      "ask": "Vragen",
+      "accept-edits": "Wijzigingen accepteren",
+      "plan": "Plan",
+      "bypass": "Bypass (geen vragen)"
+    },
+    "prompt": "Opdracht",
+    "promptPlaceholder": "Vraag iets of beschrijf de taak…",
+    "promptRequired": "Vul eerst een opdracht in.",
+    "start": "Starten",
+    "noToken": "Dit profiel is niet aangemeld. Meld het aan onder Abonnementen.",
+    "effort": "Inspanning",
+    "efforts": {
+      "default": "Standaard",
+      "low": "Laag",
+      "medium": "Gemiddeld",
+      "high": "Hoog",
+      "xhigh": "Extra hoog",
+      "max": "Maximaal"
+    },
+    "modeShort": {
+      "ask": "Vragen",
+      "accept-edits": "Auto-edit",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    },
+    "effortShort": "Inspanning"
+  },
+  "settings": {
+    "sections": {
+      "general": "Algemeen",
+      "about": "Deze installatie",
+      "audit": "Auditlog",
+      "appearance": "Weergave"
+    },
+    "language": "Taal",
+    "languages": {
+      "nl": "Nederlands",
+      "en": "English"
+    },
+    "theme": "Thema",
+    "saved": "Opgeslagen",
+    "test": "Test",
+    "testing": "Testen...",
+    "testOk": "OK {model}",
+    "testFail": "Mislukt: {error}",
+    "version": "Versie",
+    "versionLine": "{version} (protocol {protocol})",
+    "logout": "Uitloggen",
+    "auditEmpty": "Geen auditregels",
+    "auditForbidden": "Je token mag het auditlog niet bekijken.",
+    "audit": {
+      "time": "Tijd",
+      "op": "Operatie",
+      "summary": "Samenvatting"
+    },
+    "accounts": {
+      "add": "Abonnement toevoegen",
+      "relink": "Opnieuw inloggen",
+      "remove": "Verwijderen",
+      "relinkTitle": "Opnieuw inloggen: {name}",
+      "color": "Kleur",
+      "colorN": "Kleur {n}",
+      "isolated": "Claude-instellingen en geschiedenis van dit abonnement apart houden",
+      "nameRequired": "Vul eerst een naam in.",
+      "start": "Loginlink ophalen",
+      "starting": "Login starten…",
+      "loginHint": "Je logt in op claude.ai. Het token is een jaar geldig en wordt op deze computer bewaard.",
+      "step1": "Open de link en log in. Voor een tweede abonnement kopieer je de link naar een privévenster, anders krijg je het abonnement waarmee je al bent ingelogd.",
+      "openLink": "Loginpagina openen",
+      "copy": "Link kopiëren",
+      "copied": "Gekopieerd",
+      "copyFailed": "Kopiëren mislukt. Open de link.",
+      "code": "Code",
+      "step2": "Plak de code die de loginpagina toont.",
+      "finish": "Afronden",
+      "checking": "Code controleren…",
+      "paste": "Of plak een bestaand token",
+      "token": "Setup-token",
+      "tokenHint": "Gemaakt met “claude setup-token”.",
+      "tokenSave": "Token opslaan",
+      "cancel": "Annuleren",
+      "added": "Abonnement {name} toegevoegd.",
+      "relinked": "Abonnement {name} is opnieuw ingelogd.",
+      "removed": "Abonnement {name} verwijderd."
+    },
+    "profile": {
+      "label": "Naam",
+      "env": "Omgevingsvariabelen",
+      "envHint": "Eén per regel: NAAM=waarde. Geen geheimen; ANTHROPIC_*, HOME, PATH en tokens zijn verboden.",
+      "dirs": "Extra mappen",
+      "dirsHint": "Eén pad per regel, binnen je bestandsroots.",
+      "save": "Opslaan",
+      "saved": "Opgeslagen.",
+      "envInvalid": "Ongeldige regel: {line}",
+      "mcp": "MCP-servers",
+      "mcpLoading": "MCP-status laden…",
+      "mcpNone": "Geen MCP-servers geconfigureerd.",
+      "mcpError": "MCP-status niet beschikbaar: {error}"
+    },
+    "themeHint": "Eigen thema's staan in de map themes.",
+    "device": "Dit apparaat",
+    "deviceHint": "Uitloggen wist het token in deze browser. Accounts en sessies blijven staan.",
+    "logoutTitle": "Uitloggen op dit apparaat?",
+    "logoutText": "Je hebt het token van de daemon nodig om weer in te loggen.",
+    "auditLead": "De laatste 100 wijzigingen via de daemon."
+  },
+  "session": {
+    "messages": "Berichten",
+    "jump": "Naar laatste",
+    "queued": "In wachtrij",
+    "image": "Afbeelding",
+    "thinking": "Denken",
+    "copy": "Kopiëren",
+    "copied": "Gekopieerd",
+    "copyFailed": "Mislukt",
+    "usage": "{in} in, {out} uit",
+    "usageLabel": "Tokens in / uit",
+    "noOtherProfiles": "Geen andere profielen beschikbaar.",
+    "status": {
+      "idle": "Inactief",
+      "running": "Bezig",
+      "waiting_approval": "Wacht op goedkeuring",
+      "limit_reached": "Limiet bereikt",
+      "error": "Fout",
+      "done": "Klaar"
+    },
+    "actions": {
+      "label": "Sessie-acties",
+      "interrupt": "Onderbreken",
+      "rename": "Hernoemen",
+      "transfer": "Overzetten naar profiel…",
+      "handover": "Handover naar profiel…",
+      "archive": "Archiveren",
+      "unarchive": "Terugzetten",
+      "delete": "Verwijderen",
+      "closeProcess": "Proces afsluiten",
+      "mcp": "MCP-servers",
+      "export": "Exporteren"
+    },
+    "rename": {
+      "title": "Sessie hernoemen",
+      "label": "Titel"
+    },
+    "delete": {
+      "confirm": "Deze sessie definitief verwijderen?"
+    },
+    "transfer": {
+      "title": "Overzetten naar profiel",
+      "pick": "Kies het profiel waar deze sessie naartoe verhuist. Het gesprek gaat daar verder; er komt geen kopie.",
+      "warn": "Let op: de prompt-cache gaat verloren. De eerste beurt verwerkt de volledige context opnieuw op profiel {profile}.",
+      "warnText": "Het gesprek gaat als tekst mee naar {profile} ({provider}). Bestandsinhoud uit eerdere stappen wordt ingekort en de eerste beurt verwerkt de hele tekst."
+    },
+    "handover": {
+      "title": "Handover naar profiel",
+      "pick": "Kies het profiel dat een nieuwe sessie start met een samenvatting van deze sessie.",
+      "progress": "Overdracht wordt geschreven door {profile}. Dit duurt meestal 10 tot 30 seconden; daarna opent de nieuwe sessie."
+    },
+    "tool": {
+      "input": "Invoer",
+      "output": "Uitvoer",
+      "error": "Fout",
+      "empty": "(leeg)",
+      "details": "Details"
+    },
+    "approval": {
+      "title": "Goedkeuring voor {tool}",
+      "waiting": "Wacht op goedkeuring",
+      "allow": "Toestaan",
+      "always": "{tool} altijd toestaan in deze sessie",
+      "alwaysSite": "{site} altijd toestaan in deze sessie",
+      "alwaysCommand": "“{command}” altijd toestaan in deze sessie",
+      "alwaysCommandIn": "“{command}” in {folder} altijd toestaan in deze sessie",
+      "alwaysProgram": "“{program} …” altijd toestaan in deze sessie",
+      "alwaysPath": "{tool} in {path} altijd toestaan in deze sessie",
+      "browserNavigate": "Webpagina openen",
+      "browserNewTab": "Nieuw tabblad openen",
+      "deny": "Weigeren",
+      "allowed": "Toegestaan",
+      "denied": "Geweigerd",
+      "resolved": "Afgehandeld"
+    },
+    "limit": {
+      "title": "Gebruikslimiet bereikt",
+      "text": "De limiet van {profile} is bereikt. Zet de sessie over of start een handover op een ander profiel.",
+      "transfer": "Overzetten naar…",
+      "handover": "Handover naar…",
+      "transferBest": "Verder op {profile}"
+    },
+    "composer": {
+      "label": "Bericht",
+      "placeholder": "Typ een bericht… (Enter verstuurt, Shift+Enter nieuwe regel)",
+      "attach": "Afbeelding toevoegen",
+      "imagesIgnored": "Het model van dit account krijgt alleen de tekst: de afbeeldingen gaan niet mee.",
+      "imagesSkipped": "Niet toegevoegd, te groot of onleesbaar: {names}.",
+      "imagesMax": "Een bericht kan hooguit {max} afbeeldingen bevatten; de rest is niet toegevoegd.",
+      "waiting": "Wacht op jou",
+      "placeholderShort": "Typ een bericht…",
+      "send": "Versturen",
+      "stop": "Stoppen"
+    },
+    "pill": {
+      "profile": "Profiel",
+      "model": "Model",
+      "mode": "Rechtenmodus",
+      "defaultModel": "standaard",
+      "effort": "Inspanning",
+      "modeNext": "vanaf het volgende bericht",
+      "modeNextTitle": "Deze beurt houdt {mode}; {next} geldt vanaf het volgende bericht."
+    },
+    "mode": {
+      "ask": "Vragen",
+      "accept-edits": "Edits accepteren",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    },
+    "error": {
+      "generic": "Er ging iets mis.",
+      "load": "Sessie laden mislukt.",
+      "notFound": "Sessie niet gevonden.",
+      "render": "Dit bericht kon niet worden getoond."
+    },
+    "effort": {
+      "default": "Inspanning: standaard",
+      "low": "Inspanning: laag",
+      "medium": "Inspanning: gemiddeld",
+      "high": "Inspanning: hoog",
+      "xhigh": "Inspanning: extra hoog",
+      "max": "Inspanning: maximaal"
+    },
+    "context": {
+      "label": "Context",
+      "title": "Contextvulling: {used} van {window} tokens"
+    },
+    "subagent": {
+      "steps": "Stappen van de subagent"
+    },
+    "tasks": {
+      "active": "{n} actief",
+      "none": "Geen actieve taken",
+      "total": "{n} in totaal",
+      "stop": "Stop",
+      "background": "achtergrond",
+      "lastTool": "nu: {tool}",
+      "tools": "{n} tools",
+      "status": {
+        "pending": "Wacht",
+        "running": "Bezig",
+        "paused": "Gepauzeerd",
+        "completed": "Klaar",
+        "failed": "Mislukt",
+        "stopped": "Gestopt"
+      }
+    },
+    "closeProcess": {
+      "confirm": "Er lopen nog {n} taken. Die stoppen als het Claude Code-proces sluit."
+    },
+    "working": {
+      "thinking": "Denkt na",
+      "tool": "Bezig met {tool}"
+    },
+    "elapsed": {
+      "seconds": "{s} s",
+      "minutes": "{m} min {s} s"
+    },
+    "targetRoom": "{name} ({free} vrij)",
+    "plan": {
+      "title": "Plan",
+      "approveAuto": "Goedkeuren, bewerkingen automatisch",
+      "approveAsk": "Goedkeuren, elke actie vragen",
+      "reject": "Blijven plannen"
+    },
+    "ask": {
+      "title": "Claude heeft een vraag",
+      "other": "Of typ een eigen antwoord…",
+      "submit": "Antwoorden",
+      "cancel": "Overslaan",
+      "incomplete": "Beantwoord eerst elke vraag."
+    },
+    "suggest": {
+      "label": "Suggesties"
+    },
+    "cmd": {
+      "clear": "Nieuwe chat starten",
+      "model": "Model kiezen",
+      "mode": "Toestemmingsmodus kiezen",
+      "effort": "Denkniveau kiezen",
+      "rename": "Chat hernoemen",
+      "archive": "Chat archiveren of terugzetten",
+      "export": "Chat exporteren als Markdown",
+      "cost": "Gebruik en kosten van deze chat",
+      "mcp": "MCP-servers bekijken en schakelen",
+      "help": "Alle commando's",
+      "compact": "Gesprek samenvatten om ruimte vrij te maken",
+      "context": "Contextgebruik tonen",
+      "init": "CLAUDE.md voor dit project aanmaken",
+      "command": "Eigen commando",
+      "skill": "Skill",
+      "goal": "Doel instellen: Claude werkt door tot de voorwaarde klopt"
+    },
+    "rewind": {
+      "title": "Bestanden terugzetten tot hier",
+      "running": "Stop eerst de lopende beurt.",
+      "none": "Terugzetten is niet mogelijk.",
+      "nothing": "Er zijn geen bestanden gewijzigd sinds dit bericht.",
+      "confirm": "{n} bestand(en) terugzetten naar de staat van dit bericht (+{add} −{del} regels)? Het gesprek zelf blijft staan.",
+      "do": "Terugzetten",
+      "done": "{n} bestand(en) teruggezet."
+    },
+    "mcp": {
+      "none": "Geen MCP-servers actief.",
+      "notAlive": "Claude Code draait nog niet voor deze chat. Stuur eerst een bericht.",
+      "enabled": "{name} ingeschakeld.",
+      "disabled": "{name} uitgeschakeld.",
+      "status": {
+        "connected": "verbonden",
+        "failed": "mislukt",
+        "needs-auth": "aanmelden nodig",
+        "pending": "wordt gestart",
+        "disabled": "uit"
+      }
+    },
+    "export": {
+      "you": "Jij",
+      "note": "Notitie",
+      "assistant": "Assistent"
+    },
+    "file": {
+      "noCwd": "Deze sessie heeft geen map; geef een volledig pad.",
+      "missing": "{path} bestaat niet."
+    },
+    "todo": {
+      "title": "Taken",
+      "count": "{done} van {total} klaar"
+    }
+  },
+  "browser": {
+    "title": "Browser",
+    "toggle": "Browser tonen of verbergen",
+    "hide": "Browser verbergen",
+    "url": "Adres",
+    "urlPlaceholder": "Adres of zoekterm",
+    "back": "Terug",
+    "forward": "Vooruit",
+    "reload": "Herladen",
+    "webTitle": "Meekijken kan in de ezAI-desktopapp",
+    "webBody": "Daar staat de browser van Claude hier in het zijpaneel en kun je zelf klikken en inloggen. In de webversie gebruikt Claude een onzichtbare browser met eigen cookies. Start de app op deze Mac met:",
+    "bindError": "Kon de browser niet aan Claude koppelen: {msg}",
+    "tabs": "Tabbladen",
+    "newTab": "Nieuw tabblad",
+    "closeTab": "Tabblad sluiten",
+    "resize": "Sleep om de breedte te veranderen, dubbelklik om te herstellen"
+  },
+  "pane": {
+    "tabs": "Browser en open bestanden",
+    "hide": "Zijpaneel verbergen",
+    "closeFile": "{name} sluiten"
+  },
+  "model": {
+    "default": "Standaard",
+    "latest": "Nieuwste versie",
+    "none": "Geen modellen gevonden"
+  },
+  "palette": {
+    "title": "Snel zoeken",
+    "placeholder": "Zoek een scherm of sessie",
+    "empty": "Niets gevonden",
+    "action": "Actie",
+    "screen": "Scherm"
+  },
+  "accounts": {
+    "title": "Je abonnementen",
+    "free": "{n}% vrij",
+    "localShort": "Lokaal",
+    "notMeasuredShort": "Niet gemeten",
+    "notReportedShort": "Geen cijfers",
+    "lead": "Elk abonnement met de ruimte die er nog op zit.",
+    "ready": "aangemeld",
+    "signedOut": "niet aangemeld",
+    "signIn": "Aanmelden",
+    "noLimit": "Lokaal, zonder limiet",
+    "notReported": "Google geeft geen verbruik door",
+    "notMeasured": "Nog niet gemeten",
+    "provider": "Aanbieder",
+    "what": {
+      "claude": "Via Claude Code",
+      "chatgpt": "Via de Codex CLI",
+      "google": "Via de Antigravity CLI",
+      "ollama": "Modellen op deze Mac"
+    },
+    "client": {
+      "claude": "Claude Code",
+      "chatgpt": "de Codex CLI",
+      "google": "de Antigravity CLI",
+      "ollama": "Ollama"
+    },
+    "installed": "geïnstalleerd",
+    "notInstalled": "niet geïnstalleerd",
+    "install": "Installeer eerst {client} op deze computer.",
+    "copyCommand": "Kopieer opdracht",
+    "docs": "Uitleg",
+    "namePlaceholder": {
+      "claude": "bijv. Werk",
+      "chatgpt": "bijv. ChatGPT Plus",
+      "google": "bijv. Google",
+      "ollama": "bijv. Lokaal"
+    },
+    "addAndSignIn": "Toevoegen en aanmelden",
+    "addLocal": "Toevoegen",
+    "signInHint": {
+      "chatgpt": "Je meldt je aan bij ChatGPT. De Codex CLI bewaart de login zelf, ezAI krijgt geen wachtwoord of sleutel.",
+      "google": "Je meldt je aan bij Google. De Antigravity CLI bewaart de login zelf, ezAI krijgt geen wachtwoord of sleutel.",
+      "ollama": "Gebruikt de Ollama-server op deze computer. Aanmelden is niet nodig."
+    },
+    "waiting": "Wachten tot je aangemeld bent…",
+    "openAndFinish": "Open de pagina en meld je aan. Dit scherm sluit vanzelf.",
+    "finishInBrowser": "Rond het aanmelden af in je browser. Dit scherm sluit vanzelf.",
+    "signedIn": "{name} is aangemeld.",
+    "googleOnce": "Er kan één Google-abonnement zijn: de Antigravity CLI heeft één login per computergebruiker.",
+    "confirmRemove": {
+      "claude": "Abonnement {name} verwijderen? Het token wordt van deze computer gewist. Gesprekken blijven op schijf, maar je kunt ze pas voortzetten als je een abonnement met dezelfde naam toevoegt.",
+      "chatgpt": "Abonnement {name} verwijderen? De Codex CLI meldt dit abonnement af. Gesprekken blijven in ezAI staan.",
+      "google": "Abonnement {name} verwijderen? De Antigravity CLI meldt zich af, ook in je terminal. Gesprekken blijven in ezAI staan.",
+      "ollama": "{name} verwijderen? De modellen blijven op deze computer staan."
+    },
+    "running": "draait",
+    "notRunning": "draait niet",
+    "startOllama": "Ollama antwoordt niet. Start het, of installeer het eerst.",
+    "removeTitle": "Account verwijderen?",
+    "manage": "Beheren",
+    "loginTitle": "Inlog",
+    "empty": "Koppel Claude, ChatGPT of Google en start er sessies op. Begin rechtsboven met Abonnement toevoegen.",
+    "emptyTitle": "Nog geen abonnementen"
+  },
+  "routines": {
+    "scheduled": "Gepland"
+  },
+  "usage": {
+    "note": "Tokens zoals de aanbieders ze doorgeven. Google geeft geen aantallen door."
+  },
+  "window": {
+    "close": "Venster sluiten",
+    "fullscreen": "Volledig scherm"
+  },
+  "update": {
+    "title": "ezAI bijwerken",
+    "check": "Zoek naar updates",
+    "checking": "Nieuwste versie opvragen…",
+    "apply": "Bijwerken",
+    "badge": "Bijwerken, {count} nieuw",
+    "unchecked": "Nog niet naar updates gezocht.",
+    "upToDate": "ezAI is bijgewerkt.",
+    "behindOne": "Er staat 1 wijziging klaar.",
+    "behind": "Er staan {count} wijzigingen klaar.",
+    "more": "en nog {count}",
+    "busy": "Er wordt een update geïnstalleerd…",
+    "manualRestart": "De update staat op schijf, maar ezAI draait nog de oude versie. Start ezAI opnieuw om hem af te maken.",
+    "unsupervised": "ezAI is niet gestart met “ezai start”: als deze update de achtergronddienst verandert, start je die daarna zelf opnieuw.",
+    "restarting": "ezAI wordt bijgewerkt en start opnieuw, een moment…",
+    "lastUpdated": "Laatst bijgewerkt {when}.",
+    "failed": "Dat lukte niet: {message}",
+    "state": {
+      "ok": "ezAI kan zichzelf bijwerken.",
+      "not_git": "Deze ezAI is niet met git geïnstalleerd en kan zichzelf daarom niet bijwerken.",
+      "no_origin": "Deze kopie van ezAI weet niet waar hij vandaan komt (geen git-remote met de naam origin) en kan zichzelf daarom niet bijwerken.",
+      "dirty": "Bestanden van ezAI zelf zijn op deze computer gewijzigd. Een update zou ze overschrijven, dus er wordt niets bijgewerkt tot die wijzigingen zijn vastgelegd of teruggedraaid.",
+      "diverged": "Deze kopie van ezAI heeft eigen wijzigingen die niet in de officiële versie zitten en kan daarom niet zomaar naar de nieuwste."
+    },
+    "phase": {
+      "fetch": "Nieuwe versie ophalen…",
+      "merge": "Nieuwe versie neerzetten…",
+      "install": "Installeren wat de nieuwe versie nodig heeft…",
+      "preflight": "Nieuwe versie uitproberen…",
+      "rollback": "Dat lukte niet, terug naar de vorige versie…",
+      "restart": "ezAI opnieuw starten…"
+    },
+    "result": {
+      "updated": "De laatste update is goed gegaan.",
+      "rolled_back": "De laatste update startte niet, dus ezAI is teruggegaan naar de vorige versie.",
+      "preflight_failed": "De laatste update kwam niet door de proefstart, dus er is niets veranderd.",
+      "install_failed": "De laatste update kon niet worden geïnstalleerd, dus er is niets veranderd.",
+      "rollback_failed": "De laatste update mislukte en teruggaan ook. ezAI moet met de hand worden nagekeken."
+    }
+  }
+}

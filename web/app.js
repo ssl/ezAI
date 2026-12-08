@@ -1,0 +1,324 @@
+// Bootstrap: config, token, connect, settings, then shell and router.
+
+import { accountsView } from './components/accounts-view.js';
+import { agentsView } from './components/agents.js';
+import { filesView } from './components/files.js';
+import { modelsView } from './components/models.js';
+import { newSessionView } from './components/new-session.js';
+import { mountNotifications } from './components/notifications.js';
+import { bindPaletteKey } from './components/palette.js';
+import { routinesView } from './components/routines.js';
+import { desktop } from './components/session/browser-pane.js';
+import { sessionView } from './components/session.js';
+import { settingsView } from './components/settings.js';
+import { mountSidebar } from './components/sidebar.js';
+import { usageView } from './components/usage.js';
+import { forgetSession } from './core/drafts.js';
+import { createSettingsSync } from './core/settings-sync.js';
+import { createStore, splitToken, tokenStore } from './core/store.js';
+import { applyTheme, createState, h, icon, loadI18n, route, startRouter, t } from './core/ui.js';
+import { afterUpdate } from './core/update.js';
+import { EzClient } from './core/ws.js';
+
+// lets the styles hide what only a script can reveal (the phone drawer, rail tooltips)
+document.documentElement.classList.add('js');
+
+async function boot() {
+  /** @type {AppConfig} */
+  const config = await fetch('config.json')
+    .then((r) => r.json())
+    .catch(() => ({ store: 'daemon' }));
+  const fromHash = splitToken(location.hash);
+  if (fromHash.token) {
+    tokenStore.set(fromHash.token);
+    history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
+  }
+  const wsUrl = config.daemonUrl ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  const token = tokenStore.get();
+  if (!token) return showLogin(config);
+  /** @type {Client} */
+  const client = new EzClient(wsUrl, token);
+  try {
+    await client.connect();
+  } catch (e) {
+    if (/** @type {RequestError} */ (e).code === 4001) {
+      tokenStore.clear();
+      return showLogin(config, 'login.invalid');
+    }
+    return showLogin(config, 'login.unreachable');
+  }
+  const store = createStore(config.store ?? 'daemon', client);
+  const state = createState(
+    /** @type {AppState} */ ({
+      profiles: [],
+      sessions: [],
+      settings: { language: 'en', theme: 'default-dark' },
+      update: null,
+      updating: false,
+    }),
+  );
+
+  const reloadLanguage = async () => loadI18n(state.get().settings.language);
+  const reloadTheme = async () => {
+    const id = config.theme ?? state.get().settings.theme ?? 'default-dark';
+    try {
+      applyTheme(await client.request('themes.get', { id }));
+    } catch {
+      applyTheme(
+        await fetch(`themes/${id}.json`)
+          .then((r) => r.json())
+          .catch(() => ({ id, mode: 'dark', tokens: {} })),
+      );
+    }
+  };
+  /** @type {ViewContext} */
+  const ctx = {
+    client,
+    store,
+    state,
+    config,
+    reloadLanguage,
+    reloadTheme,
+    // the shell fills these in once it is on screen
+    setHeader: () => {},
+    setAccount: () => {},
+    clearAccount: () => {},
+  };
+
+  const settings = await client.request('settings.get').catch(() => state.get().settings);
+  state.set({ settings });
+  await Promise.all([ctx.reloadLanguage(), ctx.reloadTheme()]);
+  const syncSettings = createSettingsSync({
+    shown: settings,
+    current: () => state.get().settings,
+    set: (next) => state.set({ settings: next }),
+    reloadLanguage,
+    reloadTheme,
+    redraw: () => renderShell(),
+  });
+  client.on('settings.updated', (e) => syncSettings(e.settings));
+
+  client.on('profile.updated', (e) => {
+    if (e.profile) state.set({ profiles: state.get().profiles.map((p) => (p.id === e.profile.id ? e.profile : p)) });
+  });
+  client.on('profiles.changed', (e) => {
+    if (Array.isArray(e.profiles)) state.set({ profiles: e.profiles });
+  });
+  const refreshProfiles = () =>
+    client
+      .request('profiles.list')
+      .then((profiles) => state.set({ profiles }))
+      .catch(() => {});
+  const refreshSessions = () =>
+    client
+      .request('sessions.list')
+      .then((sessions) => state.set({ sessions }))
+      .catch(() => {});
+  client.on('session.updated', (e) =>
+    state.set((s) => {
+      const i = s.sessions.findIndex((x) => x.id === e.session.id);
+      const sessions = [...s.sessions];
+      if (i >= 0) sessions[i] = e.session;
+      else sessions.unshift(e.session);
+      return { sessions };
+    }),
+  );
+  client.on('session.deleted', (e) => {
+    state.set((s) => ({ sessions: s.sessions.filter((x) => x.id !== e.id) }));
+    forgetSession(e.id);
+    // the desktop app keeps a session's browser views until it is told the session is gone
+    desktop()
+      ?.close(e.id)
+      .catch(() => {});
+  });
+
+  /** Commit this page was loaded from; null when the daemon does not say. */
+  const bootRev = await client
+    .request('hello')
+    .then((r) => r.rev)
+    .catch(() => null);
+  /** @type {{ web: boolean, desktop: boolean } | null} an applied update that waits for the daemon to restart */
+  let applied = null;
+  /** @param {{ web: boolean, desktop: boolean }} changed */
+  const finishUpdate = (changed) => {
+    const step = afterUpdate(changed, !!window.ezaiDesktop?.relaunch);
+    if (step === 'relaunch') window.ezaiDesktop?.relaunch?.();
+    else if (step === 'reload') location.reload();
+  };
+  const refreshUpdate = () =>
+    client
+      .request('update.status')
+      .then((update) => {
+        // a state change redraws its listeners, so only set it when something changed
+        if (JSON.stringify(update) !== JSON.stringify(state.get().update)) state.set({ update });
+      })
+      .catch(() => {});
+  // the daemon checks origin itself; asking for the status costs no network
+  client.on('update.status', refreshUpdate);
+  client.on('update.progress', (e) => {
+    if (e.phase === 'restart') state.set({ updating: true });
+  });
+  client.on('update.applied', (e) => {
+    if (!e.daemon) return finishUpdate(e);
+    applied = e;
+    state.set({ updating: true });
+  });
+  refreshUpdate();
+
+  client.on('reconnected', async () => {
+    const rev = await client
+      .request('hello')
+      .then((r) => r.rev)
+      .catch(() => bootRev);
+    // without the event only the web files are known to be stale
+    if (rev !== bootRev) return finishUpdate(applied ?? { web: true, desktop: false });
+    applied = null;
+    if (state.get().updating) state.set({ updating: false });
+    refreshUpdate();
+    refreshProfiles();
+    refreshSessions();
+  });
+  await Promise.all([refreshProfiles(), refreshSessions()]);
+
+  let routesSet = false;
+  /** @type {(() => void)[]} listeners of the shell on screen, removed before it is drawn again */
+  let shellOffs = [];
+  function renderShell() {
+    for (const off of shellOffs) off();
+    const app = h('div', { 'data-part': 'app' });
+    const sidebar = h('aside', { 'data-part': 'sidebar', 'aria-label': t('nav.sidebar') });
+    const title = h('h1', {}, 'ezAI');
+    const headerExtra = h('div', { 'data-part': 'header-actions' });
+    const account = h('div', { 'data-part': 'topbar-account' });
+    const connStatus = h('span', { 'data-part': 'conn-status', 'data-status': client.status, 'aria-live': 'polite' });
+    const topbar = h(
+      'header',
+      { 'data-part': 'topbar' },
+      h(
+        'button',
+        {
+          class: 'ez-btn ez-glass',
+          'data-size': 'icon',
+          'data-part': 'menu-toggle',
+          'aria-label': t('nav.menu'),
+          onclick: () => {
+            app.dataset.drawer = app.dataset.drawer === 'open' ? '' : 'open';
+          },
+        },
+        icon('menu'),
+      ),
+    );
+    const header = h('div', { 'data-part': 'header' }, title, headerExtra);
+    const view = h('div', { 'data-part': 'view', id: 'main' });
+    app.append(sidebar, topbar, h('main', { 'data-part': 'main' }, header, view));
+    app.addEventListener('click', (e) => {
+      if (app.dataset.drawer === 'open' && e.target === app) app.dataset.drawer = '';
+    });
+    document.body.replaceChildren(app);
+    // on a phone the closed drawer is off screen: keep it out of reach of the keyboard too
+    const narrow = matchMedia('(max-width: 767px)');
+    const syncDrawer = () => {
+      sidebar.inert = narrow.matches && app.dataset.drawer !== 'open';
+    };
+    const drawerWatch = new MutationObserver(syncDrawer);
+    drawerWatch.observe(app, { attributes: true, attributeFilter: ['data-drawer'] });
+    narrow.addEventListener('change', syncDrawer);
+    syncDrawer();
+    const updateConn = () => {
+      connStatus.dataset.status = client.status;
+      // a daemon that restarts for an update is away on purpose
+      const updating = state.get().updating && client.status !== 'unauthorized';
+      connStatus.textContent = client.status === 'open' ? '' : updating ? t('update.restarting') : t(`conn.${client.status}`);
+    };
+    const offStatus = client.on('status', updateConn);
+    const offUpdating = state.subscribe(updateConn);
+    updateConn();
+    ctx.setHeader = (text, ...nodes) => {
+      title.textContent = text;
+      headerExtra.replaceChildren(...nodes.filter(/** @returns {n is Node | string} */ (n) => n != null && n !== false));
+    };
+    ctx.setAccount = (node) => {
+      account.replaceChildren(...(node ? [node] : []));
+    };
+    ctx.clearAccount = (node) => {
+      if (node && node.parentNode === account) node.remove();
+    };
+    const closeDrawer = () => {
+      app.dataset.drawer = '';
+    };
+    window.addEventListener('ez:route', closeDrawer);
+    const offSidebar = mountSidebar(sidebar, ctx, topbar, connStatus, account);
+    ctx.showNotifications ??= mountNotifications(ctx);
+    ctx.showNotifications();
+    if (!routesSet) {
+      route('/', (p, o) => newSessionView(p, o, ctx));
+      route('/new', (p, o) => newSessionView(p, o, ctx));
+      route('/s/:id', (p, o) => sessionView(p, o, ctx));
+      route('/files', (p, o) => filesView(p, o, ctx));
+      route('/models', (p, o) => modelsView(p, o, ctx));
+      route('/agents', (p, o) => agentsView(p, o, ctx));
+      route('/routines', (p, o) => routinesView(p, o, ctx));
+      route('/usage', (p, o) => usageView(p, o, ctx));
+      route('/settings', (p, o) => settingsView(p, o, ctx));
+      route('/accounts', (p, o) => accountsView(p, o, ctx));
+      bindPaletteKey(ctx);
+      routesSet = true;
+    }
+    // the router moves to the new view element, so a navigation still mounts a view once
+    const stopRouter = startRouter(view);
+    shellOffs = [
+      stopRouter,
+      offSidebar,
+      offStatus,
+      offUpdating,
+      () => window.removeEventListener('ez:route', closeDrawer),
+      () => narrow.removeEventListener('change', syncDrawer),
+      () => drawerWatch.disconnect(),
+    ];
+  }
+  renderShell();
+}
+
+/**
+ * @param {AppConfig} config
+ * @param {string} [errorKey] i18n key of what went wrong
+ */
+async function showLogin(config, errorKey) {
+  await loadI18n(navigator.language?.startsWith('nl') ? 'nl' : 'en');
+  applyTheme(
+    await fetch(`themes/${config.theme ?? 'default-dark'}.json`)
+      .then((r) => r.json())
+      .catch(() => ({ id: 'default-dark', mode: 'dark', tokens: {} })),
+  );
+  const input = h('input', { class: 'ez-input', type: 'password', autocomplete: 'off', id: 'token', 'aria-describedby': 'login-help' });
+  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'login-error' }, errorKey ? t(errorKey) : '');
+  const form = h(
+    'form',
+    {
+      class: 'ez-card',
+      onsubmit: (e) => {
+        e.preventDefault();
+        const v = input.value.trim();
+        if (!v) {
+          err.textContent = t('login.empty');
+          return;
+        }
+        tokenStore.set(v);
+        location.reload();
+      },
+    },
+    h('div', { class: 'ez-brand' }, 'ez', h('b', {}, 'AI')),
+    h('label', { class: 'ez-label', for: 'token' }, t('login.label')),
+    input,
+    h('p', { class: 'ez-faint', id: 'login-help', style: { margin: 0, fontSize: 'var(--ez-fs-sm)' } }, t('login.help')),
+    err,
+    h('button', { class: 'ez-btn', 'data-variant': 'primary', type: 'submit' }, t('login.submit')),
+  );
+  document.body.replaceChildren(h('div', { 'data-part': 'login' }, form));
+  input.focus();
+}
+
+boot().catch((e) => {
+  console.error(e);
+  document.body.textContent = `ezAI failed to start: ${e?.message ?? e}`;
+});

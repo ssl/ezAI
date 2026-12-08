@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="plate-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2b32"></stop>
+      <stop offset="1" stop-color="#15161a"></stop>
+    </linearGradient>
+  </defs>
+  <rect id="plate" x="100" y="100" width="824" height="824" rx="186" fill="url(#plate-fill)"></rect>
+  <g id="mark-small" fill="none" stroke-width="103">
+    <path d="M821 512A309 309 0 1 0 755.5 702.2" stroke="#d51644"></path>
+    <path d="M615 512A103 103 0 1 0 593.2 575.4" stroke="#f66377"></path>
+    <path d="M409 512H872.5" stroke="#edeef2"></path>
+  </g>
+</svg>

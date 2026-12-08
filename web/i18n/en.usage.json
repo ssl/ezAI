@@ -1,0 +1,48 @@
+{
+  "usage-range": "Range",
+  "usage-group": "Group by",
+  "range": {
+    "today": "Today",
+    "7d": "7 days",
+    "30d": "30 days"
+  },
+  "group": {
+    "profile": "Account",
+    "model": "Model",
+    "day": "Day"
+  },
+  "col": {
+    "input": "Input",
+    "output": "Output",
+    "cacheRead": "Cache read",
+    "cacheWrite": "Cache write",
+    "turns": "Turns"
+  },
+  "total": "Total",
+  "chart": "Tokens per group (input + output)",
+  "empty": "No usage recorded in this period.",
+  "note": "Tokens as the providers report them. Google reports no counts.",
+  "limits": {
+    "resets": "resets {when}",
+    "resetUnknown": "reset unknown",
+    "windows": {
+      "five_hour": "5 hours",
+      "seven_day": "7 days",
+      "seven_day_opus": "7 days Opus",
+      "seven_day_sonnet": "7 days Sonnet",
+      "seven_day_overage_included": "7 days (incl. overage)",
+      "overage": "Overage"
+    },
+    "past": "now"
+  },
+  "tokens": "Tokens",
+  "sys": {
+    "title": "This computer",
+    "cpu": "Processor",
+    "mem": "Memory",
+    "models": "Local models in memory",
+    "noModels": "No local model loaded.",
+    "cpuSub": "{cores} cores, load {load}",
+    "memSub": "{used} of {total} in use, ezAI itself {daemon}"
+  }
+}

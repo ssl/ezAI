@@ -1,0 +1,71 @@
+{
+  "add": "Agent toevoegen",
+  "edit": "Bewerken",
+  "delete": "Verwijderen",
+  "pause": "Pauzeren",
+  "resume": "Hervatten",
+  "confirmDelete": "Agent \"{name}\" en al zijn opdrachten verwijderen?",
+  "intro": "Vaste werkers met een eigen rol. Ze werken opdrachten één voor één af, jij keurt het resultaat goed.",
+  "empty": "Een agent heeft een rol en vaste instructies, zoals een reviewer of een schrijver. Begin rechtsboven met Agent toevoegen.",
+  "newTitle": "Nieuwe agent",
+  "editTitle": "Agent bewerken",
+  "status": {
+    "idle": "Vrij",
+    "working": "Aan het werk",
+    "paused": "Gepauzeerd"
+  },
+  "f": {
+    "name": "Naam",
+    "namePlaceholder": "Reviewer",
+    "role": "Rol",
+    "rolePlaceholder": "Code reviewer",
+    "instructions": "Instructies",
+    "instructionsPlaceholder": "Hoe werkt deze agent? Wat let hij op, in welke stijl, wat doet hij nooit?",
+    "profile": "Account",
+    "model": "Model",
+    "cwd": "Werkmap",
+    "permissionMode": "Rechten",
+    "modeNote": "Een agent werkt zonder jou. Bij Vragen wacht hij in zijn sessie op je goedkeuring per actie.",
+    "instructionsHint": "Gaat bij elke opdracht mee als vaste werkwijze."
+  },
+  "modes": {
+    "accept-edits": "Bewerkingen toestaan",
+    "plan": "Alleen lezen (plan)",
+    "ask": "Vragen per actie",
+    "bypass": "Alles toestaan"
+  },
+  "review": {
+    "title": "Te beoordelen",
+    "approve": "Goedkeuren",
+    "revise": "Terugsturen",
+    "send": "Verstuur",
+    "note": "Feedback",
+    "notePlaceholder": "Wat moet er anders?",
+    "noResult": "Geen verslag ontvangen.",
+    "more": "Toon alles",
+    "less": "Toon minder"
+  },
+  "jobs": {
+    "give": "Opdracht geven",
+    "titleLabel": "Opdracht",
+    "titlePlaceholder": "Wat moet de agent doen?",
+    "descLabel": "Details",
+    "descPlaceholder": "Extra uitleg, bestanden, wat het resultaat moet zijn (optioneel)",
+    "create": "Opdracht starten",
+    "openSession": "Open sessie",
+    "retry": "Opnieuw",
+    "delete": "Opdracht verwijderen",
+    "status": {
+      "todo": "Wacht",
+      "running": "Bezig",
+      "review": "Te beoordelen",
+      "done": "Klaar",
+      "error": "Mislukt"
+    }
+  },
+  "listTitle": "Agents",
+  "summary": "{n} agents, {busy} aan het werk",
+  "create": "Agent maken",
+  "deleteTitle": "Agent verwijderen?",
+  "emptyTitle": "Nog geen agents"
+}

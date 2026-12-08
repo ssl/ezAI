@@ -1,0 +1,77 @@
+/* Code highlighting on the --ez-syn-* tokens (base.css), so themes and light mode apply to code too. */
+pre code.hljs {
+  display: block;
+  overflow-x: auto;
+  padding: var(--ez-s3) var(--ez-s4);
+}
+code.hljs {
+  padding: var(--ez-s1) var(--ez-s1);
+}
+.hljs {
+  color: var(--ez-text);
+  background: transparent;
+}
+.hljs-doctag,
+.hljs-keyword,
+.hljs-meta .hljs-keyword,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-variable.language_ {
+  color: var(--ez-syn-keyword);
+}
+.hljs-title,
+.hljs-title.class_,
+.hljs-title.class_.inherited__,
+.hljs-title.function_ {
+  color: var(--ez-syn-title);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-literal,
+.hljs-meta,
+.hljs-number,
+.hljs-operator,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-variable,
+.hljs-section {
+  color: var(--ez-syn-constant);
+}
+.hljs-meta .hljs-string,
+.hljs-regexp,
+.hljs-string {
+  color: var(--ez-syn-string);
+}
+.hljs-built_in,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--ez-syn-builtin);
+}
+.hljs-code,
+.hljs-comment,
+.hljs-formula {
+  color: var(--ez-text-faint);
+}
+.hljs-name,
+.hljs-quote,
+.hljs-selector-pseudo,
+.hljs-selector-tag {
+  color: var(--ez-syn-tag);
+}
+.hljs-section,
+.hljs-strong {
+  font-weight: 600;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-addition {
+  color: var(--ez-success);
+  background: var(--ez-success-soft);
+}
+.hljs-deletion {
+  color: var(--ez-danger);
+  background: var(--ez-danger-soft);
+}

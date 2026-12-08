@@ -1,0 +1,90 @@
+// A sent message shows at once, is taken back when the daemon refuses it, and is queued when the engine is busy.
+import { takesImages } from '../../core/accounts-data.js';
+import { t } from '../../core/ui.js';
+
+/**
+ * @typedef {object} SenderOptions
+ * @property {Client} client
+ * @property {string} id session id
+ * @property {import('./session-data.js').SessionData} data
+ * @property {Pick<import('./transcript.js').Transcript, 'addPending' | 'dropPending'>} transcript
+ * @property {ReturnType<typeof import('./send-queue.js').createSendQueue>} queue
+ * @property {(force?: boolean) => void} toBottom
+ * @property {(text: string) => void} returnText puts text back in the field, in front of what is typed there
+ * @property {(text: string) => boolean} runBuiltin true when the app handled the slash command itself
+ * @property {(session: Session) => void} apply
+ * @property {(e: unknown) => void} fail shows an error
+ * @property {() => boolean} isDisposed
+ */
+
+/** @param {SenderOptions} options */
+export function createSender({ client, id, data, transcript, queue, toBottom, returnText, runBuiltin, apply, fail, isDisposed }) {
+  /**
+   * Resolves to whether the composer may be emptied.
+   * @param {string} text
+   * @param {ImagePayload[]} [images]
+   */
+  async function send(text, images = []) {
+    const session = data.session;
+    if (!session) return false;
+    // a queued message can outlive a switch to an account that refuses images
+    if (images.length && !takesImages(data.profileOf(session.profileId))) {
+      images = [];
+      fail(new Error(t('session.composer.imagesIgnored')));
+      if (!text) return true;
+    }
+    if (!images.length && text.startsWith('/') && runBuiltin(text)) return true;
+    const wasRunning = data.running();
+    const entry = transcript.addPending(text, images);
+    toBottom(true);
+    if (!wasRunning) apply({ ...session, status: 'running' });
+    try {
+      await client.request('sessions.send', { id, prompt: text, ...(images.length ? { images } : {}) });
+      return true;
+    } catch (e) {
+      if (isDisposed()) return true;
+      const code = /** @type {RequestError | null | undefined} */ (e)?.code;
+      transcript.dropPending(entry);
+      if (wasRunning) {
+        // the engine cannot take a message mid-turn
+        if (code === 'conflict') {
+          queue.push(text, images);
+          return true;
+        }
+        fail(e);
+        return false;
+      }
+      // events may have changed the session meanwhile; only the optimistic status is undone
+      const now = data.session ?? session;
+      const undone = data.prevStatus === 'running' ? 'idle' : data.prevStatus;
+      apply({ ...now, status: code === 'limit_reached' ? 'limit_reached' : undone });
+      if (code !== 'limit_reached') fail(e);
+      return false;
+    }
+  }
+
+  // a failed send sets the session idle again, which would flush the next message
+  let flushing = false;
+
+  return {
+    send,
+    async flushQueue() {
+      if (flushing || !queue.size() || data.session?.status !== 'idle') return;
+      const next = queue.shift();
+      if (!next) return;
+      flushing = true;
+      const sent = await send(next.text, next.images);
+      flushing = false;
+      if (!sent && !isDisposed()) queue.unshift(next);
+    },
+    /** Stops the turn; queued text goes back into the composer. */
+    async interrupt() {
+      if (queue.size()) returnText(queue.drainText());
+      try {
+        await client.request('sessions.interrupt', { id });
+      } catch (e) {
+        fail(e);
+      }
+    },
+  };
+}

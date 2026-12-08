@@ -1,0 +1,73 @@
+{
+  "new": "New routine",
+  "newTitle": "New routine",
+  "editTitle": "Edit routine",
+  "empty": "A routine runs a prompt at set times, also when you are not watching. Begin with New routine, top right.",
+  "enabled": "Enabled",
+  "next": "Next",
+  "last": "Last",
+  "never": "never",
+  "runNow": "Run now",
+  "edit": "Edit",
+  "delete": "Delete",
+  "confirmDelete": "Delete routine \"{name}\"?",
+  "skipped": "Skipped: the previous run of this routine is still running.",
+  "recent": "Recent tasks",
+  "noTasks": "Each time a routine runs, its result shows up here.",
+  "manual": "Manual task",
+  "openSession": "Open session",
+  "cronHelp": "Five fields: minute hour day-of-month month day-of-week (local time). Example: 0 9 * * 1-5",
+  "f": {
+    "name": "Name",
+    "cron": "Schedule",
+    "profile": "Account",
+    "model": "Model",
+    "cwd": "Working directory",
+    "permissionMode": "Permission mode",
+    "concurrency": "If still running",
+    "prompt": "Prompt",
+    "namePlaceholder": "Morning overview",
+    "promptPlaceholder": "What should happen every time?",
+    "cwdHint": "Leave empty to use the account's default folder."
+  },
+  "presets": {
+    "morning": "Daily 08:00",
+    "weekdays": "Weekdays 09:00",
+    "hourly": "Every hour"
+  },
+  "modes": {
+    "plan": "Plan (read-only)",
+    "ask": "Ask for approval",
+    "accept-edits": "Accept edits",
+    "bypass": "Bypass permissions"
+  },
+  "concurrency": {
+    "skip": "Skip this run",
+    "queue": "Queue the next run"
+  },
+  "status": {
+    "queued": "Queued",
+    "running": "Running",
+    "done": "Done",
+    "error": "Failed"
+  },
+  "scheduled": "Scheduled",
+  "summary": "{on} of {n} active",
+  "off": "switched off",
+  "cronCustom": "Custom schedule",
+  "create": "Create routine",
+  "deleteTitle": "Delete routine?",
+  "sched": {
+    "daily": "Every day at {time}",
+    "weekdays": "Weekdays at {time}",
+    "weekends": "Weekends at {time}",
+    "weekly": "Every {day} at {time}",
+    "monthly": "Day {day} of the month at {time}",
+    "hourly": "Every hour",
+    "hourlyAt": "Every hour at :{m}",
+    "everyMin": "Every {n} minutes",
+    "everyHours": "Every {n} hours"
+  },
+  "emptyTitle": "No routines yet",
+  "noTasksTitle": "Nothing has run yet"
+}

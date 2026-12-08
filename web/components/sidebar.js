@@ -1,0 +1,354 @@
+import { headroom, usable, watchLimits } from '../core/accounts-data.js';
+import { safeDecode } from '../core/paths.js';
+import { keepFocus } from '../core/refocus.js';
+import { dial, h, icon, navigate, profileColorVar, t } from '../core/ui.js';
+import { openPalette } from './palette.js';
+import { openUpdatePanel } from './update-panel.js';
+
+/**
+ * Menu in three groups: the work itself, what feeds it (subscriptions, models, usage), then settings.
+ * @type {[key: string, href: string, icon: IconName][][]}
+ */
+const NAV = [
+  [
+    ['files', '/files', 'folder'],
+    ['routines', '/routines', 'clock'],
+    ['agents', '/agents', 'code'],
+  ],
+  [
+    ['accounts', '/accounts', 'users'],
+    ['models', '/models', 'cpu'],
+    ['usage', '/usage', 'chart'],
+  ],
+  [['settings', '/settings', 'settings']],
+];
+
+const currentPath = () => location.hash.replace(/^#/, '').split('?')[0] || '/';
+const mac = /Mac/.test(navigator.platform);
+
+/**
+ * 'today' | 'yesterday' | 'earlier' for an ISO time.
+ * @param {string} iso
+ * @param {Date} [now]
+ */
+function dayBucket(iso, now = new Date()) {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const at = new Date(iso).getTime();
+  return at >= midnight ? 'today' : at >= midnight - 86_400_000 ? 'yesterday' : 'earlier';
+}
+
+/**
+ * What a session is doing, as one small mark: a spinner (busy), a pause (waits for the user), a bar (limit).
+ * @type {Partial<Record<SessionStatus, IconName | null>>}
+ */
+const STATE_MARK = { running: null, waiting_approval: 'pauseCircle', limit_reached: 'minusCircle' };
+
+/**
+ * `el` is the rail, `top` the bar above the view; on a phone the rail is a drawer and holds the new-session button.
+ * @param {HTMLElement} el
+ * @param {ViewContext} ctx
+ * @param {HTMLElement} top
+ * @param {HTMLElement} conn the connection status, shown at the end of the bar
+ * @param {HTMLElement} account the slot for the account chip of the open view
+ * @returns {() => void} removes every listener, before the shell is drawn again
+ */
+export function mountSidebar(el, ctx, top, conn, account) {
+  const list = h('div', { 'data-part': 'session-list', role: 'navigation', 'aria-label': t('sidebar.sessions') });
+  const nav = h('nav', { 'data-part': 'nav', 'aria-label': t('sidebar.navLabel') });
+  const brand = h('a', { class: 'ez-brand', href: '#/', 'data-part': 'brand', 'aria-label': 'ezAI' }, 'ez', h('b', {}, 'AI'));
+  const create = h(
+    'button',
+    {
+      class: 'ez-btn',
+      type: 'button',
+      'data-part': 'new-session',
+      'aria-label': t('nav.new'),
+      title: t('nav.new'),
+      onclick: () => navigate('/new'),
+    },
+    icon('plus'),
+    h('span', { 'data-part': 'new-session-label' }, t('nav.new')),
+  );
+  const tabs = h('div', { class: 'ez-glass', 'data-part': 'tabs' }, list);
+  const end = h(
+    'div',
+    { class: 'ez-glass', 'data-part': 'topbar-end' },
+    conn,
+    account,
+    h(
+      'button',
+      {
+        class: 'ez-btn',
+        'data-variant': 'ghost',
+        type: 'button',
+        'data-part': 'palette-open',
+        'aria-label': t('palette.title'),
+        title: t('palette.title'),
+        onclick: () => openPalette(ctx),
+      },
+      icon('search'),
+      h('kbd', {}, mac ? '⌘K' : 'Ctrl K'),
+    ),
+  );
+
+  /**
+   * @param {Session} s
+   * @param {Profile[]} profiles
+   * @param {string | null} activeId
+   */
+  function sessionItem(s, profiles, activeId) {
+    const p = profiles.find((x) => x.id === s.profileId);
+    const active = s.id === activeId;
+    const mark = STATE_MARK[s.status];
+    const label = s.status in STATE_MARK ? t(`sidebar.status.${s.status}`) : null;
+    const status = label
+      ? h(
+          'span',
+          { 'data-part': 'session-status', 'data-status': s.status, title: label, role: 'img', 'aria-label': label },
+          mark ? icon(mark) : h('span', { class: 'ez-spin' }),
+        )
+      : null;
+    return h(
+      'a',
+      {
+        href: `#/s/${encodeURIComponent(s.id)}`,
+        'data-part': 'session-item',
+        'data-session': s.id,
+        'data-status': s.status,
+        'data-active': active ? 'true' : null,
+        'aria-current': active ? 'page' : null,
+        title: p ? `${s.title} (${p.label})` : s.title,
+      },
+      h(
+        'span',
+        { 'data-part': 'profile-dot' },
+        dial(p && usable(p) && p.type !== 'ollama' ? headroom(limits.limits.get(p.id)) : null, profileColorVar(p?.color ?? 4)),
+      ),
+      h('span', { 'data-part': 'session-title' }, s.title || t('sidebar.untitled')),
+      status,
+    );
+  }
+
+  const limits = watchLimits(ctx.client, () => {
+    if (el.isConnected) renderList();
+  });
+  let showArchive = false;
+  // every change to any session redraws the list, so the focus is found again in the new one
+  const renderList = () => keepFocus(list, 'data-session', drawList);
+  function drawList() {
+    const { sessions, profiles } = ctx.state.get();
+    const activeSid = /^\/s\/([^/]+)/.exec(currentPath())?.[1];
+    const activeId = activeSid ? safeDecode(activeSid) : null;
+    const items = sessions.filter((s) => !s.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const archived = sessions.filter((s) => s.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    if (!items.length && !archived.length) {
+      list.replaceChildren(h('p', { class: 'ez-faint', 'data-part': 'sidebar-empty' }, t('sidebar.empty')));
+      return;
+    }
+    const groups = ['today', 'yesterday', 'earlier']
+      .map((bucket) => {
+        const group = items.filter((s) => dayBucket(s.updatedAt) === bucket);
+        return group.length
+          ? h(
+              'section',
+              { 'data-part': 'node-group' },
+              h('h2', { 'data-part': 'node-heading' }, t(`sidebar.${bucket}`)),
+              h(
+                'div',
+                { 'data-part': 'node-sessions' },
+                group.map((s) => sessionItem(s, profiles, activeId)),
+              ),
+            )
+          : null;
+      })
+      .filter((g) => g !== null);
+    list.replaceChildren(
+      ...groups,
+      ...(archived.length
+        ? [
+            h(
+              'section',
+              { 'data-part': 'node-group', 'data-archive': 'true' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'data-part': 'archive-toggle',
+                  'aria-expanded': String(showArchive),
+                  title: t('sidebar.archive'),
+                  onclick: () => {
+                    showArchive = !showArchive;
+                    renderList();
+                  },
+                },
+                icon('archive'),
+                h('span', { class: 'ez-sr' }, t('sidebar.archive')),
+                h('span', { 'data-part': 'archive-count' }, String(archived.length)),
+              ),
+              showArchive
+                ? h(
+                    'div',
+                    { 'data-part': 'node-sessions' },
+                    archived.map((s) => sessionItem(s, profiles, activeId)),
+                  )
+                : null,
+            ),
+          ]
+        : []),
+    );
+  }
+
+  // the update button is made once: its panel hangs on it, and drawing the menu again must not take it away
+  const updateBadge = h('span', { 'data-part': 'nav-update-badge', hidden: true });
+  /** @type {(() => void) | null} */
+  let closeUpdate = null;
+  const update = h(
+    'button',
+    {
+      type: 'button',
+      'data-part': 'nav-update',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      onclick: () => {
+        if (update.getAttribute('aria-expanded') === 'true') closeUpdate?.();
+        else closeUpdate = openUpdatePanel(update, ctx.client, (status) => ctx.state.set({ update: status }));
+      },
+    },
+    icon('download'),
+    h('span', { 'data-part': 'nav-label' }, t('nav.update')),
+    updateBadge,
+  );
+  function renderUpdate() {
+    const behind = ctx.state.get().update?.behind ?? 0;
+    updateBadge.hidden = behind === 0;
+    updateBadge.textContent = behind ? String(behind) : '';
+    update.setAttribute('aria-label', behind ? t('update.badge', { count: behind }) : t('nav.update'));
+  }
+
+  function renderNav() {
+    const path = currentPath();
+    nav.replaceChildren(
+      ...NAV.flatMap((group, gi) => [
+        gi ? h('hr', { 'data-part': 'nav-sep', 'aria-hidden': 'true', 'data-end': gi === NAV.length - 1 ? 'true' : null }) : null,
+        // the last group is settings: the update button sits right above it
+        gi === NAV.length - 1 ? update : null,
+        ...group.map(([key, href, ic]) => {
+          const active = path === href;
+          return h(
+            'a',
+            { href: `#${href}`, 'data-part': 'nav-link', 'data-active': active ? 'true' : null, 'aria-current': active ? 'page' : null },
+            icon(ic),
+            h('span', { 'data-part': 'nav-label' }, t(`nav.${key}`)),
+          );
+        }),
+      ]).filter((n) => n !== null),
+    );
+  }
+
+  // desktop app without a title bar: the brand gives way to close and full screen while the pointer is on it
+  const own = window.ezaiDesktop?.window;
+  /**
+   * @param {string} part
+   * @param {string} key
+   * @param {() => void} fn
+   */
+  const winBtn = (part, key, fn) => h('button', { type: 'button', 'data-part': part, 'aria-label': t(key), title: t(key), onclick: fn });
+  const head = own
+    ? h(
+        'div',
+        { 'data-part': 'brand-cell' },
+        brand,
+        h(
+          'div',
+          { 'data-part': 'frame-buttons' },
+          winBtn('window-close', 'window.close', own.close),
+          winBtn('window-zoom', 'window.fullscreen', own.fullscreen),
+        ),
+      )
+    : brand;
+  if (own) document.documentElement.dataset.chrome = 'own';
+  el.replaceChildren(head, nav);
+  top.append(tabs, end);
+  // the new-session button closes the tab capsule; on a phone it is the first row of the drawer
+  const narrow = matchMedia('(max-width: 767px)');
+  const place = () => {
+    if (narrow.matches) head.after(create);
+    else tabs.append(create);
+  };
+  narrow.addEventListener('change', place);
+  place();
+  // a mouse wheel moves the tab strip sideways
+  tabs.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || list.scrollWidth <= list.clientWidth) return;
+      e.preventDefault();
+      moved = true;
+      list.scrollLeft += e.deltaY;
+    },
+    { passive: false },
+  );
+  // tabs that run off the strip fade out at that edge instead of being cut mid-letter
+  const fade = () => {
+    const max = list.scrollWidth - list.clientWidth;
+    list.dataset.fade = max <= 1 ? '' : `${list.scrollLeft > 1 ? 's' : ''}${list.scrollLeft < max - 1 ? 'e' : ''}`;
+  };
+  list.addEventListener('scroll', fade, { passive: true });
+  // keep the open session whole inside the strip, clear of the faded edges; a route swaps the account chip within
+  // one frame, which no resize observer sees, hence the second look a frame later
+  const reveal = () => {
+    const a = list.querySelector('[data-part="session-item"][data-active="true"]');
+    if (a) {
+      const lr = list.getBoundingClientRect(),
+        ar = a.getBoundingClientRect(),
+        max = list.scrollWidth - list.clientWidth;
+      /** @param {'s' | 'e'} side */
+      const edge = (side) =>
+        (side === 's' ? list.scrollLeft + (ar.left - lr.left) <= 1 : list.scrollLeft + (ar.right - lr.left) >= list.scrollWidth - 1)
+          ? 0
+          : 32;
+      if (ar.left < lr.left + edge('s')) list.scrollLeft = Math.max(0, list.scrollLeft + ar.left - lr.left - edge('s'));
+      else if (ar.right > lr.right - edge('e')) list.scrollLeft = Math.min(max, list.scrollLeft + ar.right - lr.right + edge('e'));
+    }
+    fade();
+  };
+  const resized = new ResizeObserver(reveal);
+  resized.observe(list);
+  // a render follows the open session too, until the user moves the strip
+  let moved = false;
+  for (const ev of ['wheel', 'touchmove', 'pointerdown'])
+    list.addEventListener(
+      ev,
+      () => {
+        moved = true;
+      },
+      { passive: true },
+    );
+  const changed = new MutationObserver(() => (moved ? fade() : reveal()));
+  changed.observe(list, { childList: true, subtree: true });
+  renderList();
+  renderNav();
+  renderUpdate();
+  reveal();
+  const unsubscribe = ctx.state.subscribe(() => {
+    renderList();
+    renderUpdate();
+  });
+  const onRoute = () => {
+    moved = false;
+    renderList();
+    renderNav();
+    reveal();
+    requestAnimationFrame(reveal);
+  };
+  window.addEventListener('ez:route', onRoute);
+  return () => {
+    window.removeEventListener('ez:route', onRoute);
+    narrow.removeEventListener('change', place);
+    unsubscribe();
+    closeUpdate?.();
+    limits.dispose();
+    resized.disconnect();
+    changed.disconnect();
+  };
+}

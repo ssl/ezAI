@@ -1,0 +1,309 @@
+import { copyButton } from '../../core/copy.js';
+import { h, icon, t } from '../../core/ui.js';
+import { createLive, messageWrap, noteRow, renderMessageNodes, userBubble } from './message.js';
+import { createApprovalCard, createToolCard } from './toolcall.js';
+
+/**
+ * @param {SessionMessage} msg
+ * @param {string} joiner
+ */
+const textOf = (msg, joiner) =>
+  (msg.parts ?? [])
+    .filter((p) => p.type === 'text')
+    .map((p) => p.text)
+    .join(joiner);
+
+/** @typedef {import('./message.js').LiveBubble} LiveBubble */
+/** @typedef {import('./toolcall.js').ApprovalKind} ApprovalKind */
+/** @typedef {import('./toolcall.js').ApprovalExtra} ApprovalExtra */
+/**
+ * An own message that is shown but not yet confirmed by the daemon.
+ * @typedef {{ text: string, el: HTMLElement }} PendingMessage
+ */
+/** @typedef {ReturnType<typeof createTranscript>} Transcript */
+
+/**
+ * @param {object} deps
+ * @param {(node: HTMLElement) => HTMLElement} deps.append
+ * @param {(force?: boolean) => void} deps.scroll
+ * @param {() => boolean} deps.canRewind
+ * @param {(messageId: string) => void} deps.onRewind
+ * @param {(input: unknown) => void} deps.onToolInput
+ * @param {(aid: string, kind: ApprovalKind, extra?: ApprovalExtra) => Promise<void>} deps.onAnswer
+ */
+export function createTranscript({ append, scroll, canRewind, onRewind, onToolInput, onAnswer }) {
+  /** Ids of the messages on screen. @type {Set<string>} */
+  const seen = new Set();
+  /** Tool call id → card. @type {Map<string, import('./toolcall.js').ToolCard>} */
+  const cards = new Map();
+  /** Results that arrived before their tool call. @type {Map<string, MessagePartOf<'tool_result'>>} */
+  const orphans = new Map();
+  /** Message id → the bubble that is being streamed. @type {Map<string, LiveBubble>} */
+  const lives = new Map();
+  /** Approval id → card. @type {Map<string, import('./toolcall.js').ApprovalCard>} */
+  const approvals = new Map();
+  /** @type {PendingMessage[]} */
+  const pending = [];
+  /** Ids that were on screen before the last reset, kept while own messages wait for their confirmation. @type {Set<string>} */
+  let before = new Set();
+  let disposed = false;
+
+  /**
+   * Null when the card is already shown.
+   * @param {MessagePartOf<'tool_use'>} part
+   */
+  function ensureCard(part) {
+    onToolInput(part.input);
+    if (cards.has(part.toolUseId)) return null;
+    const card = createToolCard(part);
+    cards.set(part.toolUseId, card);
+    const early = orphans.get(part.toolUseId);
+    if (early) {
+      card.setResult(early);
+      orphans.delete(part.toolUseId);
+    }
+    return card.el;
+  }
+  /** @param {MessagePartOf<'tool_result'>} part */
+  function attachResult(part) {
+    const card = cards.get(part.toolUseId);
+    if (card) card.setResult(part);
+    else orphans.set(part.toolUseId, part);
+  }
+  /**
+   * Parts produced inside a subagent go into the card of the Task/Agent tool that started it.
+   * @param {MessagePart} part
+   */
+  function subPart(part) {
+    if (part.type === 'tool_result') {
+      attachResult(part);
+      return;
+    }
+    /** @type {HTMLElement | null} */
+    let node = null;
+    if (part.type === 'tool_use') node = ensureCard(part);
+    else if (part.type === 'text' && part.text?.trim()) node = h('div', { 'data-part': 'subagent-text' }, part.text);
+    if (!node) return;
+    const parent = part.parentToolUseId ? cards.get(part.parentToolUseId) : null;
+    if (parent) parent.addStep(node);
+    else append(node);
+  }
+  const handlers = { toolUse: ensureCard, toolResult: attachResult, subPart };
+
+  /**
+   * @param {HTMLElement} wrap
+   * @param {string} messageId
+   */
+  function addRewind(wrap, messageId) {
+    if (!canRewind() || wrap.querySelector('[data-part="rewind"]')) return;
+    wrap.append(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ez-btn',
+          'data-variant': 'ghost',
+          'data-size': 'icon',
+          'data-part': 'rewind',
+          title: t('session.rewind.title'),
+          'aria-label': t('session.rewind.title'),
+          onclick: () => onRewind(messageId),
+        },
+        icon('undo'),
+      ),
+    );
+  }
+  /**
+   * @param {HTMLElement} wrap
+   * @param {SessionMessage} msg
+   */
+  function addCopy(wrap, msg) {
+    if (msg.role !== 'assistant' || wrap.querySelector('[data-part="msg-copy"]')) return;
+    const text = textOf(msg, '\n\n').trim();
+    if (text) wrap.append(copyButton({ text, iconOnly: true, variant: 'ghost', part: 'msg-copy' }));
+  }
+
+  /**
+   * @param {SessionMessage} msg
+   * @param {LiveBubble | null} live the bubble this message was streamed into
+   */
+  function render(msg, live) {
+    const nodes = renderMessageNodes(msg, handlers);
+    if (live) {
+      live.wrap.replaceChildren(...nodes);
+      live.wrap.dataset.id = msg.id;
+      addCopy(live.wrap, msg);
+      return;
+    }
+    // tool cards are rows of their own; text bubbles get a message wrapper
+    for (const node of nodes) {
+      if (node.dataset?.part === 'tool-call') {
+        append(node);
+        continue;
+      }
+      const wrap = append(messageWrap(msg, [node]));
+      if (msg.role === 'user') addRewind(wrap, msg.id);
+      addCopy(wrap, msg);
+    }
+  }
+
+  /**
+   * A message that cannot be rendered becomes a line saying so, so the rest of the conversation still appears.
+   * @param {SessionMessage} msg
+   * @param {LiveBubble | null} live
+   */
+  function show(msg, live) {
+    try {
+      render(msg, live);
+    } catch (e) {
+      console.error('message could not be rendered', msg.id, e);
+      append(noteRow(t('session.error.render'), 'error'));
+    }
+  }
+
+  /**
+   * The daemon confirms a message already shown as pending: that bubble is marked instead of adding one.
+   * @param {SessionMessage} msg
+   */
+  function confirmPending(msg) {
+    const text = textOf(msg, '\n');
+    const confirmed = pending.find((p) => p.text === text);
+    if (!confirmed) return false;
+    pending.splice(pending.indexOf(confirmed), 1);
+    const { el } = confirmed;
+    el.dataset.pending = 'false';
+    el.dataset.id = msg.id;
+    addRewind(el, msg.id);
+    renderMessageNodes(msg, { toolUse: () => null, toolResult: attachResult });
+    return true;
+  }
+
+  return {
+    /** @param {SessionMessage} msg */
+    history(msg) {
+      seen.add(msg.id);
+      // a message that is new since the reset and reads like a waiting one is that one, confirmed while the connection was away
+      if (msg.role === 'user' && pending.length && !before.has(msg.id)) {
+        const text = textOf(msg, '\n');
+        const at = pending.findIndex((p) => p.text === text);
+        if (at >= 0) pending.splice(at, 1);
+      }
+      show(msg, null);
+    },
+
+    /** @param {SessionMessage} msg */
+    message(msg) {
+      if (seen.has(msg.id)) return;
+      seen.add(msg.id);
+      if (msg.role === 'user' && confirmPending(msg)) return;
+      if (msg.role === 'assistant') {
+        const live = lives.get(msg.id) ?? (lives.size === 1 ? [...lives.values()][0] : null);
+        if (live) {
+          lives.delete(live.id);
+          live.drain(() => {
+            if (disposed) return;
+            live.dispose();
+            show(msg, live);
+            scroll();
+          });
+          return;
+        }
+      }
+      show(msg, null);
+    },
+
+    /** @param {ClientEvents['session.delta']} e */
+    delta(e) {
+      // a delta held back while the history loaded can belong to a message the history already shows
+      if (seen.has(e.messageId)) return;
+      let live = lives.get(e.messageId);
+      if (!live) {
+        live = createLive(e.messageId);
+        lives.set(e.messageId, live);
+        append(live.wrap);
+      }
+      live.push(e.part, e.text, () => scroll());
+    },
+
+    /** @param {MessagePart} part */
+    tool(part) {
+      if (part.parentToolUseId) {
+        subPart(part);
+        return;
+      }
+      if (part.type === 'tool_result') {
+        attachResult(part);
+        return;
+      }
+      if (part.type !== 'tool_use') return;
+      const node = ensureCard(part);
+      if (node) append(node);
+    },
+
+    /** @param {PendingApproval} e */
+    approval(e) {
+      if (approvals.has(e.aid)) return;
+      /** @param {unknown} input */
+      const create = (input) =>
+        createApprovalCard({
+          tool: e.tool,
+          input,
+          remember: e.remember,
+          url: e.url,
+          onAnswer: (kind, extra) => onAnswer(e.aid, kind, extra),
+        });
+      let card;
+      try {
+        card = create(e.input);
+      } catch (err) {
+        // a question that cannot be drawn must still be answerable, or the session waits forever
+        console.error('approval could not be rendered', e.aid, err);
+        card = create({});
+      }
+      approvals.set(e.aid, card);
+      append(card.el);
+    },
+    settleApprovals() {
+      for (const card of approvals.values()) card.finish('resolved');
+    },
+
+    /**
+     * Returns the entry to pass to `dropPending` when sending fails.
+     * @param {string} text
+     * @param {ImagePayload[]} [images]
+     * @returns {PendingMessage}
+     */
+    addPending(text, images) {
+      const entry = { text, el: append(userBubble(text, true, images)) };
+      pending.push(entry);
+      return entry;
+    },
+    /** @param {PendingMessage} entry */
+    dropPending(entry) {
+      const at = pending.indexOf(entry);
+      if (at >= 0) pending.splice(at, 1);
+      entry.el.remove();
+    },
+
+    /** After the history is drawn again: own messages the daemon has not confirmed go back at the end. */
+    showPending() {
+      before = new Set();
+      for (const entry of pending) append(entry.el);
+    },
+
+    /** Forgets what is on screen; own messages still waiting for their confirmation are kept for `showPending`. */
+    reset() {
+      for (const live of lives.values()) live.dispose();
+      before = pending.length ? new Set(seen) : new Set();
+      seen.clear();
+      cards.clear();
+      orphans.clear();
+      lives.clear();
+      approvals.clear();
+    },
+    dispose() {
+      disposed = true;
+      for (const live of lives.values()) live.dispose();
+    },
+  };
+}

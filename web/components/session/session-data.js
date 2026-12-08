@@ -1,0 +1,100 @@
+// What a session view knows. Its parts read it; only ../session.js writes it.
+import { usable } from '../../core/accounts-data.js';
+import { headlineWindow, pct, relReset, shownWindows, windowLabel } from '../../core/limits.js';
+import { commandList } from './commands.js';
+
+/** @typedef {ReturnType<typeof createSessionData>} SessionData */
+
+/** @param {() => Profile[]} profiles */
+export function createSessionData(profiles) {
+  /** Null until the first load; never null again after that. @type {Session | null} */
+  let session = null;
+  /** The status before the last change of the session. @type {SessionStatus} */
+  let prevStatus = 'idle';
+  /** @type {ModelOption[]} */
+  let models = [];
+  /** @type {ProfileLimits[]} */
+  let limits = [];
+  /** @type {CommandInfo[]} */
+  let customCommands = [];
+  /** @type {SessionGoal | null} */
+  let goal = null;
+  /** @type {import('./header.js').SessionUsage} */
+  const usage = { in: 0, out: 0, cost: 0 };
+
+  /** @param {string | null | undefined} pid */
+  const profileOf = (pid) => profiles().find((p) => p.id === pid);
+  const isClaude = () => session?.kind === 'code' && profileOf(session.profileId)?.type === 'claude';
+  const ownWindows = () => limits.find((l) => l.profileId === session?.profileId)?.windows;
+
+  return {
+    get session() {
+      return session;
+    },
+    get prevStatus() {
+      return prevStatus;
+    },
+    get models() {
+      return models;
+    },
+    get goal() {
+      return goal;
+    },
+    /** Tokens and cost counted since the history was loaded. */
+    usage,
+    /** @param {Session} next */
+    setSession(next) {
+      prevStatus = session?.status ?? next.status;
+      session = next;
+    },
+    /** @param {ModelOption[]} next */
+    setModels(next) {
+      models = next;
+    },
+    /** @param {ProfileLimits[]} next */
+    setLimits(next) {
+      limits = next;
+    },
+    /** @param {ProfileLimits} own */
+    setLimitsOf({ profileId, windows }) {
+      limits = [...limits.filter((l) => l.profileId !== profileId), { profileId, windows }];
+    },
+    /** @param {CommandInfo[]} next */
+    setCustomCommands(next) {
+      customCommands = next;
+    },
+    /** @param {SessionGoal | null | undefined} next */
+    setGoal(next) {
+      goal = next ?? null;
+    },
+    /** @param {{ inputTokens?: number | null, outputTokens?: number | null, costUsd?: number | null }} e */
+    addUsage(e) {
+      usage.in += e.inputTokens ?? 0;
+      usage.out += e.outputTokens ?? 0;
+      usage.cost += e.costUsd ?? 0;
+    },
+    resetUsage() {
+      usage.in = 0;
+      usage.out = 0;
+      usage.cost = 0;
+    },
+
+    profiles,
+    profileOf,
+    running: () => session?.status === 'running' || session?.status === 'waiting_approval',
+    isClaude,
+    /** @returns {LimitsMap} */
+    limitMap: () => new Map(limits.map((l) => [l.profileId, l.windows])),
+    ownWindows,
+    otherUsable: () => profiles().filter((p) => p.id !== session?.profileId && usable(p)),
+    commands: () => commandList({ claude: isClaude(), custom: customCommands }),
+    /** Every limit window of the account of this session, one per line. */
+    limitTitle() {
+      const windows = ownWindows() ?? [];
+      if (headlineWindow(windows)?.utilization == null) return '';
+      return shownWindows(windows)
+        .map((w) => `${windowLabel(w.key)}: ${pct(w.utilization)} (${relReset(w.resetsAt)})`)
+        .join('\n');
+    },
+  };
+}

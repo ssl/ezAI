@@ -1,0 +1,178 @@
+[data-part="ollama-setup"] {
+  display: grid;
+  gap: var(--ez-s3);
+  justify-items: start;
+}
+[data-part="models-down"] p {
+  margin: 0;
+}
+[data-part="cmd-row"] {
+  display: flex;
+  align-items: center;
+  gap: var(--ez-s3);
+  width: fit-content;
+  max-width: 100%;
+  background: var(--ez-surface-2);
+  padding: 4px 4px 4px var(--ez-s3);
+  border-radius: var(--ez-radius-lg);
+}
+[data-part="models-down-cmd"] {
+  font-family: var(--ez-font-mono);
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text);
+}
+[data-part="ollama-manual"] {
+  display: grid;
+  gap: var(--ez-s2);
+  padding-top: var(--ez-s3);
+  border-top: 1px solid var(--ez-border);
+}
+[data-part="ollama-manual"] p {
+  margin: 0;
+}
+[data-part="ollama-setup-log"] {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--ez-s2) var(--ez-s3);
+  background: var(--ez-well);
+  box-shadow: inset 0 0 0 1px var(--ez-border);
+  border-radius: var(--ez-radius);
+  font: 400 var(--ez-fs-xs) / 20px var(--ez-font-mono);
+  color: var(--ez-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-part="ollama-setup-error"]:empty {
+  display: none;
+}
+[data-part="models-table-wrap"] {
+  overflow-x: auto;
+}
+[data-part="pull-item-head"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ez-s1) var(--ez-s3);
+  min-width: 0;
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text-muted);
+}
+[data-part="pull-item-head"] strong {
+  color: var(--ez-text);
+}
+[data-part="pull-item-head"] strong {
+  white-space: nowrap;
+}
+[data-part="pull-item-head"] [data-part="pull-status"] {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-part="pull-item"][data-state="error"] [data-part="pull-bar"] {
+  display: none;
+}
+[data-part="pull-bar"] {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--ez-accent);
+}
+[data-part="pull-item"][data-state="done"] [data-part="pull-status"] {
+  color: var(--ez-success);
+}
+@media (max-width: 767px) {
+  [data-part="models-table"] thead {
+    display: none;
+  }
+  [data-part="models-table"] tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--ez-border);
+  }
+  [data-part="models-table"] td {
+    border: 0;
+    padding: 0;
+  }
+  [data-part="models-table"] td[data-label]:not(:first-child)::before {
+    content: attr(data-label) ": ";
+    color: var(--ez-text-faint);
+  }
+  [data-part="models-table"] td:first-child,
+  [data-part="models-table"] td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 768px) {
+  [data-part="models-table"] td:not(:first-child),
+  [data-part="models-table"] th {
+    white-space: nowrap;
+  }
+  [data-part="models-table"] td:last-child {
+    width: 1%;
+  }
+}
+/* the section hairline closes the table: its last row draws none of its own */
+[data-part="models-table"] tbody tr:last-child,
+[data-part="models-table"] tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+[data-part="models-summary"]:empty {
+  display: none;
+}
+[data-part="models-table-wrap"] {
+  border-top: 1px solid var(--ez-border);
+}
+[data-part="model-loaded"] {
+  white-space: nowrap;
+}
+/* downloads */
+[data-part="pull-list"] {
+  display: grid;
+  border-top: 1px solid var(--ez-border);
+}
+[data-part="pull-item"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ez-s2) var(--ez-s3);
+  padding: var(--ez-s3) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="pull-item"]:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+[data-part="pull-item"] [data-part="pull-bar"] {
+  grid-column: 1 / -1;
+}
+[data-part="pull-item"][data-state="error"] [data-part="pull-status"] {
+  color: var(--ez-danger);
+}
+/* download sheet */
+[data-part="pull-hint"] {
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text-muted);
+  line-height: 1.5;
+}
+[data-part="pull-suggestions"] {
+  display: grid;
+  gap: var(--ez-s2);
+}
+[data-part="pull-suggestions"] > span {
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-faint);
+}
+[data-part="pull-chips"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ez-s1);
+}
+@media (max-width: 767px) {
+  [data-part="models-table"] [data-part="row-actions"] {
+    justify-content: flex-start;
+    margin: 0 0 0 -8px;
+  }
+}

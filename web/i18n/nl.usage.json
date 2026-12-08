@@ -1,0 +1,48 @@
+{
+  "usage-range": "Periode",
+  "usage-group": "Groeperen op",
+  "range": {
+    "today": "Vandaag",
+    "7d": "7 dagen",
+    "30d": "30 dagen"
+  },
+  "group": {
+    "profile": "Account",
+    "model": "Model",
+    "day": "Dag"
+  },
+  "col": {
+    "input": "Invoer",
+    "output": "Uitvoer",
+    "cacheRead": "Cache gelezen",
+    "cacheWrite": "Cache geschreven",
+    "turns": "Beurten"
+  },
+  "total": "Totaal",
+  "chart": "Tokens per groep (invoer + uitvoer)",
+  "empty": "Geen verbruik in deze periode.",
+  "note": "Tokens zoals de aanbieders ze doorgeven. Google geeft geen aantallen door.",
+  "limits": {
+    "resets": "reset {when}",
+    "resetUnknown": "reset onbekend",
+    "windows": {
+      "five_hour": "5 uur",
+      "seven_day": "7 dagen",
+      "seven_day_opus": "7 dagen Opus",
+      "seven_day_sonnet": "7 dagen Sonnet",
+      "seven_day_overage_included": "7 dagen (incl. overschrijding)",
+      "overage": "Overschrijding"
+    },
+    "past": "nu"
+  },
+  "tokens": "Tokens",
+  "sys": {
+    "title": "Deze computer",
+    "cpu": "Processor",
+    "mem": "Geheugen",
+    "models": "Lokale modellen in geheugen",
+    "noModels": "Geen lokaal model geladen.",
+    "cpuSub": "{cores} kernen, belasting {load}",
+    "memSub": "{used} van {total} in gebruik, ezAI zelf {daemon}"
+  }
+}

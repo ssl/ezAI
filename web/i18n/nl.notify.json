@@ -1,0 +1,15 @@
+{
+  "region": "Meldingen",
+  "dismiss": "Sluiten",
+  "open": "Sessie openen",
+  "enable": "Bureaubladmeldingen aanzetten",
+  "unknownSession": "Sessie",
+  "taskDone": "Taak afgerond",
+  "taskFailed": "Taak mislukt",
+  "approval": "Goedkeuring nodig",
+  "approvalBody": "{session} wil {tool} gebruiken",
+  "limit": "Gebruikslimiet bereikt",
+  "limitBody": "{session} is gestopt omdat de gebruikslimiet is bereikt",
+  "modelSwitched": "Model gewisseld: {from} → {to}",
+  "modelSwitchedBody": "Claude Code zette {session} na een weigering{category} op een ander model. Kies onderin een model om terug te wisselen."
+}

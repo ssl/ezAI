@@ -1,0 +1,252 @@
+[data-part="agents-error"]:empty,
+[data-part="agent-form-error"]:empty,
+[data-part="agents-summary"]:empty {
+  display: none;
+}
+[data-part="agents-error"],
+[data-part="agent-form-error"] {
+  margin: 0;
+  font-size: var(--ez-fs-sm);
+}
+[data-part="agents-intro"] {
+  margin: calc(var(--ez-s2) * -1) 0 0;
+  color: var(--ez-text-faint);
+  font-size: var(--ez-fs-sm);
+  max-width: 72ch;
+}
+[data-part="section-head"] h2 .ez-badge {
+  margin-left: var(--ez-s2);
+  vertical-align: 2px;
+}
+
+/* review */
+[data-part="review-list"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--ez-border);
+}
+[data-part="review-item"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ez-s2);
+  min-width: 0;
+  padding: var(--ez-s3) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="review-top"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ez-s2) var(--ez-s4);
+}
+[data-part="job-head"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ez-s2);
+  min-width: 0;
+}
+[data-part="job-result"] {
+  margin: 0;
+  font-size: var(--ez-fs-sm);
+  line-height: 1.55;
+  color: var(--ez-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 90ch;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-part="job-result"][data-open="true"] {
+  display: block;
+  max-height: 22em;
+  overflow-y: auto;
+  color: var(--ez-text);
+  padding: var(--ez-s3);
+  background: var(--ez-surface-2);
+  border-radius: var(--ez-radius);
+}
+[data-part="review-links"] {
+  display: flex;
+  align-items: center;
+  gap: var(--ez-s3);
+  font-size: var(--ez-fs-sm);
+}
+[data-part="job-more"] {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ez-text);
+  text-decoration: underline;
+  text-decoration-color: var(--ez-text-faint);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font: inherit;
+}
+[data-part="job-more"]:hover {
+  text-decoration: underline;
+}
+[data-part="job-more"]:focus-visible {
+  border-radius: 4px;
+}
+[data-part="job-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ez-s2);
+}
+[data-part="job-sendback"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ez-s2);
+}
+[data-part="job-sendback"] .ez-input {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+/* agents */
+[data-part="agents-list"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--ez-border);
+}
+[data-part="agent"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ez-s2);
+  min-width: 0;
+  padding: var(--ez-s4) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="agent-head"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ez-s1) var(--ez-s3);
+  min-height: 32px;
+}
+[data-part="agent-title"] {
+  display: flex;
+  align-items: center;
+  gap: var(--ez-s2) var(--ez-s3);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+[data-part="agent-role-text"] {
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text-muted);
+}
+[data-part="agent-tags"] {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ez-s1) var(--ez-s4);
+  flex-wrap: wrap;
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+}
+[data-part="agent-tags"] code {
+  font-family: var(--ez-font-mono);
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-part="agent-brief"] {
+  margin: 0;
+  font-size: var(--ez-fs-sm);
+  color: var(--ez-text-muted);
+  max-width: 80ch;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+[data-part="agent-head"] [data-part="agent-job-new"] {
+  margin-right: var(--ez-s1);
+}
+[data-part="agent"][data-status="paused"] [data-part="agent-name-text"] {
+  color: var(--ez-text-muted);
+}
+[data-part="job-form-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ez-s2);
+}
+
+/* jobs */
+[data-part="job-items"] {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--ez-s3);
+  display: grid;
+  border-left: 1px solid var(--ez-border-strong);
+}
+[data-part="job-item"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ez-s1) var(--ez-s3);
+  padding: var(--ez-s1) 0;
+  min-width: 0;
+  font-size: var(--ez-fs-sm);
+}
+[data-part="job-item"] .ez-badge {
+  min-width: 76px;
+}
+[data-part="job-title-text"] {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-part="job-error-text"] {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+[data-part="job-tools"] {
+  display: flex;
+  align-items: center;
+  gap: var(--ez-s2);
+  margin-left: auto;
+}
+[data-part="job-tools"] .ez-btn {
+  height: 28px;
+  min-height: 0;
+  padding: 0 var(--ez-s2);
+}
+[data-part="job-form"] {
+  display: grid;
+  gap: var(--ez-s2);
+  max-width: 640px;
+  margin: var(--ez-s2) 0;
+}
+
+@media (max-width: 767px) {
+  [data-part="agent-head"] > [data-part="row-actions"] {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin: 0 0 0 -8px;
+  }
+  [data-part="job-tools"] {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+[data-part="job-link"] {
+  text-decoration: none;
+  color: var(--ez-text);
+}
+[data-part="job-link"]:hover {
+  text-decoration: underline;
+}
+[data-part="job-link"]:focus-visible {
+  border-radius: 4px;
+}

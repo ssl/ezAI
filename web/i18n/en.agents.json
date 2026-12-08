@@ -1,0 +1,71 @@
+{
+  "add": "Add agent",
+  "edit": "Edit",
+  "delete": "Delete",
+  "pause": "Pause",
+  "resume": "Resume",
+  "confirmDelete": "Delete agent \"{name}\" and all its jobs?",
+  "intro": "Standing workers with their own role. They work through jobs one at a time; you approve the result.",
+  "empty": "An agent has a role and standing instructions, like a reviewer or a writer. Begin with Add agent, top right.",
+  "newTitle": "New agent",
+  "editTitle": "Edit agent",
+  "status": {
+    "idle": "Free",
+    "working": "Working",
+    "paused": "Paused"
+  },
+  "f": {
+    "name": "Name",
+    "namePlaceholder": "Reviewer",
+    "role": "Role",
+    "rolePlaceholder": "Code reviewer",
+    "instructions": "Instructions",
+    "instructionsPlaceholder": "How does this agent work? What does it look for, in what style, what does it never do?",
+    "profile": "Account",
+    "model": "Model",
+    "cwd": "Working folder",
+    "permissionMode": "Permissions",
+    "modeNote": "An agent works without you. With Ask it waits in its session for your approval per action.",
+    "instructionsHint": "Goes along with every job as the standing way of working."
+  },
+  "modes": {
+    "accept-edits": "Allow edits",
+    "plan": "Read only (plan)",
+    "ask": "Ask per action",
+    "bypass": "Allow everything"
+  },
+  "review": {
+    "title": "To review",
+    "approve": "Approve",
+    "revise": "Send back",
+    "send": "Send",
+    "note": "Feedback",
+    "notePlaceholder": "What should change?",
+    "noResult": "No report received.",
+    "more": "Show all",
+    "less": "Show less"
+  },
+  "jobs": {
+    "give": "Give a job",
+    "titleLabel": "Job",
+    "titlePlaceholder": "What should the agent do?",
+    "descLabel": "Details",
+    "descPlaceholder": "Extra context, files, what the result should be (optional)",
+    "create": "Start job",
+    "openSession": "Open session",
+    "retry": "Retry",
+    "delete": "Delete job",
+    "status": {
+      "todo": "Waiting",
+      "running": "Running",
+      "review": "To review",
+      "done": "Done",
+      "error": "Failed"
+    }
+  },
+  "listTitle": "Agents",
+  "summary": "{n} agents, {busy} working",
+  "create": "Create agent",
+  "deleteTitle": "Delete agent?",
+  "emptyTitle": "No agents yet"
+}

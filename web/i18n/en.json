@@ -1,0 +1,555 @@
+{
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "loading": "Loading…",
+    "retry": "Retry",
+    "close": "Close",
+    "discardTitle": "Discard changes?",
+    "discardText": "What you filled in has not been saved yet.",
+    "discard": "Discard"
+  },
+  "login": {
+    "label": "Access token",
+    "help": "Run `ezai token` in your terminal, or open the link `ezai start` prints.",
+    "submit": "Connect",
+    "empty": "Enter your token",
+    "invalid": "That token isn't valid.",
+    "unreachable": "The ezAI daemon isn't reachable."
+  },
+  "conn": {
+    "connecting": "Connecting…",
+    "closed": "Connection lost, retrying…",
+    "unauthorized": "Not authorized",
+    "idle": ""
+  },
+  "nav": {
+    "sidebar": "Navigation",
+    "menu": "Menu",
+    "new": "New session",
+    "session": "Session",
+    "new-session": "New session",
+    "files": "Files",
+    "models": "Models",
+    "agents": "Agents",
+    "routines": "Routines",
+    "usage": "Usage",
+    "settings": "Settings",
+    "accounts": "Subscriptions",
+    "update": "Update"
+  },
+  "sidebar": {
+    "sessions": "Sessions",
+    "navLabel": "Main navigation",
+    "empty": "No sessions yet",
+    "untitled": "Untitled",
+    "status": {
+      "running": "Running",
+      "waiting_approval": "Approval",
+      "limit_reached": "Limit"
+    },
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "earlier": "Earlier",
+    "archive": "Archive"
+  },
+  "newSession": {
+    "title": "What are we doing?",
+    "profile": "Profile",
+    "model": "Model",
+    "cwd": "Working directory",
+    "cwdPlaceholder": "~/Projects/...",
+    "cwdChip": "Pick a folder",
+    "cwdPath": "Path",
+    "cwdUp": "Parent folder",
+    "cwdFolders": "Folders",
+    "cwdUse": "Use this folder",
+    "cwdNoFolders": "No subfolders",
+    "permissionMode": "Permissions",
+    "mode": {
+      "ask": "Ask",
+      "accept-edits": "Accept edits",
+      "plan": "Plan",
+      "bypass": "Bypass (no prompts)"
+    },
+    "prompt": "Prompt",
+    "promptPlaceholder": "Ask something or describe the task…",
+    "promptRequired": "Enter a prompt first.",
+    "start": "Start",
+    "noToken": "This profile is not signed in. Sign it in under Subscriptions.",
+    "effort": "Effort",
+    "efforts": {
+      "default": "Default",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Max"
+    },
+    "modeShort": {
+      "ask": "Ask",
+      "accept-edits": "Auto-edit",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    },
+    "effortShort": "Effort"
+  },
+  "settings": {
+    "sections": {
+      "general": "General",
+      "about": "This installation",
+      "audit": "Audit log",
+      "appearance": "Appearance"
+    },
+    "language": "Language",
+    "languages": {
+      "nl": "Nederlands",
+      "en": "English"
+    },
+    "theme": "Theme",
+    "saved": "Saved",
+    "test": "Test",
+    "testing": "Testing...",
+    "testOk": "OK {model}",
+    "testFail": "Failed: {error}",
+    "version": "Version",
+    "versionLine": "{version} (protocol {protocol})",
+    "logout": "Log out",
+    "auditEmpty": "No audit entries",
+    "auditForbidden": "Your token is not allowed to view the audit log.",
+    "audit": {
+      "time": "Time",
+      "op": "Operation",
+      "summary": "Summary"
+    },
+    "accounts": {
+      "add": "Add subscription",
+      "relink": "Sign in again",
+      "remove": "Remove",
+      "relinkTitle": "Sign in again: {name}",
+      "color": "Colour",
+      "colorN": "Colour {n}",
+      "isolated": "Keep this subscription’s Claude settings and history separate",
+      "nameRequired": "Enter a name first.",
+      "start": "Get login link",
+      "starting": "Starting the login…",
+      "loginHint": "You sign in on claude.ai. The token lasts one year and is stored on this computer.",
+      "step1": "Open the link and sign in. For a second subscription, copy the link into a private window, otherwise you get the one you are already signed in to.",
+      "openLink": "Open login page",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "copyFailed": "Copying failed. Open the link instead.",
+      "code": "Code",
+      "step2": "Paste the code the login page shows.",
+      "finish": "Finish",
+      "checking": "Checking the code…",
+      "paste": "Or paste an existing token",
+      "token": "Setup token",
+      "tokenHint": "Made with “claude setup-token”.",
+      "tokenSave": "Save token",
+      "cancel": "Cancel",
+      "added": "Subscription {name} added.",
+      "relinked": "Subscription {name} signed in again.",
+      "removed": "Subscription {name} removed."
+    },
+    "profile": {
+      "label": "Name",
+      "env": "Environment variables",
+      "envHint": "One per line: NAME=value. No secrets; ANTHROPIC_*, HOME, PATH and tokens are not allowed.",
+      "dirs": "Extra directories",
+      "dirsHint": "One path per line, inside your file roots.",
+      "save": "Save",
+      "saved": "Saved.",
+      "envInvalid": "Invalid line: {line}",
+      "mcp": "MCP servers",
+      "mcpLoading": "Loading MCP status…",
+      "mcpNone": "No MCP servers configured.",
+      "mcpError": "MCP status unavailable: {error}"
+    },
+    "themeHint": "Your own themes live in the themes folder.",
+    "device": "This device",
+    "deviceHint": "Signing out clears the token in this browser. Accounts and sessions stay.",
+    "logoutTitle": "Sign out on this device?",
+    "logoutText": "You need the daemon token to sign in again.",
+    "auditLead": "The last 100 changes made through the daemon."
+  },
+  "session": {
+    "messages": "Messages",
+    "jump": "Jump to latest",
+    "queued": "Queued",
+    "image": "Image",
+    "thinking": "Thinking",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Failed",
+    "usage": "{in} in, {out} out",
+    "usageLabel": "Tokens in / out",
+    "noOtherProfiles": "No other profiles available.",
+    "status": {
+      "idle": "Idle",
+      "running": "Running",
+      "waiting_approval": "Waiting for approval",
+      "limit_reached": "Limit reached",
+      "error": "Error",
+      "done": "Done"
+    },
+    "actions": {
+      "label": "Session actions",
+      "interrupt": "Interrupt",
+      "rename": "Rename",
+      "transfer": "Transfer to profile…",
+      "handover": "Handover to profile…",
+      "archive": "Archive",
+      "unarchive": "Restore",
+      "delete": "Delete",
+      "closeProcess": "Close process",
+      "mcp": "MCP servers",
+      "export": "Export"
+    },
+    "rename": {
+      "title": "Rename session",
+      "label": "Title"
+    },
+    "delete": {
+      "confirm": "Permanently delete this session?"
+    },
+    "transfer": {
+      "title": "Transfer to profile",
+      "pick": "Pick the profile this session moves to. The conversation continues there; no copy is made.",
+      "warn": "Note: the prompt cache is lost. The first turn reprocesses the whole context on the {profile} profile.",
+      "warnText": "The conversation goes to {profile} ({provider}) as text. File contents from earlier steps are shortened and the first turn processes the whole text."
+    },
+    "handover": {
+      "title": "Handover to profile",
+      "pick": "Choose the profile that starts a new session with a summary of this one.",
+      "progress": "{profile} is writing the handover. This usually takes 10 to 30 seconds; then the new session opens."
+    },
+    "tool": {
+      "input": "Input",
+      "output": "Output",
+      "error": "Error",
+      "empty": "(empty)",
+      "details": "Details"
+    },
+    "approval": {
+      "title": "Approval for {tool}",
+      "waiting": "Waiting for approval",
+      "allow": "Allow",
+      "always": "Always allow {tool} this session",
+      "alwaysSite": "Always allow {site} this session",
+      "alwaysCommand": "Always allow “{command}” this session",
+      "alwaysCommandIn": "Always allow “{command}” in {folder} this session",
+      "alwaysProgram": "Always allow “{program} …” this session",
+      "alwaysPath": "Always allow {tool} in {path} this session",
+      "browserNavigate": "Open a web page",
+      "browserNewTab": "Open a new tab",
+      "deny": "Deny",
+      "allowed": "Allowed",
+      "denied": "Denied",
+      "resolved": "Resolved"
+    },
+    "limit": {
+      "title": "Usage limit reached",
+      "text": "The usage limit of {profile} is reached. Transfer the session or start a handover on another profile.",
+      "transfer": "Transfer to…",
+      "handover": "Handover to…",
+      "transferBest": "Continue on {profile}"
+    },
+    "composer": {
+      "label": "Message",
+      "placeholder": "Type a message… (Enter sends, Shift+Enter new line)",
+      "attach": "Add image",
+      "imagesIgnored": "This account's model gets the text only: the images are not sent along.",
+      "imagesSkipped": "Not added, too large or unreadable: {names}.",
+      "imagesMax": "A message takes at most {max} images; the rest were not added.",
+      "waiting": "Waiting for you",
+      "placeholderShort": "Type a message…",
+      "send": "Send",
+      "stop": "Stop"
+    },
+    "pill": {
+      "profile": "Profile",
+      "model": "Model",
+      "mode": "Permission mode",
+      "defaultModel": "default",
+      "effort": "Effort",
+      "modeNext": "from the next message",
+      "modeNextTitle": "This turn keeps {mode}; {next} applies from the next message."
+    },
+    "mode": {
+      "ask": "Ask",
+      "accept-edits": "Accept edits",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    },
+    "error": {
+      "generic": "Something went wrong.",
+      "load": "Failed to load session.",
+      "notFound": "Session not found.",
+      "render": "This message could not be shown."
+    },
+    "effort": {
+      "default": "Effort: default",
+      "low": "Effort: low",
+      "medium": "Effort: medium",
+      "high": "Effort: high",
+      "xhigh": "Effort: extra high",
+      "max": "Effort: max"
+    },
+    "context": {
+      "label": "Context",
+      "title": "Context fill: {used} of {window} tokens"
+    },
+    "subagent": {
+      "steps": "Subagent steps"
+    },
+    "tasks": {
+      "active": "{n} running",
+      "none": "No running tasks",
+      "total": "{n} total",
+      "stop": "Stop",
+      "background": "background",
+      "lastTool": "now: {tool}",
+      "tools": "{n} tools",
+      "status": {
+        "pending": "Pending",
+        "running": "Running",
+        "paused": "Paused",
+        "completed": "Done",
+        "failed": "Failed",
+        "stopped": "Stopped"
+      }
+    },
+    "closeProcess": {
+      "confirm": "{n} tasks are still running. They stop when the Claude Code process closes."
+    },
+    "working": {
+      "thinking": "Thinking",
+      "tool": "Running {tool}"
+    },
+    "elapsed": {
+      "seconds": "{s}s",
+      "minutes": "{m}m {s}s"
+    },
+    "targetRoom": "{name} ({free} free)",
+    "plan": {
+      "title": "Plan",
+      "approveAuto": "Approve, edit automatically",
+      "approveAsk": "Approve, ask for each action",
+      "reject": "Keep planning"
+    },
+    "ask": {
+      "title": "Claude has a question",
+      "other": "Or type your own answer…",
+      "submit": "Answer",
+      "cancel": "Skip",
+      "incomplete": "Answer every question first."
+    },
+    "suggest": {
+      "label": "Suggestions"
+    },
+    "cmd": {
+      "clear": "Start a new chat",
+      "model": "Pick the model",
+      "mode": "Pick the permission mode",
+      "effort": "Pick the thinking effort",
+      "rename": "Rename this chat",
+      "archive": "Archive or restore this chat",
+      "export": "Export this chat as Markdown",
+      "cost": "Usage and cost of this chat",
+      "mcp": "View and toggle MCP servers",
+      "help": "All commands",
+      "compact": "Summarise the conversation to free up room",
+      "context": "Show context usage",
+      "init": "Create CLAUDE.md for this project",
+      "command": "Custom command",
+      "skill": "Skill",
+      "goal": "Set a goal: Claude keeps working until the condition holds"
+    },
+    "rewind": {
+      "title": "Rewind files to here",
+      "running": "Stop the running turn first.",
+      "none": "Rewinding is not possible.",
+      "nothing": "No files changed since this message.",
+      "confirm": "Restore {n} file(s) to how they were at this message (+{add} −{del} lines)? The conversation itself stays.",
+      "do": "Rewind",
+      "done": "{n} file(s) restored."
+    },
+    "mcp": {
+      "none": "No MCP servers active.",
+      "notAlive": "Claude Code is not running for this chat yet. Send a message first.",
+      "enabled": "{name} enabled.",
+      "disabled": "{name} disabled.",
+      "status": {
+        "connected": "connected",
+        "failed": "failed",
+        "needs-auth": "needs sign-in",
+        "pending": "starting",
+        "disabled": "off"
+      }
+    },
+    "export": {
+      "you": "You",
+      "note": "Note",
+      "assistant": "Assistant"
+    },
+    "file": {
+      "noCwd": "This session has no folder; use a full path.",
+      "missing": "{path} does not exist."
+    },
+    "todo": {
+      "title": "Tasks",
+      "count": "{done} of {total} done"
+    }
+  },
+  "browser": {
+    "title": "Browser",
+    "toggle": "Show or hide the browser",
+    "hide": "Hide browser",
+    "url": "Address",
+    "urlPlaceholder": "Address or search",
+    "back": "Back",
+    "forward": "Forward",
+    "reload": "Reload",
+    "webTitle": "Watch along in the ezAI desktop app",
+    "webBody": "There Claude's browser sits in this side panel and you can click and log in yourself. In the web version Claude uses an invisible browser with its own cookies. Start the app on this Mac with:",
+    "bindError": "Could not connect the browser to Claude: {msg}",
+    "tabs": "Tabs",
+    "newTab": "New tab",
+    "closeTab": "Close tab",
+    "resize": "Drag to resize, double-click to reset"
+  },
+  "pane": {
+    "tabs": "Browser and open files",
+    "hide": "Hide side panel",
+    "closeFile": "Close {name}"
+  },
+  "model": {
+    "default": "Default",
+    "latest": "Latest version",
+    "none": "No models found"
+  },
+  "palette": {
+    "title": "Quick search",
+    "placeholder": "Find a screen or session",
+    "empty": "Nothing found",
+    "action": "Action",
+    "screen": "Screen"
+  },
+  "accounts": {
+    "title": "Your subscriptions",
+    "free": "{n}% free",
+    "localShort": "Local",
+    "notMeasuredShort": "Not measured",
+    "notReportedShort": "No figures",
+    "lead": "Every subscription with the room left on it.",
+    "ready": "signed in",
+    "signedOut": "not signed in",
+    "signIn": "Sign in",
+    "noLimit": "Local, no limit",
+    "notReported": "Google reports no usage",
+    "notMeasured": "Not measured yet",
+    "provider": "Provider",
+    "what": {
+      "claude": "Through Claude Code",
+      "chatgpt": "Through the Codex CLI",
+      "google": "Through the Antigravity CLI",
+      "ollama": "Models on this Mac"
+    },
+    "client": {
+      "claude": "Claude Code",
+      "chatgpt": "the Codex CLI",
+      "google": "the Antigravity CLI",
+      "ollama": "Ollama"
+    },
+    "installed": "installed",
+    "notInstalled": "not installed",
+    "install": "Install {client} on this computer first.",
+    "copyCommand": "Copy command",
+    "docs": "Instructions",
+    "namePlaceholder": {
+      "claude": "e.g. Work",
+      "chatgpt": "e.g. ChatGPT Plus",
+      "google": "e.g. Google",
+      "ollama": "e.g. Local"
+    },
+    "addAndSignIn": "Add and sign in",
+    "addLocal": "Add",
+    "signInHint": {
+      "chatgpt": "You sign in to ChatGPT. The Codex CLI keeps the login itself; ezAI gets no password or key.",
+      "google": "You sign in to Google. The Antigravity CLI keeps the login itself; ezAI gets no password or key.",
+      "ollama": "Uses the Ollama server on this computer. No sign-in needed."
+    },
+    "waiting": "Waiting for you to sign in…",
+    "openAndFinish": "Open the page and sign in. This panel closes by itself.",
+    "finishInBrowser": "Finish signing in in your browser. This panel closes by itself.",
+    "signedIn": "{name} is signed in.",
+    "googleOnce": "There can be one Google subscription: the Antigravity CLI keeps one login per computer user.",
+    "confirmRemove": {
+      "claude": "Remove subscription {name}? Its token is deleted from this computer. Conversations stay on disk, but you cannot continue them until you add a subscription with the same name.",
+      "chatgpt": "Remove subscription {name}? The Codex CLI signs this subscription out. Conversations stay in ezAI.",
+      "google": "Remove subscription {name}? The Antigravity CLI signs out, in your terminal too. Conversations stay in ezAI.",
+      "ollama": "Remove {name}? The models stay on this computer."
+    },
+    "running": "running",
+    "notRunning": "not running",
+    "startOllama": "Ollama does not answer. Start it, or install it first.",
+    "removeTitle": "Remove account?",
+    "manage": "Manage",
+    "loginTitle": "Sign-in",
+    "empty": "Connect Claude, ChatGPT or Google and start sessions on it. Begin with Add subscription, top right.",
+    "emptyTitle": "No subscriptions yet"
+  },
+  "routines": {
+    "scheduled": "Scheduled"
+  },
+  "usage": {
+    "note": "Tokens as the providers report them. Google reports no counts."
+  },
+  "window": {
+    "close": "Close window",
+    "fullscreen": "Full screen"
+  },
+  "update": {
+    "title": "Update ezAI",
+    "check": "Check for updates",
+    "checking": "Asking for the latest version…",
+    "apply": "Update",
+    "badge": "Update, {count} new",
+    "unchecked": "Not checked for updates yet.",
+    "upToDate": "ezAI is up to date.",
+    "behindOne": "1 change is ready to install.",
+    "behind": "{count} changes are ready to install.",
+    "more": "and {count} more",
+    "busy": "An update is being installed…",
+    "manualRestart": "The update is on disk, but ezAI still runs the old version. Restart ezAI to finish it.",
+    "unsupervised": "ezAI was not started with “ezai start”: if this update changes the background service, you restart it yourself afterwards.",
+    "restarting": "ezAI is updating and restarts, one moment…",
+    "lastUpdated": "Last updated {when}.",
+    "failed": "That did not work: {message}",
+    "state": {
+      "ok": "ezAI can update itself.",
+      "not_git": "This ezAI was not installed with git, so it cannot update itself.",
+      "no_origin": "This copy of ezAI does not know where it came from (no git remote called origin), so it cannot update itself.",
+      "dirty": "Files of ezAI itself were changed on this computer. An update would overwrite them, so nothing is updated until those changes are committed or undone.",
+      "diverged": "This copy of ezAI has changes of its own that are not in the official version, so it cannot move to the newest one."
+    },
+    "phase": {
+      "fetch": "Getting the new version…",
+      "merge": "Putting the new version in place…",
+      "install": "Installing what the new version needs…",
+      "preflight": "Trying out the new version…",
+      "rollback": "That did not work, going back to the previous version…",
+      "restart": "Restarting ezAI…"
+    },
+    "result": {
+      "updated": "The last update went well.",
+      "rolled_back": "The last update did not start, so ezAI went back to the previous version.",
+      "preflight_failed": "The last update did not pass its trial run, so nothing changed.",
+      "install_failed": "The last update could not be installed, so nothing changed.",
+      "rollback_failed": "The last update failed and going back failed too. ezAI needs a look by hand."
+    }
+  }
+}

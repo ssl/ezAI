@@ -1,0 +1,15 @@
+{
+  "region": "Notifications",
+  "dismiss": "Dismiss",
+  "open": "Open session",
+  "enable": "Enable desktop notifications",
+  "unknownSession": "Session",
+  "taskDone": "Task finished",
+  "taskFailed": "Task failed",
+  "approval": "Approval needed",
+  "approvalBody": "{session} wants to use {tool}",
+  "limit": "Usage limit reached",
+  "limitBody": "{session} stopped because the usage limit was reached",
+  "modelSwitched": "Model switched: {from} → {to}",
+  "modelSwitchedBody": "Claude Code switched {session} to another model after a refusal{category}. Pick a model at the bottom to switch back."
+}

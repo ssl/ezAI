@@ -1,0 +1,234 @@
+// Route /settings: appearance, this installation, and the log of changes.
+
+import { confirmDialog } from '../core/dialogs.js';
+import { errText } from '../core/errors.js';
+import { fmtDateTime } from '../core/format.js';
+import { selectField } from '../core/select.js';
+import { tokenStore } from '../core/store.js';
+import { h, t } from '../core/ui.js';
+
+/** @type {Pick<ThemeMeta, 'id' | 'name'>[]} */
+const FALLBACK_THEMES = [
+  { id: 'default-dark', name: 'default-dark' },
+  { id: 'default-light', name: 'default-light' },
+];
+
+/** @type {View} */
+export function settingsView(_params, outlet, ctx) {
+  ctx.setHeader(t('nav.settings'));
+  const { client, state } = ctx;
+  let alive = true;
+  const s = () => state.get().settings;
+
+  /**
+   * @param {string} key
+   * @param {HChild} lead
+   * @param {...HChild} nodes
+   */
+  const section = (key, lead, ...nodes) =>
+    h(
+      'section',
+      { 'data-part': 'page-section', 'data-section': key },
+      h(
+        'div',
+        { 'data-part': 'section-head' },
+        h('h2', { 'data-part': 'settings-heading' }, t(`settings.sections.${key}`)),
+        lead ? h('p', {}, lead) : null,
+      ),
+      h('div', { 'data-part': 'settings-body' }, ...nodes),
+    );
+  /**
+   * @param {string} label
+   * @param {string} id
+   * @param {HTMLElement} control
+   * @param {string | null} [hint]
+   */
+  const row = (label, id, control, hint = null) =>
+    h(
+      'div',
+      { 'data-part': 'settings-row' },
+      h(
+        'div',
+        { 'data-part': 'settings-row-text' },
+        h('label', { class: 'ez-label', for: id }, label),
+        hint ? h('p', { 'data-part': 'field-hint' }, hint) : null,
+      ),
+      control,
+    );
+
+  // general
+  const genErr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'settings-error' });
+  const genOk = h('p', { 'data-part': 'settings-saved', 'aria-live': 'polite' });
+  /** @param {Partial<Settings>} patch */
+  const save = async (patch) => {
+    genErr.textContent = '';
+    genOk.textContent = '';
+    try {
+      const next = await client.request('settings.update', patch);
+      state.set({ settings: next });
+      genOk.textContent = t('settings.saved');
+    } catch (e) {
+      genErr.textContent = errText(e);
+    }
+  };
+  const langSel = selectField({
+    id: 'set-lang',
+    'data-part': 'settings-language',
+    onchange: () => save({ language: /** @type {Settings['language']} */ (langSel.value) }),
+    options: ['nl', 'en'].map((l) => ({ value: l, label: t(`settings.languages.${l}`) })),
+    value: s().language,
+  });
+  const themeSel = selectField({ id: 'set-theme', 'data-part': 'settings-theme', onchange: () => save({ theme: themeSel.value }) });
+  /** @param {Pick<ThemeMeta, 'id' | 'name'>[]} list */
+  const fillThemes = (list) => {
+    const cur = s().theme;
+    const items = list.some((x) => x.id === cur) ? list : [...list, { id: cur, name: cur }];
+    themeSel.setOptions(items.map((x) => ({ value: x.id, label: x.name ?? x.id })));
+    themeSel.value = cur;
+  };
+  fillThemes(FALLBACK_THEMES);
+  client
+    .request('themes.list')
+    .then((l) => {
+      if (alive && Array.isArray(l) && l.length) fillThemes(l);
+    })
+    .catch(() => {});
+
+  // about
+  const aboutVer = h('span', { 'data-part': 'about-version' }, '…');
+  client
+    .request('hello')
+    .then((r) => {
+      aboutVer.textContent = t('settings.versionLine', { version: r.version, protocol: r.protocol });
+    })
+    .catch(() => {
+      aboutVer.textContent = '?';
+    });
+  const logout = h(
+    'button',
+    {
+      class: 'ez-btn',
+      'data-variant': 'danger',
+      type: 'button',
+      'data-part': 'logout',
+      onclick: async () => {
+        if (
+          !(await confirmDialog({
+            title: t('settings.logoutTitle'),
+            message: t('settings.logoutText'),
+            confirmLabel: t('settings.logout'),
+            danger: true,
+          }))
+        )
+          return;
+        tokenStore.clear();
+        location.reload();
+      },
+    },
+    t('settings.logout'),
+  );
+
+  // change log
+  const auditBox = h('div', { 'data-part': 'settings-audit' }, h('p', { class: 'ez-faint' }, t('common.loading')));
+  client
+    .request('audit.list', { limit: 100 })
+    .then((rows) => {
+      if (!alive) return;
+      if (!rows.length) {
+        auditBox.replaceChildren(h('p', { class: 'ez-faint' }, t('settings.auditEmpty')));
+        return;
+      }
+      auditBox.replaceChildren(
+        h(
+          'div',
+          { 'data-part': 'audit-scroll' },
+          h(
+            'table',
+            { class: 'ez-table' },
+            h(
+              'thead',
+              {},
+              h(
+                'tr',
+                {},
+                ['time', 'op', 'summary'].map((k) => h('th', {}, t(`settings.audit.${k}`))),
+              ),
+            ),
+            h(
+              'tbody',
+              {},
+              rows.map((r) =>
+                h(
+                  'tr',
+                  {},
+                  h(
+                    'td',
+                    { class: 'ez-mono' },
+                    fmtDateTime(r.at, {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    }),
+                  ),
+                  h('td', { class: 'ez-mono' }, r.op),
+                  h('td', {}, r.summary),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    })
+    .catch((/** @type {RequestError | null | undefined} */ e) => {
+      if (!alive) return;
+      auditBox.replaceChildren(
+        h(
+          'p',
+          { class: e?.code === 'forbidden' ? 'ez-faint' : 'ez-error' },
+          e?.code === 'forbidden' ? t('settings.auditForbidden') : errText(e),
+        ),
+      );
+    });
+
+  outlet.append(
+    h(
+      'div',
+      { 'data-part': 'page', 'data-page': 'settings' },
+      section(
+        'appearance',
+        genOk,
+        row(t('settings.language'), 'set-lang', langSel),
+        row(t('settings.theme'), 'set-theme', themeSel, t('settings.themeHint')),
+        genErr,
+      ),
+      section(
+        'about',
+        null,
+        h(
+          'div',
+          { 'data-part': 'settings-row' },
+          h('div', { 'data-part': 'settings-row-text' }, h('span', { class: 'ez-label' }, t('settings.version'))),
+          aboutVer,
+        ),
+        h(
+          'div',
+          { 'data-part': 'settings-row' },
+          h(
+            'div',
+            { 'data-part': 'settings-row-text' },
+            h('span', { class: 'ez-label' }, t('settings.device')),
+            h('p', { 'data-part': 'field-hint' }, t('settings.deviceHint')),
+          ),
+          logout,
+        ),
+      ),
+      section('audit', t('settings.auditLead'), auditBox),
+    ),
+  );
+
+  return () => {
+    alive = false;
+  };
+}
