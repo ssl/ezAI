@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!--
+    Source of icon.png, icon.icns and the favicons in web/: `npm run icons` (scripts/icons.mjs) derives them.
+    The plate is 824 px on a 1024 px canvas, the macOS icon grid. #mark-small sits on the 16 px grid of the plate
+    (51.5 units per pixel) and is used for favicons and the smallest icon sizes.
+  -->
+  <defs>
+    <linearGradient id="plate-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2b32"/>
+      <stop offset="1" stop-color="#15161a"/>
+    </linearGradient>
+  </defs>
+  <rect id="plate" x="100" y="100" width="824" height="824" rx="186" fill="url(#plate-fill)"/>
+  <rect id="rim" x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="4"/>
+  <g id="mark" fill="none" stroke-width="60">
+    <path d="M794 512A282 282 0 1 0 740.1 677.8" stroke="#8e0028"/>
+    <path d="M704 512A192 192 0 1 0 667.3 624.9" stroke="#d51644"/>
+    <path d="M614 512A102 102 0 1 0 594.5 572" stroke="#f66377"/>
+    <path d="M410 512H824" stroke="#edeef2"/>
+  </g>
+  <g id="mark-small" display="none" fill="none" stroke-width="103">
+    <path d="M821 512A309 309 0 1 0 755.5 702.2" stroke="#d51644"/>
+    <path d="M615 512A103 103 0 1 0 593.2 575.4" stroke="#f66377"/>
+    <path d="M409 512H872.5" stroke="#edeef2"/>
+  </g>
+</svg>
