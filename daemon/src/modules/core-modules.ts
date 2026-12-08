@@ -54,15 +54,9 @@ export const storeModule: Module = {
   },
 };
 
-/** The language of a fresh install follows the system locale; a stored setting wins. */
-export function defaultLanguage(env: NodeJS.ProcessEnv = process.env): Settings['language'] {
-  const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || '';
-  return locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
-}
-
 export function getSettings(app: App): Settings {
   const found = row<{ value: string }>(app.db, "SELECT value FROM kv WHERE key = 'settings'");
-  const s: Settings = { language: defaultLanguage(), theme: 'default-dark', approvalTimeoutSec: null };
+  const s: Settings = { language: 'en', theme: 'default-dark', approvalTimeoutSec: null };
   // the row is in the store every client can write to: only what is a setting, with a value it can have, is taken over
   const stored: unknown = found ? JSON.parse(found.value) : null;
   if (!isRecord(stored)) return s;

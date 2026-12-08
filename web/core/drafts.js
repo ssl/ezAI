@@ -3,6 +3,25 @@
 const DRAFT_KEY = 'ez.draft.';
 const TABS_KEY = 'ez.files.';
 const PANE_KEY = 'ez.pane.';
+const MESSAGE_KEY = 'ez.message.';
+
+/**
+ * Text typed into a message field and not sent yet; `key` is a session id, or 'new' for the new-session screen.
+ * @param {string} key
+ * @returns {string}
+ */
+export function readMessageDraft(key) {
+  const kept = read(MESSAGE_KEY + key);
+  return typeof kept === 'string' ? kept : '';
+}
+
+/**
+ * @param {string} key
+ * @param {string} text an empty or blank text removes the draft
+ */
+export function writeMessageDraft(key, text) {
+  write(MESSAGE_KEY + key, text.trim() ? text : null);
+}
 
 /** @param {string} sid */
 export const paneKey = (sid) => PANE_KEY + sid;
@@ -105,4 +124,5 @@ export function forgetSession(sid) {
   for (const path of readTabs(sid).paths) if (!elsewhere.has(path)) clearDraft(path);
   write(TABS_KEY + sid, null);
   write(paneKey(sid), null);
+  write(MESSAGE_KEY + sid, null);
 }

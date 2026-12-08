@@ -1,5 +1,6 @@
 import { hasEffort, kindsFor, takesImages, usable, watchLimits } from '../core/accounts-data.js';
 import { EFFORTS, MODES } from '../core/constants.js';
+import { readMessageDraft, writeMessageDraft } from '../core/drafts.js';
 import { errText } from '../core/errors.js';
 import { loadLast, saveLast } from '../core/last-choices.js';
 import { selectField } from '../core/select.js';
@@ -150,6 +151,7 @@ export function newSessionView(_params, outlet, ctx) {
     placeholder: t('newSession.promptPlaceholder'),
     'aria-label': t('newSession.prompt'),
   });
+  prompt.value = readMessageDraft('new');
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'ns-error' });
   const submit = h(
     'button',
@@ -186,6 +188,7 @@ export function newSessionView(_params, outlet, ctx) {
   /** @type {ReturnType<typeof attachInputExtras>} */
   let extras;
   prompt.addEventListener('input', () => {
+    writeMessageDraft('new', prompt.value);
     loadCommands();
     prompt.style.height = 'auto';
     prompt.style.height = `${Math.min(prompt.scrollHeight, 240)}px`;
@@ -343,6 +346,7 @@ export function newSessionView(_params, outlet, ctx) {
         ...(kind === 'code' ? { cwd: cwd.value.trim(), mode: permissionMode, effort } : {}),
       });
       extras.release(sent);
+      writeMessageDraft('new', '');
       navigate(`/s/${encodeURIComponent(s.id)}`);
     } catch (ex) {
       err.textContent = errText(ex);

@@ -87,6 +87,7 @@ export function sessionView(params, outlet, ctx) {
     onEffort: (anchor) => settings.effortMenu(anchor),
     onCycleMode: () => settings.cycleMode(),
     getCommands: () => data.commands(),
+    draftKey: id,
     searchFiles: (q) => (data.session?.cwd ? client.request('sessions.files', { id, q }).then((r) => r.files) : Promise.resolve([])),
   });
   const profileBtn = accountChip('profile-pill', (anchor) => {

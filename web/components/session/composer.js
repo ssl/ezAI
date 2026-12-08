@@ -1,4 +1,5 @@
 import { hasEffort, takesImages } from '../../core/accounts-data.js';
+import { readMessageDraft, writeMessageDraft } from '../../core/drafts.js';
 import { elapsed } from '../../core/format.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
@@ -13,6 +14,7 @@ import { attachInputExtras } from './input-extras.js';
  * @property {() => void} [onCycleMode] Shift+Tab
  * @property {() => import('./input-extras.js').SlashCommand[]} [getCommands]
  * @property {(q: string) => Promise<string[]>} [searchFiles]
+ * @property {string} [draftKey] where unsent text is kept, so it is still there after switching tabs
  */
 /**
  * @typedef {object} ComposerState
@@ -36,6 +38,7 @@ export function createComposer({
   onCycleMode,
   getCommands = () => [],
   searchFiles = async () => [],
+  draftKey = '',
 }) {
   const ta = h('textarea', {
     'data-part': 'composer-input',
@@ -180,6 +183,7 @@ export function createComposer({
    */
   const putBack = (text) => {
     ta.value = [text, ta.value].filter((part) => part.trim()).join('\n');
+    if (draftKey) writeMessageDraft(draftKey, ta.value);
     autosize();
     refreshSend();
   };
@@ -190,6 +194,7 @@ export function createComposer({
     if (text) pushHist(text);
     hpos = -1;
     ta.value = '';
+    if (draftKey) writeMessageDraft(draftKey, '');
     autosize();
     refreshSend();
     const ok = await onSend(text, extras.payload(sent));
@@ -200,6 +205,7 @@ export function createComposer({
     } else extras.release(sent);
   };
   ta.addEventListener('input', () => {
+    if (draftKey) writeMessageDraft(draftKey, ta.value);
     autosize();
     refreshSend();
   });
@@ -269,6 +275,10 @@ export function createComposer({
     if (running && !ta.value.trim() && !extras.hasImages()) onStop();
     else submit();
   });
+  if (draftKey) {
+    ta.value = readMessageDraft(draftKey);
+    queueMicrotask(autosize);
+  }
   refreshSend();
 
   return {

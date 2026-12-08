@@ -219,3 +219,19 @@ test('API account: Codex speaks only Responses, so there is no wire API to pick'
   await page.locator('[data-part="sheet-close"]').click();
   await removeAccount(page, 'e2e-wire');
 });
+
+test('the providers to add are a tidy list: one row each, all the same width', async ({ page }) => {
+  await page.goto('/#/accounts');
+  await page.locator('[data-part="account-add"]').click();
+  const options = page.locator('[data-part="provider-option"]');
+  await expect(options.first()).toBeVisible();
+  const boxes = await options.evaluateAll((els) =>
+    els
+      .map((el) => el.getBoundingClientRect())
+      .map((r) => ({ left: Math.round(r.left), width: Math.round(r.width), top: r.top, bottom: r.bottom })),
+  );
+  expect(boxes.length).toBeGreaterThan(3);
+  expect(new Set(boxes.map((b) => b.left)).size).toBe(1);
+  expect(new Set(boxes.map((b) => b.width)).size).toBe(1);
+  for (const [i, b] of boxes.entries()) if (i > 0) expect(b.top).toBeGreaterThanOrEqual(boxes[i - 1]?.bottom ?? 0);
+});

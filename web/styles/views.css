@@ -742,16 +742,24 @@ button.ez-select[aria-expanded="true"] {
     margin: 0 0 0 -8px;
   }
 }
+/* in the narrow sheet the providers are a list, one row each, so the count never leaves one alone */
 [data-part="sheet"] [data-part="provider-pick"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ez-s1);
 }
 [data-part="sheet"] [data-part="provider-option"] {
-  padding: var(--ez-s3);
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--ez-s3);
+  row-gap: 2px;
+  padding: var(--ez-s2) var(--ez-s3);
 }
-@media (max-width: 420px) {
-  [data-part="sheet"] [data-part="provider-pick"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
+[data-part="sheet"] [data-part="provider-option"] > span:not([data-missing]) {
+  grid-column: 1;
+}
+[data-part="sheet"] [data-part="provider-option"] > span[data-missing] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
 }
 
 /* the key of an API account: never shown, only replaced */

@@ -10,7 +10,6 @@ import { defaultConfig, ezaiHome, loadConfig, localUrl, parseConfig, saveConfig 
 import { migrate, openDb, rows } from '../src/core/db.ts';
 import { createSecrets } from '../src/core/secrets.ts';
 import { installCrashPolicy } from '../src/daemon.ts';
-import { defaultLanguage } from '../src/modules/core-modules.ts';
 import { text } from '../src/modules/sessions/texts.ts';
 import { closeCodeOf, connect, must, type RawReply, startTestDaemon, type TestDaemon } from './helpers.ts';
 
@@ -143,31 +142,20 @@ test('store.list takes the prefix literally: _, % and \\ are not wildcards', asy
   c.close();
 });
 
-test('the language of a fresh install follows the system locale and a stored setting wins', async () => {
-  assert.equal(defaultLanguage({ LANG: 'nl_NL.UTF-8' }), 'nl');
-  assert.equal(defaultLanguage({ LANG: 'en_US.UTF-8' }), 'en');
-  assert.equal(defaultLanguage({ LC_ALL: 'nl_BE', LANG: 'en_US.UTF-8' }), 'nl');
-  assert.equal(defaultLanguage({ LC_ALL: 'C', LANG: 'nl_NL.UTF-8' }), 'en');
-  assert.equal(defaultLanguage({}), 'en');
-
-  const saved = { LC_ALL: process.env.LC_ALL, LC_MESSAGES: process.env.LC_MESSAGES, LANG: process.env.LANG };
+test('a fresh install is in English, also on a Dutch system, until the user picks another language', async () => {
+  const saved = process.env.LANG;
   const c = await connect(td);
   try {
-    delete process.env.LC_ALL;
-    delete process.env.LC_MESSAGES;
-    process.env.LANG = 'en_US.UTF-8';
-    assert.equal((await c.request('settings.get')).language, 'en');
     process.env.LANG = 'nl_NL.UTF-8';
-    assert.equal((await c.request('settings.get')).language, 'nl');
-    const p = c.waitEvent('settings.updated');
-    await c.request('settings.update', { language: 'en' });
-    assert.equal((await p).settings.language, 'en');
     assert.equal((await c.request('settings.get')).language, 'en');
+    const p = c.waitEvent('settings.updated');
+    await c.request('settings.update', { language: 'nl' });
+    assert.equal((await p).settings.language, 'nl');
+    assert.equal((await c.request('settings.get')).language, 'nl');
+    await c.request('settings.update', { language: 'en' });
   } finally {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
+    if (saved === undefined) delete process.env.LANG;
+    else process.env.LANG = saved;
     c.close();
   }
 });
@@ -204,9 +192,9 @@ test('settings that someone wrote to the store by hand are only taken over where
       key: 'settings',
       value: { language: 'fr', theme: 7, approvalTimeoutSec: 'soon', defaultProfileId: 'x' },
     });
-    assert.deepEqual(await c.request('settings.get'), { language: defaultLanguage(), theme: 'default-dark', approvalTimeoutSec: null });
+    assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'default-dark', approvalTimeoutSec: null });
     await c.request('store.set', { key: 'settings', value: 'not an object' });
-    assert.deepEqual(await c.request('settings.get'), { language: defaultLanguage(), theme: 'default-dark', approvalTimeoutSec: null });
+    assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'default-dark', approvalTimeoutSec: null });
     await c.request('store.set', { key: 'settings', value: { language: 'en', theme: 'paper', approvalTimeoutSec: 30 } });
     assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'paper', approvalTimeoutSec: 30 });
   } finally {

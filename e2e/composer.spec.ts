@@ -199,3 +199,33 @@ test('new chat screen: custom commands show on the first slash', async ({ page }
   await page.locator('[data-part="ns-prompt"]').pressSequentially('/');
   await expect(page.locator('[data-part="suggest-item"]', { hasText: '/shipit' })).toBeVisible();
 });
+
+test('unsent text stays in its field when you leave a session or the new-session screen and come back', async ({ page }) => {
+  await page.goto('/#/new');
+  await page.locator('[data-part="ns-prompt"]').fill('half a thought');
+  await page.goto('/#/accounts');
+  await page.goto('/#/new');
+  await expect(page.locator('[data-part="ns-prompt"]')).toHaveValue('half a thought');
+
+  await choose(page, 'ns-profile', 'personal');
+  await setFolder(page, e2eInfo().work);
+  await page.locator('[data-part="ns-prompt"]').fill('drafts');
+  await page.locator('[data-part="ns-submit"]').click();
+  await expect(page).toHaveURL(/#\/s\//);
+  const session = page.url();
+  await page.goto('/#/new');
+  // what was sent is not kept as a draft
+  await expect(page.locator('[data-part="ns-prompt"]')).toHaveValue('');
+
+  await page.goto(session);
+  const ta = page.locator('[data-part="composer-input"]');
+  await ta.fill('reply in progress');
+  await page.goto('/#/accounts');
+  await page.goto(session);
+  await expect(ta).toHaveValue('reply in progress');
+  await expect(page.locator('[data-part="composer-send"]')).toBeEnabled();
+  await ta.press('Enter');
+  await page.goto('/#/accounts');
+  await page.goto(session);
+  await expect(ta).toHaveValue('');
+});
