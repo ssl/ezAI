@@ -2,6 +2,7 @@
 
 import type { BrowserService } from '../modules/browser.ts';
 import type { PreviewService } from '../modules/files.ts';
+import type { MemoryService } from '../modules/memory.ts';
 import type { ProfilesService } from '../modules/profiles.ts';
 import type { RoutinesService } from '../modules/routines.ts';
 import type { SessionsService } from '../modules/sessions.ts';
@@ -16,4 +17,5 @@ export interface Services {
   browser: BrowserService;
   preview: PreviewService;
   update: UpdateService;
+  memory: MemoryService;
 }

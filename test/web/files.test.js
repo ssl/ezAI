@@ -25,7 +25,14 @@ test('the answer for a folder the user already left does not replace the list of
     client,
     store: memoryStore(),
     state: createState(
-      /** @type {AppState} */ ({ profiles: [], sessions: [], settings: { language: 'en', theme: 't' }, update: null, updating: false }),
+      /** @type {AppState} */ ({
+        profiles: [],
+        sessions: [],
+        settings: { language: 'en', theme: 't' },
+        update: null,
+        updating: false,
+        memory: null,
+      }),
     ),
     config: {},
     reloadLanguage: async () => {},

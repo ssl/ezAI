@@ -442,6 +442,22 @@ export interface UsageRow {
   turns: number;
 }
 
+// memory
+/** Which accounts a memory block applies to: every account (also ones added later) or the listed profile ids. */
+export type MemoryScope = 'all' | string[];
+/** Text the user wants every session of the accounts in `scope` to know. */
+export interface MemoryBlock {
+  id: string;
+  title: string;
+  text: string;
+  enabled: boolean;
+  scope: MemoryScope;
+  /** Position in the list, 0 first; blocks are injected in this order. */
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // routines & tasks
 export interface Routine {
   id: string;

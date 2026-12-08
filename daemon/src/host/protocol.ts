@@ -321,6 +321,7 @@ const isTurnInput = obj<WireTurnInput>({
   prompt: isString,
   images: opt(list(isImage)),
   messageId: opt(isString),
+  memory: opt(isString),
   effort: among(EFFORTS),
   browser: isBoolean,
   autoAllowTools: opt(list(isString)),

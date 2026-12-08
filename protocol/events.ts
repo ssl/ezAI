@@ -4,6 +4,7 @@ import type {
   AgentJob,
   AgentTask,
   ErrorCode,
+  MemoryBlock,
   MessagePart,
   ModelPullProgress,
   PendingApproval,
@@ -68,6 +69,10 @@ export interface EventPayloads {
   'agent.deleted': { id: string };
   'agent.job': { job: AgentJob };
   'agent.jobDeleted': { id: string; agentId: string };
+
+  // memory
+  /** Every block, in order, after any change (also when a removed account left a block's scope). */
+  'memory.updated': { blocks: MemoryBlock[] };
 
   // settings
   'settings.updated': { settings: Settings };

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   AgentTask,
   Effort,
@@ -24,6 +25,8 @@ export interface TurnInput {
   images?: ImageData[];
   /** Also the Claude Code message uuid, the anchor for file rewind. */
   messageId?: string;
+  /** The user's memory blocks for this account, formatted (see modules/memory.ts); absent when none applies. */
+  memory?: string;
   /** SDK `effort` ('default' = leave unset). */
   effort: Effort;
   /** The side browser is exposed to Claude as mcp__browser__*. */
@@ -135,4 +138,14 @@ export function oneOffDeadline(ms: number): AbortSignal {
 /** The system prompt of chat sessions (no tools): API chats and Claude chats through the SDK. */
 export function chatSystemPrompt(now = new Date()): string {
   return `You are a helpful assistant in ezAI, a chat app. Answer in Markdown. Today is ${now.toISOString().slice(0, 10)}.`;
+}
+
+/** Part of a warm process's key: a new memory text starts a new process that resumes the conversation. */
+export function memoryKey(memory: string | undefined): string | null {
+  return memory ? createHash('sha256').update(memory).digest('hex').slice(0, 16) : null;
+}
+
+/** A system prompt with the user's memory after it. */
+export function withMemory(system: string, memory: string | undefined): string {
+  return memory ? `${system}\n\n${memory}` : system;
 }

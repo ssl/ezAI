@@ -75,6 +75,7 @@ function startTurn(
       const profile = profiles.get(cur.profileId);
       const browser = app.services.browser;
       const keepsProcess = ownsTranscript(ctx, cur);
+      const memory = app.services.memory?.textFor(cur.profileId);
       const input: TurnInput = {
         sid: id,
         kind: cur.kind,
@@ -85,6 +86,7 @@ function startTurn(
         prompt: !cur.sdkSessionId && keepsProcess ? primePrompt(store.messages(id), prompt) : prompt,
         ...(images?.length ? { images } : {}),
         ...(messageId ? { messageId } : {}),
+        ...(memory ? { memory } : {}),
         sdkSessionId: cur.sdkSessionId,
         configDir: profiles.configDirFor(cur.profileId),
         credentialVersion: profiles.credentialVersion(cur.profileId),

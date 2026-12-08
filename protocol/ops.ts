@@ -12,6 +12,7 @@ import type {
   HelloResult,
   LocalModel,
   McpServerInfo,
+  MemoryBlock,
   MessagePage,
   ModelOption,
   OllamaStatusResult,
@@ -68,6 +69,13 @@ export interface OpResults {
   'files.stat': FileEntry;
   /** `size` is the number of bytes written, `mtime` the new version of the file. */
   'files.write': { size: number; mtime: string };
+
+  'memory.create': MemoryBlock;
+  'memory.delete': Empty;
+  'memory.list': MemoryBlock[];
+  /** The whole list in its new order. */
+  'memory.reorder': MemoryBlock[];
+  'memory.update': MemoryBlock;
 
   'models.claude': ModelOption[];
   'models.delete': Empty;

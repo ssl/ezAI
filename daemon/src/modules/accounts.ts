@@ -449,6 +449,7 @@ export const accountsModule: Module = {
         saveConfig(app.config);
         app.db.prepare('DELETE FROM profile_limits WHERE profile_id = ?').run(id);
         app.bus.emit('profile.credentials', id);
+        app.bus.emit('profile.removed', id);
         await emitList();
         return {};
       },

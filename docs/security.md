@@ -98,6 +98,10 @@ Under `untrusted`, Codex asks for every file change and for every command it doe
 
 For Google, ezAI answers each permission request of the Antigravity CLI itself, so a mode change holds from the next request, also during a turn. The CLI only ever gets a one-off allow, also in `bypass`: a lasting one would stay with the CLI after you switch back to `ask`. When it offers no one-off allow, the request is cancelled, in `bypass` too. In `accept-edits`, ezAI accepts an edit without asking you only when every file it names lies inside the session's working folder (the path as written, as for ChatGPT), and asks about the rest, including an edit whose input names its files in a form ezAI cannot read. ezAI can only decide about actions the CLI actually asks permission for: what the CLI allows by its own settings runs without a question, also in plan mode.
 
+## Memory
+
+Memory blocks ([protocol](protocol.md), section 4.10) are instructions: every session of the accounts in a block's scope gets its text in the system prompt (Codex: developer instructions; Google: in front of the first prompt), in every permission mode, `bypass` included, also for routines, agents and tasks. The text goes to whatever provider runs those accounts, so keep secrets out of it. Editing memory needs scope `sessions`, like sending a prompt, since a client that can send prompts can already tell a session anything. The audit log records the title of a block that is made and the id of one that changes, never its text. For Codex, a session that has memory gets it instead of any `developer_instructions` set in that account's `config.toml`.
+
 ## Desktop app
 
 * **Permissions.** Electron grants a page every permission it asks for unless the app answers, so both kinds of page go through one policy (`allowPermission` in `desktop/guards.cjs`, installed as the request and the check handler in `desktop/main.cjs`). There is no prompt: what the policy does not allow is refused.

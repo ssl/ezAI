@@ -59,7 +59,7 @@ Maximum frame size is 8 MiB.
 
 ## 3. Scopes
 
-`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine and settings events use `sessions`, `models.pull` and `models.setup` use `models`. The tables below show the scope each op requires.
+`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory and settings events use `sessions`, `models.pull` and `models.setup` use `models`. The tables below show the scope each op requires.
 
 ## 4. Operations
 
@@ -315,6 +315,41 @@ While `update.apply` runs, until the restart that follows it, and for as long as
 
 On success `update.applied {rev, web, desktop, daemon}` says what changed. With `daemon: false` nothing restarts: a client reloads when `web` is true, the desktop app relaunches when `desktop` is true. With `daemon: true` the daemon restarts right after this event (the reply to `update.apply` comes first): the client waits for its reconnect, then does the same. If the new daemon does not come up the supervisor starts the old one again; `hello.rev` is then unchanged and `update.status` has `last.result: 'rolled_back'`.
 
+### 4.10 Memory (scope `sessions`)
+
+A memory block is text the user wants every session of some accounts to know, such as how to write commits. `MemoryBlock` is `{id, title, text, enabled, scope, order, createdAt, updatedAt}`; `scope` is `'all'` (every account, also ones added later) or a list of profile ids. Removing an account takes it out of every list (a list can end up empty: the block then applies to nobody), and clients get `memory.updated`.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `memory.list` | | `MemoryBlock[]` in order |
+| `memory.create` | `title` (1..200 chars), `text` (1..10000), `enabled?` (default true), `scope?` (default `'all'`) | `MemoryBlock`, last in the list |
+| `memory.update` | `id`, any create field | `MemoryBlock` |
+| `memory.delete` | `id` | `{}` |
+| `memory.reorder` | `ids`: every block id once, in the new order | `MemoryBlock[]` |
+
+Each op that changes something emits `memory.updated {blocks}` with the whole list. Errors: `not_found` for an unknown block or a profile id in `scope` that is no account; `bad_request` for a title or text that is empty after trimming, an empty `scope` list, more than 50 blocks or more than 40000 characters of text over all blocks, and `ids` that are not every block once. The audit log gets the title (cut at 80 characters), never the text.
+
+What a session is told is a header and each enabled block that applies to its account, in order:
+
+```text
+Memory from ezAI (set by the user):
+
+## Commits
+Always a short message, no description, no co-author. Never push yourself.
+```
+
+It is read at the start of every turn, so a change counts from the next message; a turn that is running keeps what it started with. Per engine:
+
+| Engine | How |
+| --- | --- |
+| Claude Code (Claude, Ollama and Anthropic-compatible API code) | `systemPrompt: {type: 'preset', preset: 'claude_code', append: <memory>, snapshot: false}`. Code sessions always run on Claude Code's own system prompt; `snapshot: false` keeps Claude Code from recording the prompt in the transcript, so a resumed session gets the current memory. The memory is part of what decides whether a warm process is reused: a changed memory starts a new process that resumes the conversation |
+| Claude chat (Agent SDK, no tools) | after the chat's short system prompt (`{type: 'custom', prompt, snapshot: false}`), with the same process rule |
+| Codex (ChatGPT, OpenAI-compatible API code) | `developerInstructions` on `thread/start` and `thread/resume` of the app-server; a changed memory starts a new Codex that resumes the thread with the new instructions. Codex may keep the earlier instructions in the thread's history, so text that was removed can still be in the earlier part of a conversation |
+| ACP (Google) | ACP has no system instructions: the first prompt each agent process gets starts with the memory between `<ezai-memory>` and `</ezai-memory>` lines; a changed memory starts a new process, whose first prompt carries it again |
+| Direct chat (API Anthropic and OpenAI, Ollama) | after the chat's system prompt (Anthropic `system`, OpenAI the first `system` message); Ollama chat, which has no system prompt of its own, gets the memory as its first `system` message |
+
+Handover documents, limit refreshes and model lists run without memory.
+
 ## 5. Events
 
 | Event | Scope | Payload |
@@ -337,6 +372,7 @@ On success `update.applied {rev, web, desktop, daemon}` says what changed. With 
 | `session.error` | sessions | `{sid, code: ErrorCode, message}` |
 | `session.deleted` | sessions | `{id}` |
 | `settings.updated` | sessions | `{settings}` |
+| `memory.updated` | sessions | `{blocks: MemoryBlock[]}` every block in order, after any change (also when a removed account left a block's scope) |
 | `update.progress` | sessions | `{phase: 'fetch'\|'merge'\|'install'\|'preflight'\|'rollback'\|'restart', message?}` a step of a running `update.apply` begins |
 | `update.applied` | sessions | `{rev, web, desktop, daemon}` an update is in place, see "4.9 Update" |
 | `update.status` | sessions | `UpdateStatus` (as the op `update.status` returns it): a check the daemon ran on its own found a different `state`, `rev` or `behind` than before |
@@ -370,6 +406,7 @@ With the fake engines every `code` session on a Claude or Ollama profile uses a 
 * A prompt containing `[limit]` emits `session.error {code:'limit_reached'}` and the status becomes `limit_reached`.
 * A prompt containing `[slow]` waits 300 ms between chunks (for interrupt tests).
 * A prompt containing `[long]` waits 1 s between chunks (for restart tests).
+* A prompt containing `[memory]` answers `Memory: <the memory it was given>` (`none` without one).
 
 `chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`).
 Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
@@ -395,7 +432,7 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 
 ## 8. One Claude Code process per session
 
-A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort or extra directories change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process. A chat session on a Claude account keeps a Claude Code process the same way (without tools), always inside the daemon; a daemon restart ends it and the next turn resumes the conversation.
+A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort, extra directories or the memory text (see 4.10) change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process. A chat session on a Claude account keeps a Claude Code process the same way (without tools), always inside the daemon; a daemon restart ends it and the next turn resumes the conversation.
 
 ## 9. Side browser
 

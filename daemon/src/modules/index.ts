@@ -4,6 +4,7 @@ import { agentsModule } from './agents.ts';
 import { browserModule } from './browser.ts';
 import { auditModule, settingsModule, storeModule } from './core-modules.ts';
 import { filesModule } from './files.ts';
+import { memoryModule } from './memory.ts';
 import { modelsModule } from './models.ts';
 import { profilesModule } from './profiles.ts';
 import { routinesModule } from './routines.ts';
@@ -20,6 +21,7 @@ export const MODULES: Module[] = [
   auditModule,
   profilesModule,
   accountsModule,
+  memoryModule,
   browserModule,
   sessionsModule,
   themesModule,

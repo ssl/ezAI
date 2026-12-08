@@ -1,6 +1,7 @@
 // Session view (route /s/:id): builds the parts in ./session/ and wires them together.
 
 import { closeAllDialogs, openMenu } from '../core/dialogs.js';
+import { blocksFor } from '../core/memory.js';
 import { h, t } from '../core/ui.js';
 import { accountChip, paintAccountChip } from './account-chip.js';
 import { modelLabel } from './model-picker.js';
@@ -167,6 +168,7 @@ export function sessionView(params, outlet, ctx) {
       ...headerNodes({
         session,
         goal: data.goal,
+        memory: blocksFor(state.get().memory, session.profileId).length,
         usageEl,
         paneOpen: sidePane.isOpen(),
         onTogglePane: () => sidePane.toggle(),

@@ -6,7 +6,7 @@ import { errText } from '../lib/errors.ts';
 import { isRecord } from '../lib/guards.ts';
 import { sse } from '../lib/sse.ts';
 import { looksLikeLimit } from './claude-sdk-mapping.ts';
-import { chatSystemPrompt, type Runtime, type TurnInput, type TurnSink, type UsageData } from './runtime.ts';
+import { chatSystemPrompt, type Runtime, type TurnInput, type TurnSink, type UsageData, withMemory } from './runtime.ts';
 import { messageText } from './transfer.ts';
 
 /** A reply that streams longer than this is stuck. */
@@ -123,7 +123,7 @@ export class ApiChatRuntime implements Runtime {
     if (signal.aborted) return;
     const t = await this.target(input.profileId, input.model);
     const turns = chatTurns(input.history, t.images, input.prompt);
-    const system = chatSystemPrompt();
+    const system = withMemory(chatSystemPrompt(), input.memory);
     const acc: Acc = {
       id: randomUUID(),
       text: '',

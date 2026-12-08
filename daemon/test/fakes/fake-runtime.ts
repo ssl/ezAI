@@ -23,7 +23,7 @@ function cwdSlug(cwd: string): string {
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [cost] reports a price with the usage.
+ * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [cost] reports a price with the usage.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -102,6 +102,11 @@ export class FakeRuntime implements Runtime {
 
     if (prompt.includes('[env]')) {
       await this.reply(input, sink, signal, JSON.stringify({ ...envReport(await input.env()), envModel: input.envModel ?? null }), delay);
+      return;
+    }
+
+    if (prompt.includes('[memory]')) {
+      await this.reply(input, sink, signal, `Memory: ${input.memory ?? 'none'}`, delay);
       return;
     }
 

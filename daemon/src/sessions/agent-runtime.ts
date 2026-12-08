@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { MessagePart, PermissionMode } from '../../../protocol/index.ts';
 import { processIdleMs } from './claude-runtime.ts';
-import type { Runtime, TurnInput, TurnSink } from './runtime.ts';
+import { memoryKey, type Runtime, type TurnInput, type TurnSink } from './runtime.ts';
 
 export interface AgentConnection {
   readonly closed: boolean;
@@ -66,7 +66,15 @@ export class AgentRuntime implements Runtime {
 
   async run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
-    const key = JSON.stringify([input.profileId, input.cwd, input.configDir, input.effort, input.credentialVersion ?? 0]);
+    // a new memory text restarts the agent, which hands it over again when it resumes the thread
+    const key = JSON.stringify([
+      input.profileId,
+      input.cwd,
+      input.configDir,
+      input.effort,
+      input.credentialVersion ?? 0,
+      memoryKey(input.memory),
+    ]);
     let slot = this.slots.get(input.sid);
     if (slot && (slot.key !== key || slot.conn.closed)) {
       this.close(input.sid);

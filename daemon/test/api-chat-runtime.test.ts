@@ -322,3 +322,42 @@ test('Ollama chat: a stop keeps what was shown', async () => {
   );
   assert.deepEqual(rec.usage, []);
 });
+
+const MEMORY = 'Memory from ezAI (set by the user):\n\n## Commits\nShort messages.';
+
+for (const protocol of ['anthropic', 'openai'] as const) {
+  test(`${protocol}: the memory goes after the chat's system prompt`, async () => {
+    const { sink } = recorder();
+    const from = fp.requests.length;
+    await new ApiChatRuntime(async () => target(protocol)).run(
+      input([msg('user', text('hi'))], { memory: MEMORY }),
+      sink,
+      new AbortController().signal,
+    );
+    const body = bodyOf(fp.requests[from]);
+    const system =
+      protocol === 'anthropic' ? String(body.system) : String(record((body.messages as unknown[])[0], 'system message').content);
+    assert.match(system, /^You are a helpful assistant in ezAI/);
+    assert.ok(system.endsWith(`\n\n${MEMORY}`), system);
+  });
+}
+
+test('Ollama chat: the memory is the first message, as the system prompt', async () => {
+  const sent: unknown[][] = [];
+  const ollama = {
+    async *chat(_model: string, messages: unknown[]): AsyncGenerator<ChatChunk> {
+      sent.push(messages);
+      yield { text: 'ok', done: true };
+    },
+  } as unknown as Ollama;
+  const { sink } = recorder();
+  await new OllamaChatRuntime(() => ollama).run(input([msg('user', text('hi'))], { memory: MEMORY }), sink, new AbortController().signal);
+  await new OllamaChatRuntime(() => ollama).run(input([msg('user', text('hi'))]), sink, new AbortController().signal);
+  assert.deepEqual(sent, [
+    [
+      { role: 'system', content: MEMORY },
+      { role: 'user', content: 'hi' },
+    ],
+    [{ role: 'user', content: 'hi' }],
+  ]);
+});

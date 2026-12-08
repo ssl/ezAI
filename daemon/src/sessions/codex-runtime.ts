@@ -233,6 +233,8 @@ class CodexConnection implements AgentConnection {
       approvalPolicy: policy.approvalPolicy,
       sandbox: policy.sandbox,
       ...(input.model && input.model !== 'default' ? { model: input.model } : {}),
+      // developer instructions of the thread; resume takes them as well, so a changed memory reaches a resumed thread
+      ...(input.memory ? { developerInstructions: input.memory } : {}),
     };
     try {
       if (input.sdkSessionId) {

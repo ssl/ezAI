@@ -32,6 +32,8 @@ type FileEntry = import('../../protocol/index.ts').FileEntry;
 type LocalModel = import('../../protocol/index.ts').LocalModel;
 type UsageRow = import('../../protocol/index.ts').UsageRow;
 type Routine = import('../../protocol/index.ts').Routine;
+type MemoryBlock = import('../../protocol/index.ts').MemoryBlock;
+type MemoryScope = import('../../protocol/index.ts').MemoryScope;
 type TaskInfo = import('../../protocol/index.ts').TaskInfo;
 type Agent = import('../../protocol/index.ts').Agent;
 type AgentJob = import('../../protocol/index.ts').AgentJob;
@@ -126,6 +128,8 @@ interface AppState {
   update: UpdateStatus | null;
   /** True while the daemon restarts for an update: a lost connection is expected then. */
   updating: boolean;
+  /** The user's memory blocks, in order; null until the daemon answered. */
+  memory: MemoryBlock[] | null;
 }
 type AppStateStore = StateStore<AppState>;
 

@@ -67,6 +67,21 @@ function goalPill(goal) {
   );
 }
 
+/**
+ * How many memory blocks this session's account is told, as a link to the memory page; nothing when none apply.
+ * @param {number} count
+ */
+export function memoryLink(count) {
+  if (!count) return null;
+  const label = t(count === 1 ? 'memory.appliesOne' : 'memory.appliesMany', { count });
+  return h(
+    'a',
+    { class: 'ez-pill', href: '#/memory', 'data-part': 'session-memory', 'aria-label': label, title: label },
+    icon('book'),
+    h('span', { 'data-part': 'session-memory-count', class: 'ez-mono' }, String(count)),
+  );
+}
+
 /** @param {SessionStatus} status */
 function statusBadge(status) {
   const tone = STATUS_TONES[status];
@@ -80,14 +95,15 @@ function statusBadge(status) {
 
 /**
  * `usageEl` is kept by the caller, so token counts can tick without a full repaint.
- * @param {{ session: Session, goal: SessionGoal | null | undefined, usageEl: HTMLElement, paneOpen: boolean, onTogglePane: () => void, onActions: (anchor: HTMLElement) => void }} view
+ * @param {{ session: Session, goal: SessionGoal | null | undefined, memory: number, usageEl: HTMLElement, paneOpen: boolean, onTogglePane: () => void, onActions: (anchor: HTMLElement) => void }} view
  * @returns {(HTMLElement | null)[]}
  */
-export function headerNodes({ session, goal, usageEl, paneOpen, onTogglePane, onActions }) {
+export function headerNodes({ session, goal, memory, usageEl, paneOpen, onTogglePane, onActions }) {
   return [
     session.cwd ? h('span', { 'data-part': 'session-cwd', class: 'ez-mono ez-muted', title: session.cwd }, shortPath(session.cwd)) : null,
     statusBadge(session.status),
     goalPill(goal),
+    memoryLink(memory),
     usageEl,
     contextMeter(session.context),
     session.browser

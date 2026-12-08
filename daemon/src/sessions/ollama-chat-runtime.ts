@@ -10,7 +10,7 @@ export class OllamaChatRuntime implements Runtime {
   }
 
   async run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
-    const messages: ChatMessage[] = [];
+    const messages: ChatMessage[] = input.memory ? [{ role: 'system', content: input.memory }] : [];
     for (const m of input.history) {
       let text = '';
       const images: string[] = [];

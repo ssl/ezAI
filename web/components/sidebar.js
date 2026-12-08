@@ -6,7 +6,7 @@ import { openPalette } from './palette.js';
 import { openUpdatePanel } from './update-panel.js';
 
 /**
- * Menu in three groups: the work itself, what feeds it (subscriptions, models, usage), then settings.
+ * Menu in three groups: the work itself, what feeds it (subscriptions, models, usage, memory), then settings.
  * @type {[key: string, href: string, icon: IconName][][]}
  */
 const NAV = [
@@ -19,6 +19,7 @@ const NAV = [
     ['accounts', '/accounts', 'users'],
     ['models', '/models', 'cpu'],
     ['usage', '/usage', 'chart'],
+    ['memory', '/memory', 'book'],
   ],
   [['settings', '/settings', 'settings']],
 ];

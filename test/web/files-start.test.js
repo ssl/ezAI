@@ -21,7 +21,14 @@ test('Files opens in the folder the last session was started in', async () => {
     client,
     store: memoryStore({ 'ui.last': { cwd: '/w/project', models: {} } }),
     state: createState(
-      /** @type {AppState} */ ({ profiles: [], sessions: [], settings: { language: 'en', theme: 't' }, update: null, updating: false }),
+      /** @type {AppState} */ ({
+        profiles: [],
+        sessions: [],
+        settings: { language: 'en', theme: 't' },
+        update: null,
+        updating: false,
+        memory: null,
+      }),
     ),
     config: {},
     reloadLanguage: async () => {},

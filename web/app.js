@@ -3,6 +3,7 @@
 import { accountsView } from './components/accounts-view.js';
 import { agentsView } from './components/agents.js';
 import { filesView } from './components/files.js';
+import { memoryView } from './components/memory.js';
 import { modelsView } from './components/models.js';
 import { newSessionView } from './components/new-session.js';
 import { mountNotifications } from './components/notifications.js';
@@ -55,6 +56,7 @@ async function boot() {
       settings: { language: 'en', theme: 'default-dark' },
       update: null,
       updating: false,
+      memory: null,
     }),
   );
 
@@ -114,6 +116,12 @@ async function boot() {
       .request('sessions.list')
       .then((sessions) => state.set({ sessions }))
       .catch(() => {});
+  const refreshMemory = () =>
+    client
+      .request('memory.list')
+      .then((memory) => state.set({ memory }))
+      .catch(() => {});
+  client.on('memory.updated', (e) => state.set({ memory: e.blocks }));
   client.on('session.updated', (e) =>
     state.set((s) => {
       const i = s.sessions.findIndex((x) => x.id === e.session.id);
@@ -177,8 +185,10 @@ async function boot() {
     refreshUpdate();
     refreshProfiles();
     refreshSessions();
+    refreshMemory();
   });
   await Promise.all([refreshProfiles(), refreshSessions()]);
+  refreshMemory();
 
   let routesSet = false;
   /** @type {(() => void)[]} listeners of the shell on screen, removed before it is drawn again */
@@ -259,6 +269,7 @@ async function boot() {
       route('/agents', (p, o) => agentsView(p, o, ctx));
       route('/routines', (p, o) => routinesView(p, o, ctx));
       route('/usage', (p, o) => usageView(p, o, ctx));
+      route('/memory', (p, o) => memoryView(p, o, ctx));
       route('/settings', (p, o) => settingsView(p, o, ctx));
       route('/accounts', (p, o) => accountsView(p, o, ctx));
       bindPaletteKey(ctx);

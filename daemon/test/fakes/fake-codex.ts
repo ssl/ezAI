@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +17,14 @@ interface ApprovalAnswer {
 interface Incoming {
   id?: number;
   method?: string;
-  params?: { threadId?: string; model?: string; input?: { text?: string }[]; approvalPolicy?: string; sandboxPolicy?: { type?: string } };
+  params?: {
+    threadId?: string;
+    model?: string;
+    developerInstructions?: string;
+    input?: { text?: string }[];
+    approvalPolicy?: string;
+    sandboxPolicy?: { type?: string };
+  };
   result?: ApprovalAnswer;
 }
 
@@ -40,6 +47,7 @@ let interrupted = false;
 let resumed: unknown = null;
 let policy: unknown = null;
 let startModel: string | null = null;
+let instructions: string | null = null;
 
 /** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
 function providerReport(): Record<string, unknown> {
@@ -78,6 +86,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   let reply = `Codex: ${text}`;
   if (text.includes('[resumed]')) reply = JSON.stringify(resumed);
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
+  if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
   const edit = /\[edit(:outside)?\]/.exec(text);
   if (edit) {
@@ -158,10 +167,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       break;
     case 'thread/start':
       startModel = p.model ?? null;
+      instructions = p.developerInstructions ?? null;
       reply({ thread: { id: `thr_${process.pid}_${++threads}` } });
       break;
     case 'thread/resume':
       resumed = p;
+      instructions = p.developerInstructions ?? null;
       reply({ thread: { id: p.threadId } });
       break;
     case 'turn/start': {

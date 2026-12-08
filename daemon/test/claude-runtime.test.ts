@@ -275,7 +275,10 @@ test('a chat runs Claude Code with no tools, settings, MCP or skills, and resume
     assert.deepEqual(o.mcpServers, {});
     assert.equal(o.strictMcpConfig, true);
     assert.deepEqual(o.skills, []);
-    assert.match(String(o.systemPrompt), /^You are a helpful assistant in ezAI/);
+    const system = o.systemPrompt;
+    assert.ok(system && typeof system === 'object' && !Array.isArray(system) && system.type === 'custom');
+    assert.match(String(system.prompt), /^You are a helpful assistant in ezAI/);
+    assert.equal(system.snapshot, false, 'a resumed chat must get a changed memory');
     assert.equal(o.permissionMode, 'default');
     assert.equal(o.cwd, join(home, 'chat'));
     assert.equal(statSync(join(home, 'chat')).mode & 0o777, 0o700);
@@ -322,5 +325,51 @@ test('a new model restarts the process only when the env names the model', async
     assert.equal(launched[2]?.model, 'c');
   } finally {
     rt.closeAll();
+  }
+});
+
+test('memory: code sessions append it to the Claude Code preset, chats to their prompt, and a change starts a new process that resumes', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const home = mkdtempSync(join(tmpdir(), 'ezai-memory-'));
+  const prevHome = process.env.EZAI_HOME;
+  const seen: Options[] = [];
+  const base = fakeSdk();
+  const rt = new ClaudeRuntime(async () => {
+    const query = await base();
+    return (params) => {
+      seen.push(params.options);
+      return query(params);
+    };
+  });
+  try {
+    await soon(rt.run(input(), sink, new AbortController().signal));
+    assert.deepEqual(seen[0]?.systemPrompt, { type: 'preset', preset: 'claude_code', snapshot: false });
+    const memory = 'Memory from ezAI (set by the user):\n\n## Commits\nShort messages.';
+    await soon(rt.run(input({ memory, sdkSessionId: 'sdk-1' }), sink, new AbortController().signal));
+    assert.equal(seen.length, 2, 'a new memory needs a new process');
+    assert.deepEqual(seen[1]?.systemPrompt, { type: 'preset', preset: 'claude_code', snapshot: false, append: memory });
+    assert.equal(seen[1]?.resume, 'sdk-1');
+    await soon(rt.run(input({ memory, sdkSessionId: 'sdk-1' }), sink, new AbortController().signal));
+    assert.equal(seen.length, 2, 'the same memory keeps the warm process');
+    await soon(rt.run(input({ sdkSessionId: 'sdk-1' }), sink, new AbortController().signal));
+    assert.equal(seen.length, 3, 'memory switched off restarts it too');
+    assert.equal(seen[2]?.systemPrompt && typeof seen[2].systemPrompt === 'object' && 'append' in seen[2].systemPrompt, false);
+    rt.closeAll();
+    // a chat makes its folder in the ezAI home
+    process.env.EZAI_HOME = home;
+    await soon(rt.run(input({ sid: 'c1', kind: 'chat', memory }), sink, new AbortController().signal));
+    const chat = seen[3]?.systemPrompt;
+    assert.ok(chat && typeof chat === 'object' && !Array.isArray(chat) && chat.type === 'custom');
+    assert.match(
+      String(chat.prompt),
+      /^You are a helpful assistant in ezAI[\s\S]*\n\nMemory from ezAI \(set by the user\):\n\n## Commits\nShort messages\.$/,
+    );
+  } finally {
+    rt.closeAll();
+    if (prevHome === undefined) delete process.env.EZAI_HOME;
+    else process.env.EZAI_HOME = prevHome;
+    rmSync(home, { recursive: true, force: true });
   }
 });

@@ -229,11 +229,18 @@ function editInside(call: AcpToolCall, cwd: string | null): boolean {
   return paths.length > 0 && paths.every((p) => filesInside({ path: p }, cwd));
 }
 
+/** The memory in front of the user's message, delimited so the agent can tell the two apart. */
+export function memoryPrompt(memory: string, prompt: string): string {
+  return `<ezai-memory>\n${memory}\n</ezai-memory>\n\n${prompt}`;
+}
+
 class AcpConnection implements AgentConnection {
   private peer!: RpcPeer;
   private sessionId = '';
   private cur: Turn | null = null;
   private fresh = false;
+  /** The first prompt of this process went out. */
+  private prompted = false;
   private modelOption: AcpModelOption | null = null;
   /** A mode set while no turn was running here: newer than the one the next turn was started with. */
   private nextMode: PermissionMode | null = null;
@@ -291,7 +298,10 @@ class AcpConnection implements AgentConnection {
   }
 
   async turn(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
-    const prompt = this.fresh ? primePrompt(input.history, input.prompt) : input.prompt;
+    const primed = this.fresh ? primePrompt(input.history, input.prompt) : input.prompt;
+    // ACP has no system instructions: the first prompt of each process carries the memory
+    const prompt = !this.prompted && input.memory ? memoryPrompt(input.memory, primed) : primed;
+    this.prompted = true;
     this.fresh = false;
     const model = this.modelOption;
     if (model && input.model !== 'default' && input.model !== model.current && model.choices.some((c) => c.value === input.model)) {

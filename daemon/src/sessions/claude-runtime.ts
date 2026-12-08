@@ -29,7 +29,7 @@ import {
   toolResultPart,
   userContent,
 } from './claude-sdk-mapping.ts';
-import { chatSystemPrompt, type Runtime, type SessionHost, type TurnInput, type TurnSink } from './runtime.ts';
+import { chatSystemPrompt, memoryKey, type Runtime, type SessionHost, type TurnInput, type TurnSink, withMemory } from './runtime.ts';
 
 type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
 
@@ -127,6 +127,7 @@ function processKey(i: TurnInput): string {
     i.additionalDirectories,
     i.credentialVersion ?? 0,
     i.envModel ?? null,
+    memoryKey(i.memory),
   ]);
 }
 
@@ -181,7 +182,8 @@ class ClaudeProcess {
             strictMcpConfig: true,
             settingSources: [],
             skills: [],
-            systemPrompt: chatSystemPrompt(),
+            // not recorded in the transcript: a resumed chat has to pick up a changed memory
+            systemPrompt: { type: 'custom', prompt: withMemory(chatSystemPrompt(), input.memory), snapshot: false },
             permissionMode: 'default',
             canUseTool: async () => ({ behavior: 'deny', message: 'Chat sessions have no tools' }),
             cwd: chatDir(),
@@ -189,6 +191,13 @@ class ClaudeProcess {
         : {
             ...common,
             permissionMode: MODE_MAP[input.permissionMode] ?? 'default',
+            // Claude Code's own prompt (the SDK's default is a bare one); not recorded, so a resumed session gets a changed memory
+            systemPrompt: {
+              type: 'preset',
+              preset: 'claude_code',
+              snapshot: false,
+              ...(input.memory ? { append: input.memory } : {}),
+            },
             ...sdkExtras(input),
             // browserServer() is typed unknown in TurnInput; it returns what createSdkMcpServer() built
             ...(browser
