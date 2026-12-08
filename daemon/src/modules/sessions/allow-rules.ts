@@ -34,8 +34,12 @@ const READ_ONLY = new Map<string, RegExp | null>([
   ['rg', /^--(pre|hostname-bin)/],
 ]);
 
-/** Operators, substitutions, expansions and redirections: such a command is more than its first words say. */
-const SHELL_SYNTAX = /[;&|`<>()$\n\r]/;
+/**
+ * Operators, substitutions, expansions and redirections: such a command is more than its first words say.
+ * Brace, glob and tilde expansion are included because the shell turns `--pr{e,e}=sh` or `*` (next to a
+ * file named `--pre=sh`) into an option the words checked here do not show; history and comments likewise.
+ */
+const SHELL_SYNTAX = /[;&|`<>()$\n\r{}*?[\]~!#]/;
 
 function commandOf(input: unknown): string | null {
   const command = isRecord(input) ? str(input.command)?.trim() : undefined;
