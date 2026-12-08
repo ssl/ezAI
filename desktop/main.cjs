@@ -1,7 +1,7 @@
 // The web app in an Electron window, plus a browser view per session tab in the side panel.
 // The daemon drives those views with Playwright over CDP on 127.0.0.1.
 const { app, BrowserWindow, WebContentsView, ipcMain, shell, dialog, nativeImage, session } = require('electron');
-const { readFileSync } = require('node:fs');
+const { readFileSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const { homedir } = require('node:os');
 const {
@@ -20,6 +20,18 @@ const {
   tokenFor,
 } = require('./guards.cjs');
 const { tokenRefusal } = require('./listener.cjs');
+const {
+  appAddress,
+  nextSeq,
+  parseTabs,
+  readOrEmpty,
+  restoreSessionCookies,
+  routeOf,
+  saveSessionCookies,
+  serializeTabs,
+  sessionEntry,
+  writePrivate,
+} = require('./restore.cjs');
 
 const DAEMON = process.env.EZAI_URL || 'http://127.0.0.1:7777';
 const CDP_PORT = Number(process.env.EZAI_DESKTOP_CDP_PORT || 9339);
@@ -38,6 +50,8 @@ if (process.env.EZAI_DESKTOP_USER_DATA) app.setPath('userData', process.env.EZAI
 // one app per profile folder: a second one would share the CDP port and the browser partition
 const FIRST = app.requestSingleInstanceLock();
 if (!FIRST) app.quit();
+const TABS_FILE = join(app.getPath('userData'), 'browser-tabs.json');
+const COOKIES_FILE = join(app.getPath('userData'), 'browser-session-cookies.json');
 
 /** @type {BrowserWindow | null} */
 let win = null;
@@ -57,6 +71,44 @@ const key = (sid, tabId) => `${sid}:${tabId}`;
  */
 const dialogs = new Map();
 let dialogSeq = 0;
+
+/** The tabs of every session as last seen, also of sessions whose panel this run has not opened yet, and the page the window showed. */
+const saved = parseTabs(FIRST ? readOrEmpty(TABS_FILE) : '', Date.now());
+/** @type {NodeJS.Timeout | null} */
+let saveTimer = null;
+function storeTabs() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  try {
+    writePrivate(TABS_FILE, serializeTabs(saved));
+  } catch {}
+}
+function storeSoon() {
+  saveTimer ??= setTimeout(storeTabs, 1000);
+}
+/** @param {string} sid */
+function noteTabs(sid) {
+  const before = saved.sessions.get(sid);
+  const e = sessionEntry(tabsOf(sid), Date.now());
+  // a tab still loading (or failing to load) its page reports no URL yet: it keeps the one it was opened with
+  if (e) for (const t of e.tabs) t.url ||= before?.tabs.find((b) => b.id === t.id)?.url ?? '';
+  if (e) saved.sessions.set(sid, e);
+  else saved.sessions.delete(sid);
+  storeSoon();
+}
+/**
+ * The tabs a session had when the app last ran come back the first time its panel opens. The web app binds each to
+ * the daemon when it sees them, as it does any tab.
+ * @param {string} sid
+ */
+function restoreTabs(sid) {
+  const s = saved.sessions.get(sid);
+  if (metas.has(sid) || !s || !win || win.isDestroyed()) return;
+  const m = metaOf(sid);
+  m.seq = nextSeq(s.tabs.map((t) => t.id));
+  for (const t of s.tabs) viewFor(sid, t.id, t.url || undefined);
+  m.active = s.active ?? m.order[0] ?? null;
+}
 
 function token() {
   return tokenFor(DAEMON, process.env.EZAI_TOKEN, () => {
@@ -118,7 +170,9 @@ function push(channel, payload) {
 }
 /** @param {string} sid */
 function sendTabs(sid) {
+  if (!win || win.isDestroyed()) return;
   push('ezai:browser-tabs', { sid, ...tabsOf(sid) });
+  noteTabs(sid);
 }
 
 /**
@@ -171,9 +225,10 @@ function destroyView(v) {
 /**
  * @param {string} sid
  * @param {string} tabId
+ * @param {string} [first] the page a new view loads
  * @returns {WebContentsView}
  */
-function viewFor(sid, tabId) {
+function viewFor(sid, tabId, first = 'about:blank') {
   const had = views.get(key(sid, tabId));
   if (had && !had.webContents.isDestroyed()) return had;
   if (!win || win.isDestroyed()) throw new Error('the app window is closed');
@@ -197,7 +252,7 @@ function viewFor(sid, tabId) {
   const m = metaOf(sid);
   if (!m.order.includes(tabId)) m.order.push(tabId);
   if (!m.active) m.active = tabId;
-  wc.loadURL('about:blank');
+  wc.loadURL(first).catch(() => {});
   return v;
 }
 
@@ -211,9 +266,11 @@ function viewFor(sid, tabId) {
 function openTab(sid, url, tabId) {
   const m = metaOf(sid);
   const id = tabId || `t${++m.seq}`;
-  const v = viewFor(sid, id);
+  const had = views.has(key(sid, id));
+  // a second loadURL right after the view's first one can leave it on that first page
+  const v = viewFor(sid, id, url ? normUrl(url) : undefined);
   m.active = id;
-  if (url) v.webContents.loadURL(normUrl(url)).catch(() => {});
+  if (url && had) v.webContents.loadURL(normUrl(url)).catch(() => {});
   layout(sid);
   sendTabs(sid);
   return id;
@@ -328,6 +385,7 @@ function on(channel, fn) {
 
 handle('ezai:browser-attach', async (rawSid, tabId) => {
   const sid = String(rawSid);
+  restoreTabs(sid);
   const m = metaOf(sid);
   const id = tabId ? String(tabId) : m.active || (m.order[0] ?? `t${++m.seq}`);
   const v = viewFor(sid, id);
@@ -341,7 +399,11 @@ handle('ezai:browser-dialog', (sid, tabId, id, accept) => {
   // a click meant for a dialog that is gone must not answer the next one
   if (d && d.id === id) d.answer(accept === true);
 });
-handle('ezai:browser-new-tab', (sid, url, tabId) => openTab(String(sid), url ? String(url) : '', tabId ? String(tabId) : undefined));
+handle('ezai:browser-new-tab', (rawSid, url, tabId) => {
+  const sid = String(rawSid);
+  restoreTabs(sid);
+  return openTab(sid, url ? String(url) : '', tabId ? String(tabId) : undefined);
+});
 handle('ezai:browser-activate', (rawSid, rawTabId) => {
   const sid = String(rawSid);
   const tabId = String(rawTabId);
@@ -402,13 +464,44 @@ handle('ezai:browser-close', (rawSid) => {
     }
   }
   metas.delete(sid);
+  saved.sessions.delete(sid);
+  storeSoon();
+});
+// the web app names the sessions that exist; the saved tabs of the others go
+on('ezai:browser-keep', (ids) => {
+  if (!Array.isArray(ids)) return;
+  const keep = new Set(ids.map(String));
+  for (const sid of [...saved.sessions.keys()]) if (!keep.has(sid)) saved.sessions.delete(sid);
+  storeSoon();
 });
 
 const MAC = process.platform === 'darwin';
+/** @type {(p: Promise<unknown>, ms: number) => Promise<unknown>} */
+const within = (p, ms) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+let cookiesSaved = false;
+/** What has to be on disk before the process ends: the tabs, and the session cookies Chromium keeps in memory only. */
+async function saveForRestart() {
+  storeTabs();
+  if (cookiesSaved || !app.isReady()) return;
+  cookiesSaved = true;
+  const write = (/** @type {string} */ text) => writePrivate(COOKIES_FILE, text);
+  await within(saveSessionCookies(session.fromPartition(BROWSER_PARTITION).cookies, write, Date.now()), 3000);
+}
+let relaunching = false;
 // only a new process runs updated main and preload code
 on('ezai:relaunch', () => {
-  app.relaunch();
-  app.exit(0);
+  if (relaunching) return;
+  relaunching = true;
+  saveForRestart().finally(async () => {
+    // app.exit skips Chromium's shutdown, which is what writes the last cookie and localStorage changes to disk.
+    // app.quit would not do: an unsaved editor's beforeunload cancels it, and the update would never finish.
+    for (const ses of [session.defaultSession, session.fromPartition(BROWSER_PARTITION)]) {
+      ses.flushStorageData();
+      await within(ses.cookies.flushStore(), 3000);
+    }
+    app.relaunch();
+    app.exit(0);
+  });
 });
 on('ezai:window', (action) => {
   if (!win) return;
@@ -452,7 +545,7 @@ function createWindow() {
       // another user's process on the port would get the token, and its page the app's bridge
       refused = (t && (await tokenRefusal(DAEMON))) || '';
       if (refused) throw new Error(refused);
-      await frame.loadURL(`${DAEMON}/${t ? `#token=${encodeURIComponent(t)}` : ''}`);
+      await frame.loadURL(appAddress(DAEMON, saved.route, t));
     },
     async () => {
       if (frame.isDestroyed()) return false;
@@ -483,6 +576,13 @@ function createWindow() {
     openExternal(url);
   };
   win.webContents.on('will-navigate', stayOnDaemon);
+  // the next start opens the page shown last, and with it the session whose browser tabs come back
+  win.webContents.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    const route = isMainFrame ? routeOf(url, DAEMON) : null;
+    if (route === null || route === saved.route) return;
+    saved.route = route;
+    storeSoon();
+  });
   win.webContents.on('will-redirect', (e, url, _isInPlace, isMainFrame) => {
     if (isMainFrame) stayOnDaemon(e, url);
   });
@@ -522,14 +622,27 @@ app.on('second-instance', () => {
   win.show();
   win.focus();
 });
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!FIRST) return; // quitting; the first instance shows itself
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
   guardPermissions(session.defaultSession, 'app');
   const browserSession = session.fromPartition(BROWSER_PARTITION);
   guardPermissions(browserSession, 'browser');
   browserSession.webRequest.onBeforeSendHeaders((details, callback) => callback({ cancel: isPreload(details.requestHeaders) }));
+  // before any view loads, so the first requests carry them
+  const read = () => readOrEmpty(COOKIES_FILE);
+  const remove = () => rmSync(COOKIES_FILE, { force: true });
+  await within(restoreSessionCookies(browserSession.cookies, read, remove, Date.now()), 5000);
   createWindow();
+});
+let readyToQuit = false;
+app.on('will-quit', (e) => {
+  if (readyToQuit || !FIRST) return;
+  e.preventDefault();
+  saveForRestart().finally(() => {
+    readyToQuit = true;
+    app.quit();
+  });
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

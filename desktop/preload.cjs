@@ -53,6 +53,7 @@ const bridge = {
     activate: (sid, tabId) => invoke('ezai:browser-activate', String(sid), String(tabId)),
     closeTab: (sid, tabId) => invoke('ezai:browser-close-tab', String(sid), String(tabId)),
     close: (sid) => invoke('ezai:browser-close', String(sid)),
+    keep: (sids) => send('ezai:browser-keep', Array.from(sids, String)),
     answerDialog: (sid, tabId, id, accept) => invoke('ezai:browser-dialog', String(sid), String(tabId), Number(id), accept === true),
     onTabs: (fn) => listen('ezai:browser-tabs', fn),
     onState: (fn) => listen('ezai:browser-state', fn),

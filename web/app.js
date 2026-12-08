@@ -105,7 +105,10 @@ async function boot() {
   const refreshSessions = () =>
     client
       .request('sessions.list')
-      .then((sessions) => state.set({ sessions }))
+      .then((sessions) => {
+        state.set({ sessions });
+        desktop()?.keep?.(sessions.map((x) => x.id));
+      })
       .catch(() => {});
   const refreshMemory = () =>
     client

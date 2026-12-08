@@ -34,6 +34,8 @@ interface EzaiDesktopBrowser {
   activate(sid: string, tabId: string): Promise<void>;
   closeTab(sid: string, tabId: string): Promise<void>;
   close(sid: string): Promise<void>;
+  /** The sessions that exist; the app forgets the saved tabs of the others. Absent in a desktop app from before it kept tabs. */
+  keep?(sids: string[]): void;
   /** Absent in a desktop app from before the panel showed page dialogs. */
   answerDialog?(sid: string, tabId: string, id: number, accept: boolean): Promise<void>;
   onTabs(fn: (state: EzaiBrowserTabs & { sid: string }) => void): () => void;
@@ -65,6 +67,7 @@ interface EzaiInvokeChannels {
 /** ipcRenderer.send to ipcMain.on. */
 interface EzaiSendChannels {
   'ezai:browser-bounds': (sid: string, rect: EzaiRect | null) => void;
+  'ezai:browser-keep': (sids: string[]) => void;
   'ezai:window': (action: 'close' | 'fullscreen') => void;
   'ezai:relaunch': () => void;
 }

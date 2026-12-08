@@ -1,12 +1,12 @@
 // The Electron app against the e2e daemon.
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromium, _electron as electron, expect, test } from '@playwright/test';
 import { CDP_PORT, E2E_DIR, E2E_HOST, E2E_URL } from './env.ts';
-import { e2eInfo, setFolder } from './helpers.ts';
+import { daemonRequest, e2eInfo, setFolder } from './helpers.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -305,6 +305,116 @@ test('desktop app: a page alert or confirm shows in the panel instead of freezin
     expect(await app.evaluate(() => (globalThis as typeof globalThis & { boxes?: number }).boxes)).toBe(0);
   } finally {
     await app.close();
+    site.close();
+  }
+});
+
+test('desktop app: after a relaunch the browser tabs, the page shown and the session cookies are back', async () => {
+  test.setTimeout(120_000);
+  let logins = 0;
+  const site = createServer((req, res) => {
+    // only the first visit logs in, so a reloaded login tab cannot set the cookie again
+    if (req.url === '/login' && logins++ === 0) res.setHeader('set-cookie', 'login=yes; Path=/; HttpOnly; SameSite=Lax');
+    res.setHeader('content-type', 'text/html');
+    res.end(`<title>${req.url}</title><p>cookie: ${req.headers.cookie ?? 'none'}</p>`);
+  });
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+  const address = site.address();
+  const origin = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  type App = Awaited<ReturnType<typeof launch>>;
+  const viewText = (app: App, path: string) =>
+    app.evaluate(async ({ webContents }, u) => {
+      const w = webContents.getAllWebContents().find((x) => x.getURL() === u);
+      return w ? String(await w.executeJavaScript('document.body.innerText')) : null;
+    }, `${origin}${path}`);
+  const tabsFile = join(userData, 'browser-tabs.json');
+  const cookiesFile = join(userData, 'browser-session-cookies.json');
+  /** The panel as it comes back by itself: the window opens the session again and the panel was open. */
+  const expectRestored = async (app: App, sid: string) => {
+    const win = await app.firstWindow();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    await expect(pane).toBeVisible({ timeout: 20_000 });
+    expect(await win.evaluate(() => location.hash)).toBe(`#/s/${sid}`);
+    await expect(pane.locator('[data-part="browser-tab-select"]')).toHaveText(['/login', '/echo'], { timeout: 15_000 });
+    await expect(pane.locator('[data-part="browser-tab"][data-active="true"]')).toHaveText('/echo');
+    await expect(pane.locator('[data-part="browser-url"]')).toHaveValue(`${origin}/echo`);
+    await expect.poll(() => viewText(app, '/echo'), { timeout: 15_000 }).toBe('cookie: login=yes');
+    expect(existsSync(cookiesFile)).toBe(false);
+    // the daemon has the restored tabs too, so Claude can work in them
+    await expect
+      .poll(() =>
+        daemonRequest('browser.activate', { id: sid, tabId: 't1' }).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        daemonRequest('browser.activate', { id: sid, tabId: 't2' }).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+  };
+
+  let app = await launch(userData);
+  let sid = '';
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    await win.evaluate(() => {
+      location.hash = '#/new';
+    });
+    await win.locator('[data-part="ns-profile"]').click();
+    await win.locator('[data-part="choice-row"][data-value="personal"]').click();
+    await setFolder(win, e2eInfo().work);
+    await win.locator('[data-part="ns-prompt"]').fill('restore tabs');
+    await win.locator('[data-part="ns-submit"]').click();
+    await expect(win.locator('[data-part="message-assistant"]').last()).toContainText('Echo: restore tabs');
+    sid = (await win.evaluate(() => location.hash)).replace('#/s/', '');
+    await win.locator('[data-part="browser-toggle"]').click();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    const url = pane.locator('[data-part="browser-url"]');
+    await url.fill(`${origin}/login`);
+    await url.press('Enter');
+    await expect.poll(() => viewText(app, '/login')).toBe('cookie: none');
+    await pane.locator('[data-part="browser-tab-new"]').click();
+    await url.fill(`${origin}/echo`);
+    await url.press('Enter');
+    await expect.poll(() => viewText(app, '/echo')).toBe('cookie: login=yes');
+    await expect(pane.locator('[data-part="browser-tab-select"]')).toHaveText(['/login', '/echo']);
+
+    // the update path; relaunch is stubbed so no copy starts that this test does not hold
+    await app.evaluate(({ app: a }) => {
+      a.relaunch = () => {};
+    });
+    const closed = app.waitForEvent('close');
+    await win.evaluate(() => (window as Window & { ezaiDesktop?: { relaunch?(): void } }).ezaiDesktop?.relaunch?.());
+    await closed;
+  } finally {
+    await app.close().catch(() => {});
+  }
+  for (const f of [tabsFile, cookiesFile]) expect(statSync(f).mode & 0o777, f).toBe(0o600);
+
+  try {
+    app = await launch(userData);
+    await expectRestored(app, sid);
+  } finally {
+    // a plain quit keeps them as well
+    await app.close().catch(() => {});
+  }
+  expect(existsSync(cookiesFile)).toBe(true);
+
+  try {
+    app = await launch(userData);
+    await expectRestored(app, sid);
+    // a deleted session's tabs are forgotten
+    await daemonRequest('sessions.delete', { id: sid });
+    await expect.poll(() => sid in JSON.parse(readFileSync(tabsFile, 'utf8')).sessions, { timeout: 10_000 }).toBe(false);
+  } finally {
+    await app.close().catch(() => {});
     site.close();
   }
 });

@@ -261,6 +261,8 @@ function desktopPane(d, client, sid, close) {
     try {
       const a = await d.attach(sid, id);
       await client.request('browser.bind', { id: sid, tabId: id, targetId: a.targetId, cdpPort: a.cdpPort });
+      // restored tabs are bound side by side: the daemon's first one is not necessarily the active one
+      if (id === active) client.request('browser.activate', { id: sid, tabId: id }).catch(() => {});
       err.textContent = '';
     } catch (e) {
       bound.delete(id);
