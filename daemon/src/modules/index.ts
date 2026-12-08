@@ -1,0 +1,33 @@
+import type { Module } from '../core/app.ts';
+import { accountsModule } from './accounts.ts';
+import { agentsModule } from './agents.ts';
+import { browserModule } from './browser.ts';
+import { auditModule, settingsModule, storeModule } from './core-modules.ts';
+import { filesModule } from './files.ts';
+import { modelsModule } from './models.ts';
+import { profilesModule } from './profiles.ts';
+import { routinesModule } from './routines.ts';
+import { sessionsModule } from './sessions.ts';
+import { tasksModule } from './tasks.ts';
+import { themesModule } from './themes.ts';
+import { updateModule } from './update.ts';
+import { usageModule } from './usage.ts';
+
+/** Init order matters: core → profiles → sessions (uses profiles) → the rest. */
+export const MODULES: Module[] = [
+  storeModule,
+  settingsModule,
+  auditModule,
+  profilesModule,
+  accountsModule,
+  browserModule,
+  sessionsModule,
+  themesModule,
+  filesModule,
+  modelsModule,
+  usageModule,
+  tasksModule,
+  routinesModule,
+  agentsModule,
+  updateModule,
+];

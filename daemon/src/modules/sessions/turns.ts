@@ -1,0 +1,162 @@
+import type { MessagePart, SessionKind, SessionMessage } from '../../../../protocol/index.ts';
+import { type Client, ProtoErr } from '../../core/app.ts';
+import { errText } from '../../lib/errors.ts';
+import { engineOf } from '../../lib/providers.ts';
+import { looksLikeLimit } from '../../sessions/claude-sdk-mapping.ts';
+import type { TurnSink } from '../../sessions/runtime.ts';
+import { requestApproval } from './approvals.ts';
+import { emitUpdated, type LiveTurn, mustGet, nowIso, type SessionsCtx, setStatus } from './context.ts';
+
+const hearsSessions = (c: Client): boolean => c.scopes.has('admin') || c.scopes.has('sessions');
+
+/** For a client that connected after the message began. */
+export function catchUpStream(ctx: SessionsCtx, id: string, client: Client): void {
+  const open = ctx.lives.get(id)?.open;
+  if (!open || open.seen.has(client) || !hearsSessions(client)) return;
+  open.seen.add(client);
+  for (const part of ['thinking', 'text'] as const)
+    if (open[part]) ctx.app.emitTo(client, 'session.delta', { sid: id, messageId: open.id, part, text: open[part] });
+}
+
+/** Codex gets the mode with turn/start, so a change during a turn waits for the next one. */
+function takesModePerTurn(ctx: SessionsCtx, profileId: string, kind: SessionKind): boolean {
+  try {
+    return kind === 'code' && engineOf(ctx.profiles.get(profileId).type) === 'codex';
+  } catch {
+    return false;
+  }
+}
+
+export interface BegunTurn {
+  live: LiveTurn;
+  sink: TurnSink;
+  finish(err?: unknown): void;
+}
+
+/** `resume` re-opens a turn whose runtime outlived a daemon restart: tool parts that arrive next go to the assistant message the turn had reached. */
+export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean; recovery?: boolean } = {}): BegunTurn {
+  const { app, store, lives, profiles } = ctx;
+  const row = mustGet(ctx, id);
+  // a user message at the end means the turn had not answered yet: nothing to continue on
+  const last = opts.resume ? store.lastMessage(id) : null;
+  const live: LiveTurn = {
+    ctl: new AbortController(),
+    pending: new Map(),
+    requests: new Map(),
+    curMsg: last?.role === 'assistant' ? last.id : null,
+    open: null,
+    done: Promise.resolve(),
+    finish: (e) => finish(e),
+    ...(takesModePerTurn(ctx, row.profileId, row.kind) ? { fixedMode: row.permissionMode } : {}),
+  };
+  let settle!: () => void;
+  live.done = new Promise<void>((r) => {
+    settle = r;
+  });
+  lives.set(id, live);
+  // a turn that is picked up keeps its recovery flag
+  if (!opts.resume) store.setRecovery(id, !!opts.recovery);
+  setStatus(ctx, id, 'running');
+  let limited = false,
+    failed = false;
+
+  const sink: TurnSink = {
+    delta: (messageId, part, text) => {
+      // only clients there from the first chunk get the stream; a later one is sent what it missed with sessions.get, so nobody sees a text with a hole
+      if (live.open?.id !== messageId)
+        live.open = { id: messageId, text: '', thinking: '', seen: new Set([...app.clients].filter(hearsSessions)) };
+      live.open[part] += text;
+      for (const c of live.open.seen) if (app.clients.has(c)) app.emitTo(c, 'session.delta', { sid: id, messageId, part, text });
+    },
+    message: (parts, model, mid) => {
+      const message: SessionMessage = {
+        id: mid && !store.hasMessage(mid) ? mid : app.newId(),
+        role: 'assistant',
+        parts,
+        createdAt: nowIso(),
+        ...(model ? { model } : {}),
+      };
+      store.addMessage(id, message);
+      live.curMsg = message.id;
+      if (mid === undefined || live.open?.id === mid) live.open = null;
+      ctx.emit('session.message', { sid: id, message }, 'sessions');
+    },
+    tool: (part: MessagePart) => {
+      ctx.emit('session.tool', { sid: id, part }, 'sessions');
+      if (live.curMsg) store.appendParts(live.curMsg, [part]);
+      else {
+        const message: SessionMessage = { id: app.newId(), role: 'assistant', parts: [part], createdAt: nowIso() };
+        store.addMessage(id, message); // silent: the part already went out as session.tool
+        live.curMsg = message.id;
+      }
+    },
+    approval: (req) => requestApproval(ctx, id, live, req),
+    rateLimit: (info) => {
+      try {
+        const c = store.get(id);
+        if (c && c.kind === 'code') profiles.recordLimit(c.profileId, info);
+      } catch {
+        /* best effort */
+      }
+    },
+    usage: (u) => {
+      const cur = store.get(id);
+      if (!cur) return; // deleted while the turn was still winding down
+      if (u.context) {
+        store.patch(id, { context: u.context });
+        emitUpdated(ctx, id);
+      }
+      const data = { sid: id, profileId: cur.profileId, model: cur.model, ...u };
+      ctx.emit('session.usage', data, 'sessions');
+      app.bus.emit('session.usage', data);
+    },
+    sdkSession: (sdkId) => {
+      if (row.kind === 'code') store.patch(id, { sdkSessionId: sdkId });
+    },
+    models: (options) => profiles.recordModels(row.profileId, options),
+    limit: (message) => {
+      limited = true;
+      setStatus(ctx, id, 'limit_reached');
+      ctx.emit('session.error', { sid: id, code: 'limit_reached', message }, 'sessions');
+    },
+  };
+
+  /** Recording the outcome may fail (the store, a listener); the turn ends all the same, or its session stays busy for good. */
+  const record = (step: () => void) => {
+    try {
+      step();
+    } catch (err) {
+      app.log.warn('could not record the end of a turn', { session: id, error: errText(err) });
+    }
+  };
+
+  /** Never throws: callers settle a turn from a catch block, where nothing is left to catch it. */
+  const finish = (e?: unknown) => {
+    if (lives.get(id) !== live) return;
+    if (ctx.stopping) {
+      lives.delete(id);
+      settle();
+      return;
+    }
+    record(() => {
+      if (!e || live.ctl.signal.aborted || !store.get(id)) return;
+      const message = errText(e);
+      if (looksLikeLimit(message)) sink.limit(message);
+      else {
+        failed = true;
+        setStatus(ctx, id, 'error');
+        ctx.emit('session.error', { sid: id, code: e instanceof ProtoErr ? e.code : 'internal', message }, 'sessions');
+      }
+    });
+    for (const r of [...live.pending.values()]) r({ allow: false });
+    lives.delete(id);
+    record(() => {
+      if (!store.get(id)) return;
+      if (!limited && !failed) setStatus(ctx, id, 'idle');
+      // a turn that ended in an error or a limit was announced while it still kept its mode
+      else if (live.fixedMode) emitUpdated(ctx, id);
+    });
+    settle();
+  };
+  return { live, sink, finish };
+}

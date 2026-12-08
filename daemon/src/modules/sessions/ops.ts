@@ -1,0 +1,192 @@
+import type { Effort, ImageData, PermissionMode } from '../../../../protocol/index.ts';
+import { EFFORTS, PERMISSION_MODES } from '../../../../protocol/index.ts';
+import { S } from '../../../../protocol/schema.ts';
+import { ProtoErr } from '../../core/app.ts';
+import { errText } from '../../lib/errors.ts';
+import type { SessionStore } from '../../sessions/store.ts';
+import { handoverSession, transferSession } from './account-move.ts';
+import { decideApproval } from './approvals.ts';
+import { emitUpdated, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { createSession, removeSession, sendMessage } from './lifecycle.ts';
+import { type IdP, IMAGES_SCHEMA, idProps, pid, refId } from './op-params.ts';
+import { catchUpStream } from './turns.ts';
+import type { CreateParams, SessionsService } from './types.ts';
+
+export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): void {
+  const { app, store, lives, procs, tasks } = ctx;
+
+  app.op('sessions.list', { scope: 'sessions', handler: () => service.list() });
+  app.op('sessions.get', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps }),
+    handler: (p: IdP, { client }) => {
+      const detail = service.get(refId(p));
+      // the text of a message that is streaming is in no stored message yet: a client that came in late gets it here
+      catchUpStream(ctx, refId(p), client);
+      return detail;
+    },
+  });
+
+  app.op('sessions.create', {
+    scope: 'sessions',
+    params: S.obj({
+      kind: S.str({ enum: ['code', 'chat'] }),
+      profileId: pid,
+      model: S.optStr({ maxLength: 200 }),
+      cwd: S.optStr({ maxLength: 4096 }),
+      permissionMode: S.optStr({ enum: PERMISSION_MODES }),
+      prompt: S.str({ maxLength: 500_000 }),
+      images: IMAGES_SCHEMA(),
+      title: S.optStr({ maxLength: 200 }),
+      background: S.optBool(),
+      effort: S.optStr({ enum: EFFORTS }),
+      browser: S.optBool(),
+    }),
+    audit: (p: CreateParams) => `create ${p.kind} session on ${p.profileId}`,
+    handler: (p: CreateParams) => createSession(ctx, { ...p, parentId: null }),
+  });
+
+  app.op('sessions.send', {
+    scope: 'sessions',
+    params: S.obj({
+      ...idProps,
+      prompt: S.str({ maxLength: 500_000 }),
+      images: IMAGES_SCHEMA(),
+    }),
+    audit: (p: IdP) => `send to session ${refId(p)}`,
+    handler: async (p: IdP & { prompt: string; images?: ImageData[] }) => {
+      await sendMessage(ctx, refId(p), p.prompt, p.images);
+      return {};
+    },
+  });
+
+  app.op('sessions.interrupt', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps }),
+    handler: (p: IdP) => {
+      const id = refId(p);
+      mustGet(ctx, id);
+      lives.get(id)?.ctl.abort();
+      return {};
+    },
+  });
+
+  app.op('sessions.stopTask', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps, taskId: S.str({ minLength: 1, maxLength: 200 }) }),
+    audit: (p: IdP & { taskId: string }) => `stop task ${p.taskId} in session ${refId(p)}`,
+    handler: async (p: IdP & { taskId: string }) => {
+      const id = refId(p);
+      mustGet(ctx, id);
+      const ctl = procs.get(id);
+      if (!ctl) throw new ProtoErr('not_found', 'session has no running Claude Code process');
+      const t = tasks.get(id)?.get(p.taskId);
+      if (!t) throw new ProtoErr('not_found', `unknown task ${p.taskId}`);
+      await ctl.stopTask(p.taskId);
+      return {};
+    },
+  });
+
+  app.op('sessions.close', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps }),
+    audit: (p: IdP) => `close process of session ${refId(p)}`,
+    handler: (p: IdP) => {
+      const id = refId(p);
+      mustGet(ctx, id);
+      lives.get(id)?.ctl.abort();
+      procs.get(id)?.close();
+      return {};
+    },
+  });
+
+  app.op('sessions.approve', {
+    scope: 'sessions',
+    params: S.obj({
+      ...idProps,
+      aid: S.str({ minLength: 1, maxLength: 64 }),
+      allow: S.bool(),
+      remember: S.optStr({ enum: ['session'] }),
+      updatedInput: S.optAny(),
+    }),
+    audit: (p: IdP & { allow: boolean }) => `${p.allow ? 'allow' : 'deny'} tool in session ${refId(p)}`,
+    handler: (p: IdP & { aid: string; allow: boolean; remember?: 'session'; updatedInput?: Record<string, unknown> }) => {
+      const { aid, allow, remember, updatedInput } = p;
+      const id = refId(p);
+      mustGet(ctx, id);
+      decideApproval(ctx, id, aid, {
+        allow,
+        ...(remember ? { remember } : {}),
+        ...(allow && updatedInput && typeof updatedInput === 'object' ? { updatedInput } : {}),
+      });
+      return {};
+    },
+  });
+
+  app.op('sessions.update', {
+    scope: 'sessions',
+    params: S.obj({
+      ...idProps,
+      title: S.optStr({ minLength: 1, maxLength: 200 }),
+      permissionMode: S.optStr({ enum: PERMISSION_MODES }),
+      model: S.optStr({ minLength: 1, maxLength: 200 }),
+      effort: S.optStr({ enum: EFFORTS }),
+      browser: S.optBool(),
+      archived: S.optBool(),
+    }),
+    handler: (
+      patch: IdP & {
+        archived?: boolean;
+        title?: string;
+        permissionMode?: PermissionMode;
+        model?: string;
+        effort?: Effort;
+        browser?: boolean;
+      },
+    ) => {
+      const id = refId(patch);
+      const cur = mustGet(ctx, id);
+      const p: Parameters<SessionStore['patch']>[1] = {};
+      if (patch.title !== undefined) p.title = patch.title;
+      if (patch.permissionMode !== undefined) p.permissionMode = patch.permissionMode;
+      if (patch.model !== undefined) p.model = patch.model;
+      if (patch.effort !== undefined) p.effort = patch.effort;
+      if (patch.browser !== undefined) p.browser = patch.browser;
+      if (patch.archived !== undefined) p.archived = patch.archived;
+      store.patch(id, p);
+      // Claude and Google switch during the running turn; ChatGPT only at the next message, which the session info reports
+      if (cur.kind === 'code' && (p.model || p.permissionMode)) {
+        const rt = ctx.runtimeFor(cur.kind, cur.profileId);
+        rt.configure?.(id, { model: p.model, permissionMode: p.permissionMode }).catch((e) =>
+          app.log.warn('live model/mode switch failed', { sid: id, error: errText(e) }),
+        );
+      }
+      return emitUpdated(ctx, id) ?? sessionInfo(ctx, mustGet(ctx, id));
+    },
+  });
+
+  app.op('sessions.delete', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps }),
+    audit: (p: IdP) => `delete session ${refId(p)}`,
+    handler: async (p: IdP) => {
+      await removeSession(ctx, refId(p));
+      return {};
+    },
+  });
+
+  app.op('sessions.transfer', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps, toProfileId: pid, model: S.optStr({ maxLength: 200 }) }),
+    audit: (p: IdP & { toProfileId: string }) => `transfer session ${refId(p)} to ${p.toProfileId}`,
+    handler: (p: IdP & { toProfileId: string; model?: string }) => transferSession(ctx, refId(p), p.toProfileId, p.model),
+  });
+
+  app.op('sessions.handover', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps, toProfileId: pid, model: S.optStr({ maxLength: 200 }), writerProfileId: S.optStr({ maxLength: 64 }) }),
+    audit: (p: IdP & { toProfileId: string }) => `handover session ${refId(p)} to ${p.toProfileId}`,
+    handler: (p: IdP & { toProfileId: string; model?: string; writerProfileId?: string }) =>
+      handoverSession(ctx, refId(p), p.toProfileId, p.model, p.writerProfileId),
+  });
+}

@@ -1,0 +1,174 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import type { ModelPullProgress } from '../../../protocol/index.ts';
+import { S } from '../../../protocol/schema.ts';
+import type { App, Module } from '../core/app.ts';
+import { ProtoErr } from '../core/app.ts';
+import { findOnPath, searchPath } from '../lib/bin-path.ts';
+import { errText } from '../lib/errors.ts';
+import { CLAUDE_MODELS } from './profiles.ts';
+
+const name = S.str({ minLength: 1, maxLength: 200 });
+
+const findBin = (name: string): string | null => findOnPath(name, searchPath());
+
+type Step = { cmd: string; args: string[]; detach?: boolean };
+/** How an already installed Ollama gets started: its Homebrew service, the Mac app, or `ollama serve`. */
+export type StartVia = 'brew-service' | 'mac-app' | 'serve';
+/** Starting is the normal case; installing through Homebrew only happens when Ollama is not on the machine at all. */
+export function setupSteps(o: { brew: string | null; ollama: string | null; via: StartVia }): Step[] {
+  const { brew, ollama, via } = o;
+  if (!ollama)
+    return brew
+      ? [
+          { cmd: brew, args: ['install', 'ollama'] },
+          { cmd: brew, args: ['services', 'start', 'ollama'] },
+        ]
+      : [];
+  if (via === 'brew-service' && brew) return [{ cmd: brew, args: ['services', 'start', 'ollama'] }];
+  if (via === 'mac-app') return [{ cmd: 'open', args: ['-a', 'Ollama'] }];
+  return [{ cmd: ollama, args: ['serve'], detach: true }];
+}
+
+export const modelsModule: Module = {
+  name: 'models',
+  init(app: App) {
+    const ollama = () => app.service('profiles').ollama();
+    const pulls = new Map<string, AbortController>();
+    app.onStop(() => {
+      for (const ctl of pulls.values()) ctl.abort();
+    });
+    const emit = (data: ModelPullProgress) => app.emit('models.pull', data, 'models');
+
+    app.op('models.list', { scope: 'models', handler: () => ollama().list() });
+    app.op('models.ps', { scope: 'models', handler: () => ollama().ps() });
+    let setting = false;
+    app.op('models.ollamaStatus', {
+      scope: 'models',
+      handler: async () => {
+        const installed = findBin('ollama') !== null;
+        const brew = findBin('brew') !== null;
+        let running = false;
+        try {
+          await ollama().list();
+          running = true;
+        } catch {
+          /* not reachable */
+        }
+        return { installed, brew, running, setting };
+      },
+    });
+    const run = (cmd: string, args: string[], detach: boolean, send: (l: string) => void) =>
+      new Promise<number>((res, rej) => {
+        const c = spawn(cmd, args, {
+          detached: detach,
+          env: { ...process.env, PATH: searchPath(), HOMEBREW_NO_AUTO_UPDATE: '1', NONINTERACTIVE: '1' },
+          stdio: detach ? 'ignore' : ['ignore', 'pipe', 'pipe'],
+        });
+        const feed = (b: Buffer) => {
+          for (const l of String(b).split(/\r?\n/)) if (l.trim()) send(l.trim().slice(0, 300));
+        };
+        c.stdout?.on('data', feed);
+        c.stderr?.on('data', feed);
+        c.on('error', rej);
+        if (detach) {
+          c.unref();
+          res(0);
+        } else c.on('close', (code) => res(code ?? 1));
+      });
+    app.op('models.ollamaSetup', {
+      // installs software on this computer (brew install)
+      scope: 'admin',
+      audit: () => 'ollama start',
+      handler: async () => {
+        if (setting) throw new ProtoErr('conflict', 'setup already running');
+        const brew = findBin('brew'),
+          bin = findBin('ollama');
+        if (!bin && !brew) throw new ProtoErr('unavailable', 'Ollama is not installed and Homebrew is not available');
+        setting = true;
+        const send = (line: string, done = false, error?: string) =>
+          app.emit('models.setup', { line, done, ...(error ? { error } : {}) }, 'models');
+        let via: StartVia = 'serve';
+        if (bin && brew && (await run(brew, ['list', '--formula', 'ollama'], false, () => {}).catch(() => 1)) === 0) via = 'brew-service';
+        else if (bin && process.platform === 'darwin' && existsSync('/Applications/Ollama.app')) via = 'mac-app';
+        void (async () => {
+          try {
+            for (const st of setupSteps({ brew, ollama: bin, via })) {
+              send(`$ ${st.cmd.split('/').pop()} ${st.args.join(' ')}`);
+              const code = await run(st.cmd, st.args, !!st.detach, send);
+              if (code !== 0) throw new Error(`${st.cmd.split('/').pop()} stopped with code ${code}`);
+            }
+            // the server needs a moment before it answers
+            let up = false;
+            for (let i = 0; i < 30 && !up; i++) {
+              try {
+                await ollama().list();
+                up = true;
+              } catch {
+                await new Promise((r) => setTimeout(r, 500));
+              }
+            }
+            send('', true, up ? undefined : 'Ollama did not answer after starting');
+          } catch (e) {
+            send('', true, errText(e));
+          } finally {
+            setting = false;
+          }
+        })();
+        return {};
+      },
+    });
+
+    app.op('models.claude', { scope: 'models', handler: () => CLAUDE_MODELS });
+
+    app.op('models.pull', {
+      scope: 'models',
+      params: S.obj({ name }),
+      audit: (p: { name: string }) => `pull ${p.name}`,
+      handler: ({ name: n }: { name: string }) => {
+        if (pulls.has(n)) throw new ProtoErr('conflict', `already pulling ${n}`);
+        const ctl = new AbortController();
+        pulls.set(n, ctl);
+        void (async () => {
+          let last = 0;
+          try {
+            emit({ name: n, status: 'starting', done: false });
+            for await (const c of ollama().pull(n, ctl.signal)) {
+              const t = Date.now();
+              if (c.status === 'success' || t - last >= 200) {
+                last = t;
+                emit({ name: n, status: c.status, completed: c.completed, total: c.total, done: false });
+              }
+            }
+            emit({ name: n, status: 'success', done: true });
+          } catch (e) {
+            emit({ name: n, status: 'error', done: true, error: errText(e) });
+          } finally {
+            pulls.delete(n);
+          }
+        })();
+        return {};
+      },
+    });
+
+    app.op('models.delete', {
+      scope: 'models',
+      params: S.obj({ name }),
+      audit: (p: { name: string }) => `delete ${p.name}`,
+      handler: async ({ name: n }: { name: string }) => {
+        await ollama().delete(n);
+        return {};
+      },
+    });
+
+    app.op('models.unload', {
+      scope: 'models',
+      params: S.obj({ name }),
+      audit: (p: { name: string }) => `unload ${p.name}`,
+      handler: async ({ name: n }: { name: string }) => {
+        await ollama().unload(n);
+        return {};
+      },
+    });
+  },
+};

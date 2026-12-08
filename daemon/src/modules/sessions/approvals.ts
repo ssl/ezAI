@@ -1,0 +1,84 @@
+import type { PendingApproval, PermissionMode } from '../../../../protocol/index.ts';
+import { ProtoErr } from '../../core/app.ts';
+import { isBrowserTool, NAVIGATION_BROWSER_TOOLS, READ_ONLY_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
+import type { ApprovalDecision, ApprovalRequest } from '../../sessions/runtime.ts';
+import { getSettings } from '../core-modules.ts';
+import { describeRule, isAllowed, requestedPage, ruleFor, ruleTool } from './allow-rules.ts';
+import { type LiveTurn, type SessionsCtx, setStatus } from './context.ts';
+
+function approvalTimeoutMs(ctx: SessionsCtx): number | null {
+  try {
+    const s = getSettings(ctx.app).approvalTimeoutSec;
+    return typeof s === 'number' && s > 0 ? s * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the session's mode decides about a browser tool before anyone is asked; null leaves it to the user. */
+export function browserVerdict(mode: PermissionMode | undefined, tool: string): boolean | null {
+  if (!isBrowserTool(tool)) return null;
+  if (READ_ONLY_BROWSER_TOOLS.includes(tool) || mode === 'bypass') return true;
+  if (mode === 'plan') return false;
+  if (mode === 'accept-edits' && NAVIGATION_BROWSER_TOOLS.includes(tool)) return true;
+  return null;
+}
+
+/** Whether a page of `origin` may stay loaded without asking: in bypass, or when the session allowed that origin. */
+export function pageAllowed(ctx: SessionsCtx, id: string, origin: string): boolean {
+  const row = ctx.store.get(id);
+  if (!row) return false;
+  return row.permissionMode === 'bypass' || ctx.store.allowRules(id, ruleTool('mcp__browser__navigate')).includes(origin);
+}
+
+/** An aborted turn or a timeout denies. */
+export function requestApproval(ctx: SessionsCtx, id: string, live: LiveTurn, req: ApprovalRequest): Promise<ApprovalDecision> {
+  const { app, store } = ctx;
+  return new Promise<ApprovalDecision>((resolveP) => {
+    const row = store.get(id);
+    // the mode is read per request, so a change during the turn holds for the next tool call
+    const verdict = browserVerdict(row?.permissionMode, req.tool);
+    if (verdict !== null) return resolveP({ allow: verdict });
+    // file rules hold inside the working folder only
+    const cwd = row?.cwd ?? null;
+    const tool = ruleTool(req.tool);
+    if (isAllowed(store.allowRules(id, tool), req, cwd)) return resolveP({ allow: true });
+    const aid = app.newId();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (d: ApprovalDecision) => {
+      if (!live.pending.delete(aid)) return;
+      live.requests.delete(aid);
+      if (timer) clearTimeout(timer);
+      live.ctl.signal.removeEventListener('abort', onAbort);
+      // in the db, so the answer still holds after a daemon restart
+      const scope = d.allow && d.remember === 'session' ? ruleFor(req, cwd) : null;
+      if (scope !== null) store.allowRule(id, tool, scope);
+      if (!live.ctl.signal.aborted && live.pending.size === 0) setStatus(ctx, id, 'running');
+      resolveP(d);
+    };
+    const onAbort = () => finish({ allow: false });
+    live.pending.set(aid, finish);
+    const url = requestedPage(req);
+    // the client words its lasting answer from this, so what it offers is what the daemon stores
+    const pending: PendingApproval = {
+      aid,
+      tool: req.tool,
+      input: req.input,
+      ...(req.suggestions ? { suggestions: req.suggestions } : {}),
+      remember: describeRule(req, cwd),
+      ...(url !== null ? { url } : {}),
+    };
+    live.requests.set(aid, pending);
+    live.ctl.signal.addEventListener('abort', onAbort, { once: true });
+    const ms = approvalTimeoutMs(ctx);
+    if (ms) timer = setTimeout(() => finish({ allow: false }), ms);
+    setStatus(ctx, id, 'waiting_approval');
+    ctx.emit('session.approval', { sid: id, ...pending }, 'sessions');
+  });
+}
+
+export function decideApproval(ctx: SessionsCtx, id: string, aid: string, decision: ApprovalDecision): void {
+  const fn = ctx.lives.get(id)?.pending.get(aid);
+  if (!fn) throw new ProtoErr('not_found', `no pending approval ${aid}`);
+  fn(decision);
+}

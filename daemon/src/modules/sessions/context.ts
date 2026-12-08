@@ -1,0 +1,158 @@
+// The one owner of the sessions module's mutable state. Nothing lives at module level, so several daemons in one process (tests) do not interfere.
+import type {
+  AgentTask,
+  EventName,
+  EventPayloads,
+  PendingApproval,
+  PermissionMode,
+  Scope,
+  SessionGoal,
+  SessionInfo,
+  SessionKind,
+  SessionStatus,
+} from '../../../../protocol/index.ts';
+import type { App, Client, StopMode } from '../../core/app.ts';
+import { ProtoErr } from '../../core/app.ts';
+import { engineOf } from '../../lib/providers.ts';
+import { createAcpRuntime } from '../../sessions/acp-runtime.ts';
+import { createCodexRuntime } from '../../sessions/codex-runtime.ts';
+import type { ApprovalDecision, Runtime } from '../../sessions/runtime.ts';
+import { type SessionRow, SessionStore, toInfo } from '../../sessions/store.ts';
+import type { ProfilesService } from '../profiles.ts';
+import type { HostRegistry } from './hosts.ts';
+
+export interface LiveTurn {
+  ctl: AbortController;
+  pending: Map<string, (d: ApprovalDecision) => void>;
+  requests: Map<string, PendingApproval>; // for sessions.get (approvals pending before a client attached)
+  curMsg: string | null;
+  /** The assistant message that is streaming now: what was said so far, and the clients that have been sent all of it. */
+  open: { id: string; text: string; thinking: string; seen: Set<Client> } | null;
+  done: Promise<void>;
+  finish(err?: unknown): void;
+  /** The mode a turn keeps to its end because its engine takes the mode only with a new turn (Codex). */
+  fixedMode?: PermissionMode;
+}
+
+export interface ProcessControl {
+  stopTask(taskId: string): Promise<void>;
+  close(): void;
+}
+
+export interface SessionsCtx {
+  app: App;
+  profiles: ProfilesService;
+  store: SessionStore;
+  lives: Map<string, LiveTurn>; // sid -> running turn
+  tasks: Map<string, Map<string, AgentTask>>; // sid -> subagent/background tasks, in memory
+  goals: Map<string, SessionGoal>; // sid -> active /goal
+  procs: Map<string, ProcessControl>; // sid -> live Claude Code process
+  stopping: boolean; // daemon shutdown: late callbacks of closing processes must not touch the db
+  /** Set by wireSessionHosts; `remote` is null when code sessions run inside the daemon. */
+  hosts: HostRegistry | null;
+  remote: Runtime | null;
+  runtimeFor(kind: SessionKind, profileId: string): Runtime;
+  /** The runtime inside this process, also when sessions run in hosts: for a one-off run that belongs to no session. */
+  localRuntimeFor(kind: SessionKind, profileId: string): Runtime;
+  /** `app.emit`, except inside `atomic`: there the event waits until the transaction is committed. */
+  emit<K extends EventName>(ev: K, data: EventPayloads[K], scope?: Scope): void;
+  /** Runs `fn` in one database transaction. Clients hear about what it did only once it is committed. */
+  atomic<T>(fn: () => T): T;
+  /** 'stop' ends every turn and every engine process; 'detach' leaves the session hosts running. */
+  shutdown(mode: StopMode): Promise<void>;
+}
+
+export function createSessionsContext(app: App): SessionsCtx {
+  const profiles = app.service('profiles');
+  const store = new SessionStore(app.db, (msg, extra) => app.log.warn(msg, extra));
+  const claudeRt = app.engines.claudeCode();
+  const codexRt = createCodexRuntime();
+  const acpRt = createAcpRuntime();
+  /** The events held back by the `atomic` that runs now. */
+  let held: Array<() => void> | null = null;
+
+  const ctx: SessionsCtx = {
+    app,
+    profiles,
+    store,
+    lives: new Map(),
+    tasks: new Map(),
+    goals: new Map(),
+    procs: new Map(),
+    stopping: false,
+    hosts: null,
+    remote: null,
+    runtimeFor(kind, profileId) {
+      return kind === 'code' && ctx.remote ? ctx.remote : ctx.localRuntimeFor(kind, profileId);
+    },
+    localRuntimeFor(kind, profileId) {
+      if (kind === 'chat') return app.engines.chat(() => profiles.ollama());
+      const engine = engineOf(profiles.get(profileId).type);
+      if (engine === 'codex') return codexRt;
+      if (engine === 'acp') return acpRt;
+      return claudeRt;
+    },
+    emit(ev, data, scope = 'sessions') {
+      if (held) held.push(() => app.emit(ev, data, scope));
+      else app.emit(ev, data, scope);
+    },
+    atomic(fn) {
+      if (held) return store.tx(fn);
+      const mine: Array<() => void> = [];
+      held = mine;
+      let out: ReturnType<typeof fn>;
+      try {
+        out = store.tx(fn);
+      } finally {
+        held = null;
+      }
+      for (const send of mine) send();
+      return out;
+    },
+    async shutdown(mode) {
+      if (mode === 'detach') {
+        // a turn that runs now stays 'running' in the database: the next daemon picks it up or continues it
+        ctx.stopping = true;
+        ctx.hosts?.detachAll();
+      } else {
+        // the hosts end their turns themselves, and what they still report is recorded
+        await ctx.hosts?.stopAll();
+        ctx.stopping = true;
+      }
+      for (const l of ctx.lives.values()) l.ctl.abort();
+      claudeRt.closeAll?.();
+      codexRt.closeAll();
+      acpRt.closeAll();
+      if (mode === 'stop') app.db.exec("UPDATE sessions SET status = 'idle' WHERE status IN ('running', 'waiting_approval')");
+    },
+  };
+  return ctx;
+}
+
+export const nowIso = (): string => new Date().toISOString();
+
+export function mustGet(ctx: SessionsCtx, id: string): SessionRow {
+  const r = ctx.store.get(id);
+  if (!r) throw new ProtoErr('not_found', `unknown session ${id}`);
+  return r;
+}
+
+/** The client is told when the running turn still uses another mode than the one the session is set to. */
+export function sessionInfo(ctx: SessionsCtx, r: SessionRow): SessionInfo {
+  const fixed = ctx.lives.get(r.id)?.fixedMode;
+  return { ...toInfo(r), ...(fixed && fixed !== r.permissionMode ? { turnPermissionMode: fixed } : {}) };
+}
+
+export function emitUpdated(ctx: SessionsCtx, id: string): SessionInfo | null {
+  const r = ctx.store.get(id);
+  if (!r) return null;
+  const session = sessionInfo(ctx, r);
+  ctx.emit('session.updated', { session }, 'sessions');
+  ctx.app.bus.emit('session.updated', { session });
+  return session;
+}
+
+export function setStatus(ctx: SessionsCtx, id: string, status: SessionStatus): void {
+  ctx.store.patch(id, { status });
+  emitUpdated(ctx, id);
+}

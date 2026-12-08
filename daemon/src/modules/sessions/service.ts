@@ -1,0 +1,32 @@
+// app.services.sessions: what other modules use to start and follow sessions.
+import { pageAllowed } from './approvals.ts';
+import { mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { createSession, sendMessage } from './lifecycle.ts';
+import type { SessionsService } from './types.ts';
+
+export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void>): SessionsService {
+  const { store, lives, tasks, procs, goals } = ctx;
+  return {
+    create: (p) => createSession(ctx, p),
+    send: (id, prompt, images) => sendMessage(ctx, id, prompt, images),
+    runningOn: (profileId) => [...lives.keys()].some((sid) => store.get(sid)?.profileId === profileId),
+    get: (id) => ({
+      session: sessionInfo(ctx, mustGet(ctx, id)),
+      messages: store.messages(id),
+      pendingApprovals: [...(lives.get(id)?.requests.values() ?? [])],
+      tasks: [...(tasks.get(id)?.values() ?? [])],
+      process: procs.has(id),
+      goal: goals.get(id) ?? null,
+    }),
+    has: (id) => store.get(id) !== null,
+    pageAllowed: (id, origin) => pageAllowed(ctx, id, origin),
+    bypass: (id) => store.get(id)?.permissionMode === 'bypass',
+    list: () => store.list().map((r) => sessionInfo(ctx, r)),
+    async wait(id) {
+      // a turn that was cut off is followed by the one that continues it
+      for (let live = lives.get(id); live; live = lives.get(id)) await live.done;
+      return sessionInfo(ctx, mustGet(ctx, id));
+    },
+    reattached,
+  };
+}
