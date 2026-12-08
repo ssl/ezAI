@@ -20,11 +20,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the oldest Node that package.json allows, and the newest 24 on both systems
-        include:
-          - { os: macos-latest, node: "24.11.0" }
-          - { os: macos-latest, node: "24" }
-          - { os: ubuntu-latest, node: "24" }
+        # macOS minutes are scarce on a private repository: every push runs on Linux, a manual run adds macOS
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        # the oldest Node that package.json allows, and the newest 24
+        node: ["24.11.0", "24"]
     name: check (${{ matrix.os }}, Node ${{ matrix.node }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
