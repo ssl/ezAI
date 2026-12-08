@@ -1,0 +1,359 @@
+# WebSocket protocol
+
+Source of truth: [`protocol/index.ts`](../protocol/index.ts) (types), [`protocol/ops.ts`](../protocol/ops.ts) (`OpResults`: the result of every op), [`protocol/events.ts`](../protocol/events.ts) (`EventPayloads`: the payload of every event) and [`protocol/schema.ts`](../protocol/schema.ts) (param validation).
+The daemon, its tests and the web app are type-checked against `OpResults` and `EventPayloads`.
+
+The daemon serves protocol version 1 at `ws://127.0.0.1:7777/ws` (port from `~/.ezai/config.json`). The web app is one client; any other client can use the same API.
+
+## 1. Connecting and authenticating
+
+1. Open `ws://127.0.0.1:<port>/ws`. The `Host` header must name the daemon (see §7). If the `Origin` header is present it must be the daemon's own loopback origin (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`) or listed in `config.allowedOrigins`, otherwise the upgrade is refused with **HTTP 403**. Clients without an `Origin` header, such as CLI tools, are accepted; the token still applies.
+2. The **first frame must be** `{"op":"auth","token":"<token>"}` within **5 seconds**. A wrong token, a different first frame or a timeout closes the socket with code **4001**. After 5 wrong tokens within a minute from one address, further tokens are refused unseen; the main token is exempt. Frames sent right behind the auth frame are handled once the token is accepted.
+3. On success the server sends `{"ev":"auth.ok","scopes":["admin"],"clientId":"c_ab12cd34_..."}`.
+4. Every later frame is a request. The main token (`~/.ezai/token`, see `ezai token`) grants scope `admin`, which passes every scope check.
+
+The auth frame has no `id` and no reply other than `auth.ok`.
+
+### Close codes
+
+| Code | Meaning |
+| --- | --- |
+| 4001 | Authentication failed, auth timeout (5 s), auth rate limit, or the main token was rotated while connected (`CLOSE_AUTH_TIMEOUT_OR_FAILED`) |
+| 4002 | Protocol error: frame is not valid JSON or not an object (`CLOSE_PROTOCOL_ERROR`) |
+| HTTP 403 | Upgrade refused: Origin is neither the daemon's own nor in `allowedOrigins`, the Host header does not name the daemon, or path is not `/ws` |
+
+Maximum frame size is 8 MiB.
+
+## 2. Frames
+
+```jsonc
+// request  (client -> server): params are nested under "params"
+{ "id": 7, "op": "store.get", "params": { "key": "ui.sidebar" } }
+// success  (server -> client)
+{ "id": 7, "ok": true, "result": { "value": { "open": true } } }
+// error
+{ "id": 7, "ok": false, "error": { "code": "bad_request", "message": "params.key: expected string" } }
+// event    (server -> client, no id)
+{ "ev": "session.delta", "sid": "…", "messageId": "…", "part": "text", "text": "Echo: " }
+```
+
+* `id` is a number chosen by the client, unique per connection; the reply carries the same `id`.
+* Params live in the nested `params` object (optional when an op takes none). Any other top-level field besides `id`, `op` and `params` is rejected with `bad_request`, so ops may freely use a param called `id`.
+* Params are validated against a strict schema: a missing or unknown property is `bad_request`.
+* A request without a numeric `id` or string `op` gets `{"ev":"error","message":"frame needs numeric id and op"}`.
+* `hello` is handled before scope checks: `{"id":1,"op":"hello"}` returns `{ "protocol": 1, "version": "0.1.0", "rev": "eea2804…", "capabilities": ["audit.list", "profiles.list", …] }`. `capabilities` is the sorted list of registered op names, so clients can feature-detect. `rev` is the git commit the daemon serves (`null` when ezAI does not run from a git checkout): a client that sees another `rev` after a reconnect is running old web code and reloads.
+
+### Errors
+
+| Code | Meaning |
+| --- | --- |
+| `bad_request` | Malformed frame or schema violation |
+| `unauthorized` | Not authenticated |
+| `forbidden` | Token lacks the op's scope, or path outside `fileRoots` |
+| `not_found` | Unknown op, session, profile, theme, ... |
+| `conflict` | State conflict (for example a routine already running) |
+| `unavailable` | Dependency down (Ollama, claude binary, missing token) |
+| `limit_reached` | Claude subscription usage limit hit |
+| `internal` | Unexpected failure (details only in the daemon log) |
+
+## 3. Scopes
+
+`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine and settings events use `sessions`, `models.pull` and `models.setup` use `models`. The tables below show the scope each op requires.
+
+## 4. Operations
+
+Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined in `protocol/index.ts`.
+
+### 4.1 Core
+
+| Op | Scope | Params | Result |
+| --- | --- | --- | --- |
+| `hello` | none | | `{protocol, version, rev, capabilities}` |
+| `store.get` | sessions | `key` (1..200 chars) | `{value}` (`null` if absent) |
+| `store.set` | sessions | `key`, `value` (any JSON, < 1 MB) | `{}` |
+| `store.delete` | sessions | `key` | `{}` |
+| `store.list` | sessions | `prefix?` | `string[]` of keys |
+| `settings.get` | sessions | | `Settings` `{language:'nl'\|'en', theme, approvalTimeoutSec?}` |
+| `settings.update` | sessions | any subset of Settings (`approvalTimeoutSec` is `null` or an integer >= 10) | updated `Settings`; emits `settings.updated` |
+| `audit.list` | admin | `limit?` (1..1000, default 200), `before?` (entry id) | `AuditEntry[]`, newest first. Entries hold op, client, profile and a short summary, never secrets or file content |
+
+```jsonc
+{"id":2,"op":"store.set","params":{"key":"ui.sidebar","value":{"open":true}}}   → {"id":2,"ok":true,"result":{}}
+{"id":3,"op":"settings.update","params":{"theme":"default-light"}}              → {"id":3,"ok":true,"result":{"language":"en","theme":"default-light","approvalTimeoutSec":null}}
+```
+
+### 4.2 Profiles
+
+| Op | Scope | Params | Result |
+| --- | --- | --- | --- |
+| `profiles.list` | sessions | | `Profile[]` with `hasSecret: boolean` (never the secret) and `images: boolean` (this account's engine takes images attached to a message: true for claude and ollama, false for chatgpt and google) |
+| `profiles.models` | sessions | `id` | `ModelOption[]` (`{id, label, profileType, local?, group?, description?, contextWindow?}`). Claude profiles: the live list from the Agent SDK `supportedModels()` (control query, 10 min cache per profile; fixed aliases if it fails) in group `Claude Code`, followed by a second group with the fixed catalogue. Ollama profiles: the local models |
+| `profiles.get` | sessions | `id` | `Profile` (incl. `env?`, `additionalDirectories?`) |
+| `profiles.update` | admin | `id`, `env?`, `additionalDirectories?`, `label?`, `color?` | updated `Profile`; emits `profile.updated`. `env` replaces the whole map: names `^[A-Z_][A-Z0-9_]*$`, value at most 4 KB, forbidden: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH` (`bad_request`). `additionalDirectories` must lie inside `fileRoots` (`forbidden`); stored as absolute real paths. |
+| `profiles.linkStart` | admin | | `{flowId, url}`. Runs `claude setup-token` in a temporary config dir; the user opens `url` and gets a code. One login per client, ends after 10 minutes or when the client disconnects. `unavailable` if `claude` cannot be started |
+| `profiles.linkFinish` | admin | `flowId`, `code`, and `id` (re-link) or `label`, `color?` (1..8), `isolated?` | `Profile`. The captured token goes straight into the secret store and is never returned. A flow can be finished once; on `unavailable` start again |
+| `profiles.linkCancel` | admin | `flowId` | `{}` |
+| `profiles.setToken` | admin | `token`, and `id` or `label`, `color?`, `isolated?` | `Profile`. Paste fallback for a token made with `claude setup-token`; whitespace is removed |
+| `profiles.providers` | sessions | | `ProviderStatus[]` `{type, name, install, docs, images, installed, version}` for claude, chatgpt, google and ollama |
+| `profiles.add` | admin | `type` (`chatgpt`\|`google`\|`ollama`), `label`, `color?` | `Profile`. Claude accounts are added with `linkFinish`/`setToken`. `conflict` for a second Google account |
+| `profiles.login` | admin | `id` (chatgpt or google) | `{url?}`. Starts the official client's own sign-in: Codex returns the link, the Antigravity CLI opens the browser itself. Ends with the event `profiles.login`; times out after 10 minutes |
+| `profiles.loginCancel` | admin | `id` | `{}` |
+| `profiles.remove` | admin | `id` | `{}`. Signs the official client out (chatgpt, google), deletes a stored token and the profile; conversations and config dirs stay on disk. `conflict` while a session runs on it or an enabled routine uses it |
+| `profiles.limits` | sessions | | `ProfileLimits[]` `{profileId, windows: LimitWindow[]}` for every claude and chatgpt profile. `LimitWindow {key, utilization (0..1\|null), resetsAt (ISO\|null), status, updatedAt, overageStatus?, overageResetsAt?, isUsingOverage?}`; `key` is e.g. `five_hour`, `seven_day`. Filled from the `rate_limit_event` every Claude Code turn emits (last value per profile per window, persisted) |
+| `profiles.refreshLimits` | sessions | `id` | `ProfileLimits`. Runs a minimal Haiku turn (plan mode, "Reply with: ok"); costs a fraction of the subscription, so the UI asks for confirmation first. `bad_request` for ollama profiles |
+| `profiles.mcp` | sessions | `id` | `McpServerInfo[]` `{name, status, error?, serverInfo?, toolCount?}` from a control query (`mcpServerStatus()`, 5 min cache). `unavailable` if the claude binary cannot be queried |
+| `profiles.test` | sessions | `id` | `{ok:true, detail}` or `{ok:false, error}`. Cheap check (token present and `claude --version`, or Ollama version); no inference |
+
+A control query starts Claude Code with an idle prompt (no tokens), calls one method and closes the process (20 s timeout).
+
+Errors: `not_found` for an unknown profile.
+
+### 4.3 Sessions
+
+| Op | Scope | Params | Result |
+| --- | --- | --- | --- |
+| `sessions.list` | sessions | | `SessionInfo[]` |
+| `sessions.get` | sessions | `id` | `SessionDetail`: `{session, messages: SessionMessage[], pendingApprovals: PendingApproval[], tasks: AgentTask[], process, goal: SessionGoal \| null}` (history from transcript; `pendingApprovals` lets a reloaded client re-render open approval prompts) |
+| `sessions.create` | sessions | `kind:'code'\|'chat'`, `profileId`, `model?`, `cwd?` (inside `fileRoots`), `permissionMode?`, `prompt`, `images?`, `title?`, `background?`, `effort?: 'default'\|'low'\|'medium'\|'high'\|'xhigh'\|'max'`, `browser?: boolean` | `SessionInfo` |
+| `sessions.send` | sessions | `id`, `prompt`, `images?` | `{}` (continues or resumes). `images` is at most 8 `ImageData` `{mediaType, data}` (base64). On a profile with `images: false` (chatgpt, google) a message with images is refused with `bad_request` and nothing is stored; the same goes for `sessions.create` |
+| `sessions.interrupt` | sessions | `id` | `{}` (stops the turn; background tasks keep running) |
+| `sessions.stopTask` | sessions | `id, taskId` | `{}` (stops one subagent or background task) |
+| `sessions.close` | sessions | `id` | `{}` (ends the session's Claude Code process and its tasks) |
+| `sessions.approve` | sessions | `id`, `aid`, `allow: boolean`, `remember?: 'session'`, `updatedInput?` | `{}`. `updatedInput` (an object, used only with `allow: true`) replaces the tool's input: the answers to an `AskUserQuestion` card |
+| `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `archived?` | `SessionInfo` |
+| `sessions.delete` | sessions | `id` | `{}` |
+| `sessions.transfer` | sessions | `id`, `toProfileId`, `model?` | new `SessionInfo` with `transferredFrom = id` (same transcript, other token) |
+| `sessions.commands` | sessions | `id`, or `cwd?`, `profileId?` | `{commands: CommandInfo[]}` `{name, description, kind:'command'\|'skill', hint?}`: custom commands and skills from the profile's config dir and `cwd/.claude` |
+| `sessions.files` | sessions | `id, q`, or `cwd?, q` | `{files: string[]}` (@-mention search under the session's cwd) |
+| `sessions.rewind` | sessions | `id`, `messageId`, `dryRun?` | `RewindResult` `{canRewind, error?, filesChanged?, insertions?, deletions?}` (Claude Code: puts the files back as they were at a user message) |
+| `sessions.mcp` | sessions | `id` | `{alive, servers: {name, status, error?, tools?}[]}` (the MCP servers of the live process; `tools` is a count) |
+| `sessions.mcpToggle` | sessions | `id`, `name`, `enabled` | `{}` |
+| `sessions.handover` | sessions | `id`, `toProfileId`, `model?`, `writerProfileId?` | new `SessionInfo` started from a generated handover document |
+
+`SessionInfo` also carries `effort` (default `'default'`: the SDK option is left unset), `browser` (the side browser tools are available: always true for code sessions) and `context?: {used, window} | null` (context fill after the last turn: input + cache read + cache write tokens of the last main-thread call; window = `contextWindow` of the main model from `modelUsage`). `turnPermissionMode?` is there while a running turn keeps another mode than `permissionMode`: ChatGPT takes a mode change with the next message, Claude and Google take it during the turn.
+
+Permission modes: `ask` (default), `accept-edits`, `plan`, `bypass`. Statuses: `idle`, `running`, `waiting_approval`, `limit_reached`, `error`, `done`.
+Possible errors: `not_found`, `forbidden` (cwd outside roots), `unavailable` (no token / binary / Ollama), `limit_reached`.
+
+Message parts (`MessagePart`): `text`, `thinking`, `tool_use {toolUseId,name,input}`, `tool_result {toolUseId,content,isError?,images?}` (`images`: what a tool returned as pictures, such as a screenshot) and `image {mediaType,data}` (a picture the user sent along, base64).
+
+```jsonc
+{"id":10,"op":"sessions.create","params":{"kind":"code","profileId":"personal","prompt":"say ok","cwd":"/Users/me/Projects/x"}}
+→ {"id":10,"ok":true,"result":{"id":"4c0f…","kind":"code","profileId":"personal","model":"sonnet","status":"running", …}}
+// then events:
+{"ev":"session.delta","sid":"4c0f…","messageId":"m1","part":"text","text":"ok"}
+{"ev":"session.message","sid":"4c0f…","message":{"id":"m1","role":"assistant","parts":[{"type":"text","text":"ok"}],"createdAt":"…"}}
+{"ev":"session.usage","sid":"4c0f…","profileId":"personal","model":"sonnet","inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0}
+{"ev":"session.updated","session":{ … "status":"idle" }}
+```
+
+Approval flow: the runtime emits `session.approval {sid, aid, tool, input, suggestions?, remember, url?}` and the session status becomes `waiting_approval`; the client answers with `sessions.approve {id, aid, allow, remember?, updatedInput?}`. With `remember: 'session'` the daemon stores a rule for the session and answers later requests that the rule covers itself (see [security.md](security.md#claude-subscriptions) for what a rule covers); `suggestions` are never applied.
+
+`PendingApproval` is `{aid, tool, input, suggestions?, remember, url?}`. `remember` says what `remember: 'session'` would store, so a client can word its lasting answer from it: `{kind, label}` with `kind` one of `command` (that exact command line, `label` is the command), `program` (a read-only program with any arguments, `label` is e.g. `ls` or `git status`), `path` (file tools inside the working folder, `label` is that folder), `origin` (a browser page load, `label` is e.g. `https://example.com`) or `tool` (the whole tool, `label` is its name). It is `null` when nothing would be stored (a browser search, a file outside the folder, or a call ezAI cannot hold a rule to; a browser search is `navigate` or `new_tab` with text that is not a URL); a client then offers only a one-off answer. `url` is there for `mcp__browser__navigate` and `mcp__browser__new_tab`: the page the call loads, as the daemon reads the input (a bare host gets a scheme, other text becomes a search URL).
+
+### 4.4 Files (scope `files`)
+
+Paths must be absolute or start with `~/` (relative paths: `bad_request`). The deepest existing ancestor is realpath'd and must stay inside a realpath'd `fileRoots` entry; `..` traversal, escaping symlinks and write/mkdir/rename targets outside the roots return `forbidden`. Reads are capped at 5 MB.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `files.roots` | | `string[]` |
+| `files.list` | `path`, `showHidden?` (default false) | `FileEntry[]` (`isDir?: boolean` is set on `type:'symlink'` entries pointing at a directory inside the roots) |
+| `files.read` | `path` | `{content?, encoding:'utf8'\|'base64', size, mime, truncated, mtime, writable}`; `content` is omitted for non-image binaries (NUL byte in the first 8 KB) and images over 5 MB; images up to 5 MB come back base64. `mtime` (ISO) is the version that was read; `writable` is false when the daemon may not write the file |
+| `files.write` | `path`, `content`, `encoding?`, `expectedMtime?` | `{size, mtime}` (content over 25 MB: `bad_request`). With `expectedMtime` (the `mtime` of `files.read`) the write is refused with `conflict` when the file has changed or disappeared since; without it the file is overwritten |
+| `files.stat` | `path` | `FileEntry` |
+| `files.mkdir` | `path` | `{}` |
+| `files.rename` | `from`, `to` | `{}` (target exists: `conflict`; roots cannot be renamed) |
+| `files.preview` | `path`, `cwd?` | `{url}`: a sandboxed `/preview/<token>/<name>` URL for the side browser |
+| `files.resolve` | `path`, `cwd?` | `{path, kind, size, mtime}`: the real file behind a path as a chat names it. A relative path is looked up like `files.preview` does (session folder `cwd`, then around the roots). `kind` is `text`, `html`, `image`, `pdf` or `binary` (NUL byte in the first 8 KB); outside the roots: `forbidden` |
+| `files.delete` | `path` | `{trashedTo}`: moves the item to `<root>/.ezai-trash/<ISO-timestamp>-<name>` (hidden in listings unless `showHidden`); a symlink is moved as a link; roots cannot be deleted |
+
+Mutating ops are audited with short summaries (never contents). Missing paths give `not_found`.
+
+### 4.5 Models (scope `models`)
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `models.list` | | `LocalModel[]` (Ollama) |
+| `models.ps` | | `LocalModel[]` currently loaded |
+| `models.claude` | | `ModelOption[]` (the Claude model aliases) |
+| `models.pull` | `name` | `{}` immediately; progress arrives as `models.pull` events. A second pull of the same name fails with `conflict` |
+| `models.delete` | `name` | `{}` |
+| `models.unload` | `name` | `{}` |
+| `models.ollamaStatus` | | `{installed, brew, running, setting}` (all booleans; `setting` is true while `models.ollamaSetup` is at work) |
+| `models.ollamaSetup` | | `{}` immediately; progress arrives as `models.setup` events. Scope `admin`: it installs software |
+
+Errors: `unavailable` when Ollama is not reachable (`models.list`/`ps`). A pull error, including Ollama being down, arrives as a `models.pull` event with `done:true` and `error`. Pull events are throttled to about 5 per second; `status` is Ollama's status string plus `starting`, `success` and `error`.
+
+### 4.6 Usage, routines, tasks (scope `sessions`)
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `usage.summary` | `from?` (inclusive), `to?` (exclusive), `groupBy: 'profile'\|'model'\|'day'\|'session'`, `tzOffset?` (minutes east of UTC, default 0: where `day` cuts the days; it is the client's offset at query time and holds for the whole range, so in a range that crosses a daylight-saving change the days on the other side are cut an hour off) | `UsageRow[]` `{key, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, turns}` (tokens, not money; rows come from the `session.usage` event) |
+| `system.stats` | | `SystemStats` `{at, cpu, cores, load, memTotal, memUsed, daemonRss, host, platform}`: this computer's processor share (0 to 1, measured over 250 ms) and memory in bytes; scope `sessions` |
+| `routines.list` | | `Routine[]` |
+| `routines.create` | `name, cron, enabled, profileId, model?, cwd?, prompt, permissionMode, concurrency:'skip'\|'queue'` | `Routine` |
+| `routines.update` | `id`, any routine field (empty string for `model`/`cwd` clears it) | `Routine` |
+| `routines.delete` | `id` | `{}` |
+| `routines.run` | `id` | `TaskInfo` (status `queued` and `sessionId:''` when queued) or `{skipped:true}` when the skip policy applies |
+| `tasks.list` | `routineId?`, `status?`, `limit?` | `TaskInfo[]` |
+| `tasks.get` | `id` | `TaskInfo` |
+| `tasks.start` | `profileId`, `model?`, `cwd?`, `prompt`, `permissionMode?` (default `plan`), `title?` | `TaskInfo` (background session) |
+
+`TaskInfo.sessionId` is `''` while the task is `queued`. Cron expressions are 5-field (`*`, lists, ranges, steps, month/day names; day-of-month and day-of-week both restricted means either matches) in local time. Runs missed while the daemon was down are not caught up.
+
+### 4.7 Agents (scope `sessions`)
+
+An agent is a standing worker: name, role, instructions, a profile, optional model and folder, and a permission mode (default `accept-edits`). It works through its jobs one at a time; each job runs as a background session (via the tasks service). When the session ends the job goes to `review` with the agent's last report as `result`; the user approves it (`done`) or sends it back with feedback (`todo` again, the feedback is added to the prompt). A job that cannot start or fails becomes `error` and can be retried. Paused agents keep their jobs in `todo`. A running job whose session did not outlive a daemon restart becomes `error` (`interrupted by daemon restart`).
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `agents.list` | | `Agent[]` (`status`: `idle`, `working`, `paused`; `open`: jobs not yet done) |
+| `agents.create` | `name`, `profileId`, `role?`, `instructions?`, `model?`, `cwd?`, `permissionMode?` | `Agent` |
+| `agents.update` | `id`, any create field, `paused?` | `Agent` (resuming starts the next waiting job) |
+| `agents.delete` | `id` | `{}` (also deletes its jobs) |
+| `agents.jobs` | `agentId?` | `AgentJob[]`, newest first |
+| `agents.jobCreate` | `agentId`, `title`, `description?` | `AgentJob` (status `todo`; starts at once when the agent is free) |
+| `agents.jobDecide` | `id`, `decision:'approve'\|'revise'`, `note?` | `AgentJob` (`note` is required for `revise`; only jobs in `review`) |
+| `agents.jobRetry` | `id` | `AgentJob` (only failed jobs) |
+| `agents.jobDelete` | `id` | `{}` (not while running) |
+
+Events: `agent.updated {agent}`, `agent.deleted {id}`, `agent.job {job}`, `agent.jobDeleted {id, agentId}`.
+
+### 4.8 Themes (scope `sessions`)
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `themes.list` | | `ThemeMeta[]` `{id, name, mode:'dark'\|'light', extends?}` sorted by id; built-in themes plus user themes |
+| `themes.get` | `themeId` (`id` is accepted too) | `Theme` `{id, name, mode, extends?, tokens, css?}` with the `extends` chain already merged (child wins) |
+
+Errors: `bad_request` for an id that is not `[a-z0-9-]+`, `not_found` for an unknown or invalid theme. Theme files with invalid ids, token names or values are skipped. See [theming.md](theming.md).
+
+```jsonc
+{"id":5,"op":"themes.get","params":{"themeId":"default-light"}}
+→ {"id":5,"ok":true,"result":{"id":"default-light","name":"…","mode":"light","extends":"default-dark","tokens":{"bg":"oklch(…)", …, "radius":"10px"}}}
+```
+
+### 4.9 Update (scope `sessions`; `update.apply` needs `admin`)
+
+ezAI updates itself from its own git checkout. "Latest" is `origin/main` after `git fetch origin main`, and the only way forward is a fast-forward: nothing that could overwrite local work is ever run.
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `update.status` | | `UpdateStatus`, the last known one (no network) |
+| `update.check` | | `UpdateStatus` after asking origin. Error `unavailable` when the fetch fails |
+| `update.apply` | | `UpdateStatus` after the update. Errors: `conflict` (an apply is already running), `unavailable` (the fetch or the merge failed; nothing changed) |
+
+`UpdateStatus` is `{state, rev, behind, commits: {sha, subject}[], checkedAt, supervised, manualRestart, applying, last?}`:
+
+* `state` says whether ezAI can update. Everything but `ok` is a reason it will not, and none is an error: `not_git` (not its own git checkout), `no_origin` (no remote called origin), `dirty` (tracked files have local changes), `diverged` (local commits that are not on origin/main). `update.apply` on such a checkout changes nothing and answers with the status.
+* `rev` is HEAD (`null` for `not_git`), `behind` the number of commits on origin/main the checkout lacks, `commits` those commits newest first (at most 50), `checkedAt` when origin was last asked (`null` before the first check).
+* `supervised`: the daemon runs under the supervisor of `ezai start`, which restarts it after an update and rolls back when the new daemon does not come up. `manualRestart`: an applied update is not fully running, ezAI has to be restarted by hand (no supervisor, or the supervisor's own code changed and nothing relaunches it).
+* `last` is how the last update ended: `{at, from, to, result, error?}` with `result` `updated`, `preflight_failed` or `install_failed` (the new version did not start in a trial run, or `npm ci` or the build failed; ezAI went back to `from` and kept running), `rolled_back` (the new daemon did not come up after the restart; the supervisor went back to `from`) or `rollback_failed` (going back did not work either).
+
+`update.apply` fetches, fast-forwards, runs `npm ci` only when `package-lock.json` changed, runs `npm run build` only when the daemon runs from `daemon/dist` and its sources changed (both under the phase `install`), and starts the new code once in a separate process on an empty temporary home (`ezai preflight`, through the same CLI file the daemon was started from). Each step is announced with `update.progress`. When the install, the build or the trial fails it goes back to the previous commit with `git reset --keep`, which refuses rather than overwrite a file edited in the meantime.
+
+While `update.apply` runs, until the restart that follows it, and for as long as `manualRestart` holds because this daemon runs older code than the checkout has, `sessions.create` and a `sessions.send` that would start a turn answer `unavailable` (`update in progress: …` or `restart needed: …`). A turn that already runs goes on and still takes messages.
+
+On success `update.applied {rev, web, desktop, daemon}` says what changed. With `daemon: false` nothing restarts: a client reloads when `web` is true, the desktop app relaunches when `desktop` is true. With `daemon: true` the daemon restarts right after this event (the reply to `update.apply` comes first): the client waits for its reconnect, then does the same. If the new daemon does not come up the supervisor starts the old one again; `hello.rev` is then unchanged and `update.status` has `last.result: 'rolled_back'`.
+
+## 5. Events
+
+| Event | Scope | Payload |
+| --- | --- | --- |
+| `auth.ok` | n/a | `{scopes, clientId}` (reply to the auth frame) |
+| `session.updated` | sessions | `{session: SessionInfo}` |
+| `session.message` | sessions | `{sid, message: SessionMessage}` complete message appended |
+| `session.delta` | sessions | `{sid, messageId, part:'text'\|'thinking', text}` streaming chunk. A client gets the chunks of a message only when it was connected at the message's first chunk; one that connects later (a reload, a daemon restart) gets the text so far as one chunk in reply to `sessions.get`, and the following chunks from then on |
+| `session.tool` | sessions | `{sid, part}` a `tool_use` or `tool_result` part; parts with `parentToolUseId` (also `text`) come from a subagent |
+| `session.task` | sessions | `{sid, task: AgentTask}` upsert of a subagent or background task |
+| `session.process` | sessions | `{sid, alive}` the session's Claude Code process started or ended |
+| `session.model` | sessions | `{sid, from, to, reason, category}` Claude Code switched the model on its own (fallback after a refusal); the session's `model` is now `to` and a system note is added |
+| `session.approval` | sessions | `{sid} & PendingApproval` (`input` is whatever the tool takes, usually an object) |
+| `session.goal` | sessions | `{sid, goal: {condition, iterations, lastReason?} \| null}` the `/goal` state of Claude Code |
+| `session.usage` | sessions | `{sid, profileId, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd?, context?: {used, window}}` |
+| `profile.limits` | sessions | `{profileId, windows: LimitWindow[]}` after a turn or `profiles.refreshLimits` |
+| `profiles.login` | the client that asked | `{id, ok, error?}` end of a `profiles.login` |
+| `profile.updated` | sessions | `{profile: Profile}` after `profiles.update` |
+| `profiles.changed` | sessions | `{profiles: Profile[]}` after an account is added, re-linked or removed |
+| `session.error` | sessions | `{sid, code: ErrorCode, message}` |
+| `session.deleted` | sessions | `{id}` |
+| `settings.updated` | sessions | `{settings}` |
+| `update.progress` | sessions | `{phase: 'fetch'\|'merge'\|'install'\|'preflight'\|'rollback'\|'restart', message?}` a step of a running `update.apply` begins |
+| `update.applied` | sessions | `{rev, web, desktop, daemon}` an update is in place, see "4.9 Update" |
+| `update.status` | sessions | `UpdateStatus` (as the op `update.status` returns it): a check the daemon ran on its own found a different `state`, `rev` or `behind` than before |
+| `task.updated` | sessions | `{task: TaskInfo}` |
+| `task.done` | sessions | `{task: TaskInfo}` |
+| `routine.updated` | sessions | `{routine: Routine}` |
+| `routine.deleted` | sessions | `{id}` |
+| `agent.updated` | sessions | `{agent: Agent}` |
+| `agent.deleted` | sessions | `{id}` |
+| `agent.job` | sessions | `{job: AgentJob}` |
+| `agent.jobDeleted` | sessions | `{id, agentId}` |
+| `models.pull` | models | `{name, status, completed?, total?, done, error?}` |
+| `models.setup` | models | `{line, done, error?}` progress of `models.ollamaSetup` |
+| `browser.wantPane`, `browser.wantTab`, `browser.active`, `browser.wantClose` | sessions | see "9. Side browser" |
+| `error` | n/a | `{message}` sent to the offending client for a malformed request frame |
+
+## 6. Test stand-ins
+
+The daemon has no test mode: no code path asks whether a test runs it. It does read a few environment variables that only the tests set, listed at the end of this section. The tests and the e2e daemon (`daemon/test/helpers.ts`, `e2e/start-daemon.ts`) start it with the stand-ins from `daemon/test/fakes/`, which are not part of the build:
+
+* `startDaemon({ engines })` takes replacements for the parts that reach Claude Code and Ollama (`daemon/src/sessions/engines.ts`); `fakeEngines()` supplies the scripted runtime described below.
+* `startDaemon({ update: { run, root } })` replaces how the update ops run git, npm and the trial start (`daemon/src/lib/run.ts`); `fakeGit()` is a scripted checkout that is some commits behind. The e2e daemon uses one that is 2 commits behind and updates as web-only.
+* `EZAI_CLAUDE_BIN`, `EZAI_CODEX_BIN` and `EZAI_AGY_BIN` point the daemon at another executable than the `claude`, `codex` or `agy` on the PATH (for tests and unusual installs). `fakeEngines()` sets them to `fake-claude.ts` (only `setup-token` and `--version`), `fake-codex.ts` and `fake-agy.ts`.
+
+For chatgpt and google profiles the real runtimes talk to `fake-codex.ts` and `fake-agy.ts`. They speak the subset of the protocol ezAI uses, reply `Codex: <prompt>` / `Google: <prompt>` and know the same markers (`EZAI_FAKE_LOGIN_MS`, read by the stand-ins themselves, sets how long a sign-in takes).
+
+With the fake engines every `code` session on a Claude or Ollama profile uses a scripted runtime instead of the Agent SDK:
+
+* The reply is `Echo: <prompt>`, streamed as at least 3 `session.delta` chunks, then `session.message` and `session.usage` (input 10, output 5, `context {used: 1000, window: 200000}`). Every turn also records a `seven_day` limit with utilization 0.1 (`profile.limits`). Control queries (`profiles.models` live list, `profiles.mcp`) return fixed data: models `default`, `sonnet`, `opus`, `haiku`; MCP `[]`.
+* A prompt containing `[tool]` produces a `tool_use` `Bash {command:"echo hi"}` and a `session.approval`. Allow gives a `tool_result` `hi` and the text `Done.`; deny gives an error `tool_result` `denied` and the text `Okay, skipped.`
+* A prompt containing `[limit]` emits `session.error {code:'limit_reached'}` and the status becomes `limit_reached`.
+* A prompt containing `[slow]` waits 300 ms between chunks (for interrupt tests).
+* A prompt containing `[long]` waits 1 s between chunks (for restart tests).
+
+`chat` sessions (ollama profiles) use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools.
+Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
+
+| Variable | Read by | Effect |
+| --- | --- | --- |
+| `EZAI_SECRETS=file` | daemon, CLI | secrets in `secrets.json` in `EZAI_HOME` instead of the Keychain, also on macOS |
+| `EZAI_SKILLS_DIR` | daemon | the shared skills folder (default `~/.agents/skills`, or `skills` in `EZAI_HOME` when that is set) |
+| `EZAI_ONE_OFF_TIMEOUT_MS` | daemon | deadline of a run that belongs to no session |
+| `EZAI_PROCESS_IDLE_MS` | daemon | idle time after which a session's process exits (see section 8) |
+| `EZAI_SESSION_HOSTS=0` | daemon | code sessions run inside the daemon instead of in session hosts |
+| `EZAI_LAUNCHD_DIR`, `EZAI_LAUNCHD_DRYRUN=1` | `ezai service` | where the plist is written, and no `launchctl` call |
+| `EZAI_URL`, `EZAI_TOKEN`, `EZAI_DESKTOP_USER_DATA`, `EZAI_DESKTOP_CDP_PORT` | desktop app | the daemon to show and its token, the profile folder, the CDP port |
+
+`EZAI_FAKE_*` and `EZAI_TEST_HOST_*` are read by the stand-ins in `daemon/test/fakes/` only.
+
+## 7. HTTP endpoints
+
+* Every request must carry a `Host` header naming the daemon: `127.0.0.1`, `localhost` or `[::1]` with the listening port, the `config.bind` address with that port, or the host of an entry in `config.allowedOrigins`. Otherwise the answer is 403.
+* `GET /healthz` returns `{ok:true, version, rev, protocol}` (no auth).
+* `GET /preview/<token>/<path>` serves a file opened with `files.preview` (no auth; the token is the permission). For an HTML page the token covers the page's folder without hidden files, for anything else the one file. It expires one hour after its last use and 24 hours after it was made. 404 for an unknown or expired token or a path it does not cover, 413 for a file over 64 MB.
+* Every other `GET`/`HEAD` serves the static web app from `web/`, with a CSP header. Other methods get 405.
+
+## 8. One Claude Code process per session
+
+A code session keeps its Claude Code process between turns, so background shell tasks and backgrounded subagents keep running after a turn ends. The process restarts when the profile, cwd, effort or extra directories change (model and permission mode are switched live) and exits after 15 minutes without a turn or a running task (`EZAI_PROCESS_IDLE_MS`). When a background task finishes and Claude reacts on its own, ezAI runs that as a normal turn. Tasks are kept in memory (the last 50 per session) and returned by `sessions.get` as `tasks`, with `process: boolean`. Handover documents use a one-shot process.
+
+## 9. Side browser
+
+Every code session has an in-process MCP server `browser` for its Claude Code process. It is always on; the panel only shows or hides it. The tools are `navigate`, `snapshot`, `screenshot`, `click`, `type`, `press`, `scroll`, `back`, `wait` and the tab tools `tabs`, `new_tab`, `switch_tab`, `close_tab`. `snapshot`, `screenshot`, `scroll`, `wait` and `tabs` only look at the current page and run without asking. The others follow the session's permission mode, as described in [Security](security.md#claude-subscriptions). A session can have several tabs and the tools act on the active one. A tool call that loses its tab (a desktop view took over, or the tab was closed) is retried on the active tab.
+
+Which browser the tools drive:
+
+* **Desktop app** (`ezai desktop`): every session has real browser views in the side panel, one per tab (partition `persist:ezai-browser`). The app exposes CDP on `127.0.0.1` (`EZAI_DESKTOP_CDP_PORT`, default 9339) and the web app binds each view to the session with `browser.bind`; the daemon then drives that view (Playwright over CDP). The views stay alive, hidden, when the panel is closed. When Claude starts browsing while the panel is closed, the daemon emits `browser.wantPane` and the session page opens the panel. If Claude was already working in a headless tab when a view is bound, the view loads that page and the headless tab is closed.
+* **Web app**: no view. Claude uses a headless Chrome with a profile of ezAI's own in `~/.ezai/browser`, never the user's Chrome profile. That one profile is shared by every session and account: a site Claude signed in to in one session is signed in for all of them.
+
+| Op | Scope | Params | Result |
+| --- | --- | --- | --- |
+| `browser.bind` | sessions | `id, tabId?, targetId, cdpPort` | `{url, tabId}`: binds one desktop view as a tab (default `main`); `not_found` when the session or the target does not exist, `unavailable` when the app cannot be reached |
+| `browser.unbind` | sessions | `id, tabId?` | `{}` (that tab, or all desktop tabs of the session) |
+| `browser.activate` | sessions | `id, tabId` | `{}`: the tab Claude's tools act on; `not_found` when the session or the tab does not exist |
+| `browser.hello` | sessions | | `{}`: the desktop app says it is there, so Claude's first browser use waits for the panel |
+| `browser.close` | sessions | `id` | `{}`; `not_found` for an unknown session |
+
+Events (scope `sessions`): `browser.wantPane {sid}`, `browser.wantTab {sid, tabId}` (the app creates and binds a view), `browser.active {sid, tabId}`, `browser.wantClose {sid, tabId}`.

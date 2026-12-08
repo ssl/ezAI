@@ -1,0 +1,75 @@
+# Architecture
+
+ezAI runs as three layers of processes. The split exists so the daemon can restart, for an update or after a crash, without losing a turn that is running. This page describes the processes, what a restart does, and where the limits are.
+
+## Processes
+
+```text
+supervisor            ezai start: starts the daemon, starts it again, rolls back a failed update
+└─ daemon             HTTP and WebSocket, the database, accounts, everything a client talks to
+   ├─ session host    one process per code session: the engine (Claude Code, Codex, an ACP agent) and its turn
+   ├─ session host
+   └─ …
+```
+
+* The **supervisor** (`daemon/src/supervisor.ts`) is small and rarely changes. It restarts the daemon when the daemon asks for it (an update), when the daemon exits on its own (a crash), and goes back to the previous commit when a new daemon does not come up.
+* The **daemon** holds no engine. For a code session it starts a **session host** (`daemon/src/host/`) and talks to it over a unix socket in `~/.ezai/hosts/` (or a short folder under the temporary directory when that path is too long for a socket).
+* A session host is started detached, so it does not end with the daemon. It numbers everything it reports (messages, tool calls, usage, the end of the turn) and keeps each event until the daemon has confirmed it.
+
+One daemon runs per ezAI home. Before it opens the database a daemon takes `~/.ezai/daemon.lock`, a JSON file with its pid, its start time and a random id, and removes it when it stops. A second start on the same home, with or without the supervisor, exits with a message and a non-zero code and changes nothing. A lock whose process is gone (a crash, a kill) is taken over by the next start. The daemon holds the lock, not the supervisor, so a restart is the old daemon releasing it and the new one taking it.
+
+Chat sessions on a local model run inside the daemon: they have no process of their own and no tools that could be half done.
+
+`EZAI_SESSION_HOSTS=0` switches session hosts off: code sessions then run inside the daemon as well, and a restart cuts their turns off (see "When a turn is cut off").
+
+## What survives what
+
+| What happens | A running turn of a code session | A waiting approval |
+| --- | --- | --- |
+| Update with a restart, daemon crash, `kill -9` of the daemon | goes on in its host; the next daemon picks it up | stays open; the next daemon asks it again |
+| The daemon is away for a long time | goes on in its host, unless its unconfirmed output passes 128 MiB, which stops the turn; 30 minutes after the turn ends with no daemon, the host exits and leaves unconfirmed events in its spill file | stays open; the next daemon asks it again |
+| The session host crashes or is killed | cut off: noted and continued | lost with the turn |
+| An update changed the host protocol | the old host is stopped; the turn is noted and continued | lost with the turn |
+| Ctrl-C, `ezai service uninstall`, shutting the machine down (SIGINT, SIGTERM) | ended: the hosts are stopped with the daemon | dropped |
+
+A host that has nothing left to do (no turn, no engine process, no background task) exits after 10 seconds and is started again for the next message.
+
+## Picking a host up again
+
+The daemon keeps one row per host in the table `session_hosts`: its pid, its socket, its version, and the number of the last event that was applied.
+
+1. A daemon that stops for a restart closes its connections and leaves the sessions `running` in the database.
+2. The next daemon connects to every host in the table before it accepts clients, and says which event it applied last. The host sends everything after that again.
+3. Each event is applied in one database transaction together with the new number in `session_hosts`. Clients are told after the commit, and the host gets the confirmation after that. An event that arrives twice is recognised by its number, so a message or a usage record is never stored twice, also when the daemon dies between two of these steps.
+4. Requests the host was waiting for (an approval, the credentials of the account, a browser tool) are asked again under the same id and answered once.
+5. Streaming text is not stored event by event. After a reconnect the host sends what the message has so far, and the daemon passes on the part its clients have not seen. A client that connects in the middle of a message gets the text up to that point with `sessions.get` and the rest as `session.delta` (see [protocol.md](protocol.md)).
+
+Tasks and agent jobs follow their session: after a restart a task whose session is still at work is followed to its end, the others are recorded as "interrupted by daemon restart".
+
+A host that was started by an older version keeps working until its session is idle. With the next message it is replaced by one of the current version.
+
+## When a turn is cut off
+
+A turn is cut off when its host is gone (crashed, killed, another protocol version), or when it ran inside the daemon (a chat, or a code session with session hosts switched off) and the daemon restarted.
+
+1. If the host left a spill file (the events the daemon had not confirmed yet), those are applied first.
+2. The session gets a system note: "ezAI restarted while this turn was running. The session continues where it was."
+3. A new turn starts on the same provider session, so the engine has the whole conversation. A message that had no answer at all is sent again; otherwise the engine is asked to continue where it stopped.
+
+A turn that is cut off again while it is being continued is not continued a second time: the session gets a second note and waits for the next message. This keeps a session that brings the daemon down from doing so in a loop.
+
+## Limits
+
+* What the engine was doing at the moment it was cut off may be half done (a command that was running, a file half written). The engine is told it was interrupted, not what completed.
+* A message that is sent again after a cut-off turn is a new turn for the engine: rewinding to that message is not possible.
+* Stopping ezAI (Ctrl-C, SIGTERM) and a shutdown of the machine end running turns. They are not continued at the next start.
+* Session hosts are per machine and per ezAI home; they do not survive a reboot.
+
+## Files
+
+| Path | What |
+| --- | --- |
+| `~/.ezai/daemon.lock` | pid, start time and a random id of the daemon that runs on this home |
+| `~/.ezai/hosts/*.sock` | the socket of a session host |
+| `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events; read once by the next daemon and removed |
+| `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |

@@ -1,0 +1,115 @@
+# Security model
+
+ezAI is a local tool for one user. It listens on loopback only unless you change that, and it sends no telemetry.
+
+## Network
+
+* The daemon binds to `127.0.0.1` only (`config.bind`). Binding to anything but loopback (`127.0.0.1`, `::1`, `localhost`) takes two deliberate steps: changing `bind` in the config and starting with `ezai start --i-know`. Without the flag the daemon refuses to start; with it, it prints a warning. The main token grants full control, including file access and sessions that run tools on your machine, so a tunnel or reverse proxy in front of the daemon exposes all of that.
+* The HTTP server serves three things, none of which need the token: the static files of the web app in `web/`, `/healthz` (version and protocol number), and `GET /preview/<token>/<path>`. A preview URL exists only after an authenticated client asked for one with `files.preview`: the token is 12 random bytes, kept in memory, and whoever has the URL can read what it covers without signing in. For an HTML page that is the folder of the page (which lies inside `fileRoots`), so its styles and pictures load, minus hidden files and folders (names starting with a dot, such as `.env` and `.git`); for anything else it is that one file. A token stops working one hour after its last use and at most 24 hours after it was made, and when the daemon stops. Files over 64 MB are refused. Previews are sent with `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'none'`: the page may run its own scripts, but without `allow-same-origin` it runs in an opaque origin and cannot reach the app's storage or the daemon. All other functionality goes through the WebSocket at `/ws`.
+* Every HTTP request and WebSocket upgrade must carry a `Host` header that names the daemon the way it is meant to be reached: `127.0.0.1`, `localhost` or `[::1]` with the port it listens on, the address in `config.bind` with that port, or the host of an entry in `config.allowedOrigins`. Anything else gets HTTP 403. This stops DNS rebinding, where a website points its own name at `127.0.0.1` to read the daemon's responses as if they were its own.
+* The desktop app (`ezai desktop`) opens a Chrome DevTools Protocol (CDP) port on `127.0.0.1` (9339, or `EZAI_DESKTOP_CDP_PORT`), through which the daemon drives the browser views. CDP has no authentication, and the port covers every page of the desktop app, the app window included. Programs on your machine can reach it, web pages cannot; see [Desktop app](#desktop-app) for what that means.
+
+## Authentication
+
+* The **main token** (`~/.ezai/token`, mode 600) is generated on first start (32 random bytes, base64url). `ezai token` shows it, `ezai token --rotate` replaces it. A running daemon reads the file at every sign-in, so the old token is refused from then on; the command then signs in once with the new token, which makes the daemon on the configured port close every connection that was made with the old one. A daemon started on another port (`--port`) closes them at the next sign-in instead. Clients that stored the old token (the web app, the desktop app) have to be given the new one.
+* The first WebSocket frame must be `{"op":"auth","token":...}` within 5 seconds, otherwise the socket is closed with code 4001.
+* Tokens are compared in constant time (both sides hashed, then `timingSafeEqual`).
+* Wrong tokens are rate limited: after 5 failures within a minute from one address, further tokens are refused without being looked at. The main token is exempt. Every connection comes from the same loopback address, so a limit on it would let any local process lock you out, and its 256 bits cannot be guessed.
+* The web app stores the token in `localStorage`. `ezai start` prints a `#token=...` URL; the fragment is never sent to the server.
+
+## Origin allowlist and CSP
+
+* A WebSocket upgrade with an `Origin` header is refused with HTTP 403 unless the origin is the daemon's own web app (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`, with the port it actually listens on) or is listed in `config.allowedOrigins`. This stops other websites in your browser from talking to the daemon (cross-site WebSocket hijacking).
+* Static responses carry `Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-<import map>'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:<port> ws://localhost:<port> <allowedOrigins as ws/wss>; frame-ancestors 'none'; base-uri 'none'`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The only inline script is the import map in `index.html`, allowed by its hash. The web app's libraries (marked, DOMPurify, highlight.js) are served under `/vendor/` from the installed packages in `node_modules`; nothing is loaded from a CDN.
+* Static file serving rejects path traversal.
+
+## Scopes
+
+Every op declares a required scope (`admin`, `sessions`, `files`, `models`); `admin` passes all. The main token is `admin`, and it is the only token: nothing in ezAI issues a limited one, so the scopes separate nothing yet. The server does enforce them: an op outside a token's scopes answers `forbidden`, and events go only to clients holding the matching scope. The ops that change the software on your machine (`update.apply`, `models.ollamaSetup`) need `admin`, like adding and removing accounts and reading the audit log.
+
+## Secrets
+
+* Claude setup tokens live in the macOS Keychain (service `ezai`, account = profile id). On Linux they live in `~/.ezai/secrets.json` (mode 600, in the private ezAI home), the way Claude Code keeps its own login there. Config files hold only a reference (`"secretRef": "keychain:ezai/<id>"`).
+* Secrets never go to sqlite, logs, the audit log, or the client. `profiles.list` returns only `hasSecret: true|false`.
+* In the app (Accounts), an `admin` client can add, re-link or remove Claude accounts. The daemon runs `claude setup-token` in a temporary config dir, passes on the login link and the code you paste, and puts the resulting token straight into the secret store. It is never sent back to a client, logged or audited. A token you paste instead goes over the same local WebSocket once.
+* ChatGPT and Google logins are held by the Codex CLI and the Antigravity CLI. ezAI starts their sign-in, passes on the link and records only that the account is linked. It reads no token or key of theirs, and sets no API keys in their environment.
+* `ezai profile add` reads the token from stdin (hidden input on a terminal) and never from argv, so it does not show up in shell history or the process list. `ezai profile add` and `ezai profile remove` refuse while ezAI runs, because the daemon saves its own copy of the config; use Accounts in the app then. The Keychain write goes through `security -i` on stdin for the same reason.
+* Each Claude Code spawn gets a clean environment built from a small base (`PATH`, `HOME`, `LANG`, `TERM`, ...) plus that profile's own variables (`CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`). `ANTHROPIC_API_KEY` is set empty so an API key can never override the subscription token. One profile's environment is never visible to another.
+* ezAI never reads or writes `~/.claude`. Claude profiles use `claudeConfigDir` (default `~/.ezai/claude`) or their own dir when `isolated`; local-model profiles use `~/.ezai/claude-ollama`, and ChatGPT and Google accounts `~/.ezai/<type>-<id>`.
+* `EZAI_SECRETS=file` makes macOS use that same `secrets.json` instead of the Keychain; the tests use it so they never touch your Keychain.
+
+## Filesystem
+
+* The `files` module and the cwd of sessions are limited to `fileRoots` (default `~/Projects`). Paths are canonicalised and symlinks pointing outside the roots are refused. Reads are capped at 5 MB.
+* A session runs its tools as your user. It can do what your own shell can, which is why the main token must stay private.
+* The home dir (`~/.ezai`) is set to mode 700 at every start of the daemon, also when something else created it. The token file and the database are set to mode 600 at every start; `~/.ezai/config.json` is written with mode 600. The socket of a session host is created with mode 600.
+
+## Claude subscriptions
+
+Claude subscriptions are used only through the official Claude Code (Agent SDK / CLI). ezAI does not offer an Anthropic- or OpenAI-compatible endpoint to other software. Tool use is governed by per-session permission modes (`ask` by default; `bypass` needs explicit confirmation in the UI). What a mode lets through without asking is Claude Code's own rule for that mode (in `ask` reading files, in `accept-edits` file edits as well), plus these rules for the side browser:
+
+* `snapshot`, `screenshot`, `scroll`, `wait` and `tabs` only look at the current page and run without asking in every mode.
+* In `ask`, every other browser tool asks. Loading a page (`navigate`, `new_tab`) is asked like any other tool, and the pages a tab goes on to are held to the same answer (below), so an agent cannot open a page of a site, or of a service on your network, that you did not allow.
+* In `plan`, every other browser tool is refused.
+* In `accept-edits`, `back`, `switch_tab` and `close_tab` run without asking. Loading a page asks as in `ask`, unless its origin was allowed for the session; `click`, `type` and `press` ask.
+* In `bypass`, nothing asks.
+* Before a tab sends the request for a new page, the daemon checks its origin: for a page the agent loads, an HTTP redirect, a script or `<meta http-equiv="refresh">` that moves the page on, a link the agent clicks, and `back`. The request goes out only when the origin is that of the page the tab shows, one the agent was allowed to load in that tab (for as long as the tab is open, also after a mode change), or one the session allows; in `bypass` everything goes out. Otherwise the request is cancelled before it is sent, the tab stays on the page it showed, and the agent's tool call ends in an error that names the origin; when it navigates there itself, you are asked. When the browser does not answer the check within five seconds, the page load is cancelled and the tool call fails. Parts of a page (pictures, scripts, frames, requests a script makes) are not checked and can reach any origin.
+* In ezAI's headless browser the check holds all the time, also for a page that moves on by itself between two tool calls; the agent's next tool call reports it in a note and runs as usual.
+* A new window a page opens in the headless browser:
+  * is held to the same rules as the tab that opened it, for the session of that tab, also when it moves on later and after the window that opened it has closed; only that session is told;
+  * may also load the origin of the page that opened it, while it shows no page yet;
+  * is closed when it is stopped before it shows a page, and closed with its tab, also when the agent closes the tab or the session is closed.
+* A new tab in the headless browser never reuses a window some page opened.
+* Preloading ("Preload pages") is turned off in the headless browser's profile at every start, because a page Chrome loads ahead for speculation rules (`<script type="speculationrules">` or a `Speculation-Rules` header) is fetched and shown without a request the check can hold. Should a tab still end up on an origin it may not show without a page load the check let through, the tab is moved to `about:blank` (a window is closed) and the agent's next tool call says so.
+* In the desktop app's browser views, where you browse yourself as well, the check holds only while one of the agent's browser tools runs on that view. Your own navigation is not checked, nor is a page that moves on by itself after the tool returned, nor a new window, which the app opens as a new tab and loads itself.
+* The desktop app refuses every preload request in its browser views (a request with `Sec-Purpose: prefetch`). With Electron 45 that is `<link rel=prefetch>`, as its views do not load pages ahead for speculation rules; the refusal also covers a later Electron that does. When a view still ends up on an origin it may not show while one of the agent's tools runs on it, it is moved to `about:blank` and the tool call ends in an error that names the origin.
+* A browser search (`navigate` or `new_tab` with text that is not a URL or a host) is never remembered: each one asks, except in `bypass`.
+* A bare `localhost` or `127.0.0.1` gets `http://`, any other bare host `https://`, and other text becomes a search. The desktop app's address bar adds schemes the same way; it also opens any `about:` page you type, where the agent's tools only open `about:blank`.
+
+"Allow for this session" remembers a rule, not a whole tool. For a shell command it is exactly that command line, and for a command that names its folder (ChatGPT) that command in that folder, with one exception: `ls`, `cat`, `pwd`, `grep`, `rg`, `head`, `tail`, `wc`, `which`, `echo`, `git status`, `git diff` and `git log` only read, so the rule covers that program with any arguments (`git status` does not cover `git push`). The exception does not apply to a command that contains `;`, `&`, `|`, `<`, `>`, parentheses, a backtick, `$` or a line break, nor to the options that write a file or run a program (`--output` and `--ext-diff` for git, `--pre` and `--hostname-bin` for `rg`). For file tools the rule covers only paths inside the session's working folder; for a browser page load, the origin (scheme, host and port), shared by `navigate` and `new_tab` (a browser search is never remembered); other tools (MCP tools, web fetch) are remembered by name. The approval says what the lasting answer would cover, and offers none when nothing would be remembered. The rules live in ezAI's database and are deleted with the session; the permission updates Claude Code suggests are never applied, so an approval does not change a Claude Code settings file. Account transfer between profiles is always a manual choice.
+
+A project's `.claude` settings apply to Claude sessions in that folder, as in Claude Code itself: its allow rules let tools run without ezAI asking, and its hooks run shell commands. Claude Code asks once whether you trust a new folder; ezAI does not, so open sessions only in folders you trust.
+
+In the web app the side browser is a headless Chrome with one profile of ezAI's own (`~/.ezai/browser`), shared by every session and account: a site Claude signed in to in one session is signed in for all of them.
+
+## ChatGPT and Google
+
+Both are used only through their official clients (`codex app-server`, `agy acp`). "Allow for this session" is the same rule in ezAI's database as for Claude: both CLIs get an answer for that one request only.
+
+ezAI's permission modes map to Codex's approval and sandbox policy:
+
+| Mode | Approval | Sandbox |
+| --- | --- | --- |
+| `ask` | `untrusted` | read-only |
+| `plan` | `never` | read-only |
+| `accept-edits` | `untrusted` | workspace-write |
+| `bypass` | `never` | full access |
+
+Under `untrusted`, Codex asks for every file change and for every command it does not know to be read-only; it runs commands such as `ls` and `cat` itself. In `accept-edits`, ezAI accepts file changes inside the session's working folder without asking you and asks about the rest, commands included. "Inside" is decided on the path as written, as for file rules: a symlink inside the folder that points outside counts as inside. Codex takes the mode with each message, so a mode change during a turn holds from the next message; until then the session reports the mode the turn still runs in (`turnPermissionMode`).
+
+For Google, ezAI answers each permission request of the Antigravity CLI itself, so a mode change holds from the next request, also during a turn. The CLI only ever gets a one-off allow, also in `bypass`: a lasting one would stay with the CLI after you switch back to `ask`. When it offers no one-off allow, the request is cancelled, in `bypass` too. In `accept-edits`, ezAI accepts an edit without asking you only when every file it names lies inside the session's working folder (the path as written, as for ChatGPT), and asks about the rest, including an edit whose input names its files in a form ezAI cannot read. ezAI can only decide about actions the CLI actually asks permission for: what the CLI allows by its own settings runs without a question, also in plan mode.
+
+## Desktop app
+
+* **Permissions.** Electron grants a page every permission it asks for unless the app answers, so both kinds of page go through one policy (`allowPermission` in `desktop/guards.cjs`, installed as the request and the check handler in `desktop/main.cjs`). There is no prompt: what the policy does not allow is refused.
+  * The app window gets `clipboard-sanitized-write` (the copy buttons) and `notifications` ("turn finished"), and only for pages on the daemon's own origin.
+  * The browser views, where any site can be open and Claude clicks around, get `clipboard-sanitized-write` and nothing else. Camera, microphone, location, notifications, devices, external protocols and requests from a public site to the local network (where the daemon and the CDP port listen) are refused.
+* **The debugging port.** The daemon reaches the browser views through Chromium's remote debugging port (Playwright over CDP). An Electron app is one browser process with one such port for all its pages, so the port cannot be limited to the browser views: it lists the app window too, and whoever attaches to that window can read the access token the web app keeps there.
+  * *Web pages cannot reach it*, neither in your own browser nor in a browser view. The port listens on `127.0.0.1` only. Chromium refuses a WebSocket to it that carries an `Origin` header, which every WebSocket from a page does (also from a page on `localhost`); the switch that would lift this, `--remote-allow-origins`, is removed at start, also when it was given on the command line, and an address given there is replaced by `127.0.0.1` (`cdpSwitches` in `desktop/guards.cjs`). Its HTTP endpoints (`/json/...`) answer only requests whose `Host` is an IP address or `localhost`, which stops DNS rebinding, and they send no CORS headers, so a page cannot read them. The end-to-end test in `e2e/desktop.spec.ts` checks all of this against the running app.
+  * *A program running as you can reach it*, and CDP asks for no password: while the desktop app runs, such a program can control the browser views, including the sites you are logged in to there, and read the token from the app window. That program can also read `~/.ezai/token` and the cookies of the browser views straight from disk, so the port gives it nothing it could not already take.
+  * *A program of another user account on the same machine can reach it too*, because a loopback port is not tied to an account, while the token file (mode 600) is closed to it. This is what the port adds. On a computer that other people have accounts on, do not run the desktop app; use the web app in a browser instead, where no debugging port is open.
+  * A port that changes at every start would not help: the port is not a secret (any local program can list listening ports), and the protection above does not depend on it.
+* **One instance per profile folder.** The app takes Electron's single-instance lock at start. A second copy would share the CDP port and the browser partition (the logins of the browser views) with the first, so it quits and the first one comes to the front instead.
+* **`EZAI_DESKTOP_USER_DATA`** points the app at another profile folder (Electron's `userData`: the cookies and logins of the browser views, and the single-instance lock). It is meant for a second copy that must not meet the first, such as the end-to-end tests next to the app you use; give that copy its own `EZAI_DESKTOP_CDP_PORT` as well. Whoever can set this variable decides which stored logins the browser views use, so treat the folder it names like the default one.
+
+## Audit log
+
+An append-only table records time, client id, op, profile and a short summary for state-changing ops. It never contains tokens, secrets or file contents. It is visible to `admin` clients via `audit.list` and in the settings page.
+
+## Themes
+
+Theme tokens end up in a `<style>` element, so theme files are validated: ids and token names must match `[a-z0-9-]+`, and values may not contain `;`, `{`, `}`, `<` or `>`. Invalid theme files are ignored. A theme's optional `css` must be a relative path without `..`. The web app applies the same filter again before injecting tokens.
+
+## Reporting
+
+ezAI has no telemetry. If you find a vulnerability, open a private security advisory on the repository.
