@@ -14,7 +14,8 @@ const hearsSessions = (c: Client): boolean => c.scopes.has('admin') || c.scopes.
 /** For a client that connected after the message began. */
 export function catchUpStream(ctx: SessionsCtx, id: string, client: Client): void {
   const open = ctx.lives.get(id)?.open;
-  if (!open || open.seen.has(client) || !hearsSessions(client)) return;
+  // also to a client that had the chunks: the view that showed them may be gone, and the one asking now starts empty
+  if (!open || !hearsSessions(client)) return;
   open.seen.add(client);
   for (const part of ['thinking', 'text'] as const)
     if (open[part]) ctx.app.emitTo(client, 'session.delta', { sid: id, messageId: open.id, part, text: open[part] });

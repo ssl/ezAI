@@ -1,0 +1,142 @@
+// A long history arrives a page at a time: the newest with the session, older ones as the reader scrolls up.
+import { h, t } from '../../core/ui.js';
+
+/** Messages per page: enough to fill a screen many times over, few enough to draw in a frame. */
+export const PAGE = 50;
+
+/**
+ * What `sessions.get` asks for: the first time the newest page; after a reconnect everything from the oldest message
+ * shown on, so the same rows come back and the reader stays where they were.
+ * @param {string} id
+ * @param {string | null} oldest
+ */
+export const windowParams = (id, oldest) => (oldest ? { id, from: oldest } : { id, limit: PAGE });
+
+/**
+ * Starts fetching when the top is less than a screen away, so the reader rarely has to wait for it.
+ * @param {{ scrollTop: number, scrollHeight: number, clientHeight: number }} el
+ */
+export const nearTop = (el) => el.scrollTop < Math.max(400, el.clientHeight);
+
+/**
+ * @typedef {object} OlderPagesOptions
+ * @property {Client} client
+ * @property {string} id
+ * @property {HTMLElement} messages
+ * @property {import('./transcript.js').Transcript} transcript
+ * @property {(change: () => void, above?: Element | null) => void} keep
+ */
+
+/** @param {OlderPagesOptions} options */
+export function createOlderPages({ client, id, messages, transcript, keep }) {
+  /** The oldest message shown. @type {string | null} */
+  let oldest = null;
+  let more = false;
+  let failed = false;
+  /** Counts the (re)loads of the history, so a page that arrives after one is dropped. */
+  let generation = 0;
+  /** @type {Promise<void> | null} */
+  let busy = null;
+  let disposed = false;
+
+  const row = h('div', { 'data-part': 'history-more', role: 'status' });
+  function paint() {
+    if (failed)
+      row.replaceChildren(
+        h('span', {}, t('session.older.failed')),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'ez-btn',
+            onclick: () => {
+              failed = false;
+              older();
+            },
+          },
+          t('common.retry'),
+        ),
+      );
+    else row.replaceChildren(h('span', { class: 'ez-spin', 'aria-hidden': 'true' }), h('span', {}, t('session.older.loading')));
+  }
+
+  /** @param {boolean} all */
+  async function fetchPage(all) {
+    const at = generation;
+    const before = oldest;
+    if (!before) return;
+    failed = false;
+    paint();
+    /** @type {MessagePage} */
+    let page;
+    try {
+      page = await client.request('sessions.messages', { id, before, ...(all ? {} : { limit: PAGE }) });
+    } catch {
+      if (at !== generation || disposed) return;
+      failed = true;
+      paint();
+      return;
+    }
+    if (at !== generation || disposed) return;
+    messages.setAttribute('aria-busy', 'true'); // a screen reader need not read out a page of history
+    keep(() => {
+      const rows = transcript.older(page.messages);
+      row.after(...rows);
+      oldest = page.messages[0]?.id ?? oldest;
+      more = page.hasMore && page.messages.length > 0;
+      if (!more) row.remove();
+    }, row);
+    messages.removeAttribute('aria-busy');
+    if (!all) fill();
+  }
+
+  /**
+   * Fetches the next older page, or with `all` everything that is left; resolves when it is drawn.
+   * @param {boolean} [all]
+   * @returns {Promise<void>}
+   */
+  function older(all = false) {
+    if (!more || disposed) return Promise.resolve();
+    if (busy) return all ? busy.then(() => older(true)) : busy;
+    const p = fetchPage(all).finally(() => {
+      if (busy === p) busy = null;
+    });
+    busy = p;
+    return p;
+  }
+
+  /** A history shorter than the screen cannot be scrolled up, so it fills itself. */
+  function fill() {
+    if (more && !failed && nearTop(messages)) older();
+  }
+
+  messages.addEventListener('scroll', () => {
+    if (!failed && nearTop(messages)) older();
+  });
+
+  return {
+    /**
+     * After the history was drawn anew: where it starts and whether there is more before that.
+     * @param {MessagePage} page
+     */
+    reset(page) {
+      generation += 1;
+      busy = null;
+      failed = false;
+      oldest = page.messages[0]?.id ?? null;
+      more = page.hasMore && !!oldest;
+      if (more) {
+        paint();
+        messages.prepend(row);
+      } else row.remove();
+    },
+    oldest: () => oldest,
+    fill,
+    older,
+    /** Everything that is not shown yet, for what needs the whole conversation on screen (find in page). */
+    all: () => older(true),
+    dispose() {
+      disposed = true;
+    },
+  };
+}

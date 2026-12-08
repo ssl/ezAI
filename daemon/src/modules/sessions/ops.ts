@@ -7,11 +7,14 @@ import type { SessionStore } from '../../sessions/store.ts';
 import { handoverSession, transferSession } from './account-move.ts';
 import { decideApproval } from './approvals.ts';
 import { requireKind } from './availability.ts';
-import { emitUpdated, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { emitUpdated, messagePage, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession, removeSession, sendMessage } from './lifecycle.ts';
 import { type IdP, IMAGES_SCHEMA, idProps, pid, refId } from './op-params.ts';
 import { catchUpStream } from './turns.ts';
-import type { CreateParams, SessionsService } from './types.ts';
+import type { CreateParams, MessageWindow, SessionsService } from './types.ts';
+
+const PAGE_LIMIT = S.optInt({ minimum: 1, maximum: 10_000 });
+const MESSAGE_ID = S.optStr({ minLength: 1, maxLength: 200 });
 
 export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): void {
   const { app, store, lives, procs, tasks } = ctx;
@@ -19,12 +22,23 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
   app.op('sessions.list', { scope: 'sessions', handler: () => service.list() });
   app.op('sessions.get', {
     scope: 'sessions',
-    params: S.obj({ ...idProps }),
-    handler: (p: IdP, { client }) => {
-      const detail = service.get(refId(p));
+    params: S.obj({ ...idProps, limit: PAGE_LIMIT, from: MESSAGE_ID }),
+    handler: (p: IdP & MessageWindow, { client }) => {
+      const detail = service.get(refId(p), { limit: p.limit, from: p.from });
       // the text of a message that is streaming is in no stored message yet: a client that came in late gets it here
       catchUpStream(ctx, refId(p), client);
       return detail;
+    },
+  });
+
+  // older pages only: the reply of sessions.get already caught the client up on the stream
+  app.op('sessions.messages', {
+    scope: 'sessions',
+    params: S.obj({ ...idProps, limit: PAGE_LIMIT, before: MESSAGE_ID }),
+    handler: (p: IdP & MessageWindow) => {
+      const id = refId(p);
+      mustGet(ctx, id);
+      return messagePage(ctx, id, { limit: p.limit, before: p.before });
     },
   });
 

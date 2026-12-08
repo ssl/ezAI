@@ -57,7 +57,7 @@ export function createSessionActions({ client, id, data, tasks, fallbackAnchor, 
   }
   async function exportMarkdown() {
     try {
-      await exportChat(client, id, data.profiles());
+      if (data.session) await exportChat(client, data.session, data.profiles());
     } catch (e) {
       fail(e);
     }

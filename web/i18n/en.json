@@ -193,6 +193,10 @@
   "session": {
     "messages": "Messages",
     "jump": "Jump to latest",
+    "older": {
+      "loading": "Loading earlier messages…",
+      "failed": "Earlier messages could not be loaded."
+    },
     "queued": "Queued",
     "image": "Image",
     "thinking": "Thinking",

@@ -60,6 +60,7 @@ export function createScrollFollow(messages) {
   let redrawing = false;
   /**
    * Runs `draw`, which replaces the whole list, and leaves the reader where they were; `first` goes to the bottom.
+   * The bottom is set at once, before the next paint: easing there would scroll the whole history past.
    * @param {boolean} first
    * @param {() => void} draw
    */
@@ -72,12 +73,37 @@ export function createScrollFollow(messages) {
     } finally {
       redrawing = false;
       stick = atBottom;
-      if (atBottom) toBottom(true);
-      else {
+      if (atBottom) {
+        messages.scrollTop = messages.scrollHeight;
+        lastSet = messages.scrollTop;
+        jump.hidden = true;
+      } else {
         messages.scrollTop = top;
         jump.hidden = nearBottom();
       }
     }
+  }
+
+  /**
+   * Runs `change`, which adds rows above the ones on screen, and puts the row the reader looks at back where it was.
+   * @param {() => void} change
+   * @param {Element | null} [above] a row that stays above the added ones, so it cannot be the one to hold still
+   */
+  function keep(change, above = null) {
+    const top = messages.getBoundingClientRect().top;
+    const anchor = [...messages.children].find((row) => row !== above && row.getBoundingClientRect().bottom > top) ?? null;
+    const was = anchor?.getBoundingClientRect().top ?? 0;
+    redrawing = true;
+    try {
+      change();
+    } finally {
+      redrawing = false;
+    }
+    // a reader at the bottom stays there, as with any other growth
+    if (stick) {
+      messages.scrollTop = messages.scrollHeight;
+      lastSet = messages.scrollTop;
+    } else if (anchor?.isConnected) messages.scrollTop += anchor.getBoundingClientRect().top - was;
   }
 
   messages.addEventListener('scroll', () => {
@@ -96,6 +122,14 @@ export function createScrollFollow(messages) {
     },
     { passive: true },
   );
+  // a picture that finishes loading grows the list without a mutation
+  messages.addEventListener(
+    'load',
+    () => {
+      if (stick && !redrawing) follow();
+    },
+    true,
+  );
   // growth that bypasses append() (streamed text, expanding cards, the working row) keeps following too
   const growth = new MutationObserver(() => {
     if (stick && !redrawing) follow();
@@ -106,6 +140,7 @@ export function createScrollFollow(messages) {
     jump,
     toBottom,
     redraw,
+    keep,
     dispose() {
       disposed = true;
       growth.disconnect();

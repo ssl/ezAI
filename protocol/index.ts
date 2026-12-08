@@ -323,9 +323,17 @@ export interface SessionGoal {
   iterations: number;
   lastReason?: string;
 }
+/** A stretch of a session's messages, oldest first (`sessions.messages`). */
+export interface MessagePage {
+  messages: SessionMessage[];
+  /** Older messages exist than the first of `messages`. */
+  hasMore: boolean;
+}
 export interface SessionDetail {
   session: SessionInfo;
   messages: SessionMessage[];
+  /** Older messages exist than the first of `messages`: always false without `limit` and `from`. */
+  hasMore: boolean;
   pendingApprovals: PendingApproval[];
   tasks: AgentTask[];
   /** True while the session's Claude Code process is alive. */

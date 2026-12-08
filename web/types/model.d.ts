@@ -46,6 +46,7 @@ type PendingApproval = import('../../protocol/index.ts').PendingApproval;
 type ApprovalRule = import('../../protocol/index.ts').ApprovalRule;
 type SessionGoal = import('../../protocol/index.ts').SessionGoal;
 type SessionDetail = import('../../protocol/index.ts').SessionDetail;
+type MessagePage = import('../../protocol/index.ts').MessagePage;
 type ContextFill = import('../../protocol/index.ts').ContextFill;
 type CommandInfo = import('../../protocol/index.ts').CommandInfo;
 type OllamaStatusResult = import('../../protocol/index.ts').OllamaStatusResult;

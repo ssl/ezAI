@@ -65,15 +65,16 @@ export const exportName = (title) =>
 /**
  * Rejects when the daemon refuses.
  * @param {Client} client
- * @param {string} id
+ * @param {Session} session
  * @param {Profile[]} profiles
  * @returns {Promise<void>}
  */
-export async function exportChat(client, id, profiles) {
-  const res = await client.request('sessions.get', { id });
-  const assistant = assistantName(profiles.find((p) => p.id === res.session.profileId));
-  const url = URL.createObjectURL(new Blob([chatMarkdown(res.session.title, res.messages, assistant)], { type: 'text/markdown' }));
-  const link = h('a', { href: url, download: exportName(res.session.title) });
+export async function exportChat(client, session, profiles) {
+  // every message, without the streaming text sessions.get would send to the open view a second time
+  const { messages } = await client.request('sessions.messages', { id: session.id });
+  const assistant = assistantName(profiles.find((p) => p.id === session.profileId));
+  const url = URL.createObjectURL(new Blob([chatMarkdown(session.title, messages, assistant)], { type: 'text/markdown' }));
+  const link = h('a', { href: url, download: exportName(session.title) });
   document.body.append(link);
   link.click();
   link.remove();

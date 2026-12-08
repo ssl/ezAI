@@ -13,6 +13,7 @@ import { createFileLinks } from './session/file-links.js';
 import { headerNodes, usageText } from './session/header.js';
 import { limitBanner } from './session/limit-banner.js';
 import { noteRow } from './session/message.js';
+import { createOlderPages, windowParams } from './session/older-pages.js';
 import { createRunSettings } from './session/run-settings.js';
 import { createScrollFollow } from './session/scroll-follow.js';
 import { createSendQueue } from './session/send-queue.js';
@@ -126,6 +127,7 @@ export function sessionView(params, outlet, ctx) {
       else if (kind === 'plan-ask') update({ permissionMode: 'ask' });
     },
   });
+  const olderPages = createOlderPages({ client, id, messages, transcript, keep: scroll.keep });
   const accountSwitch = createAccountSwitch({ client, id, data, append, notice, fail, onTransferred: applySession });
   const settings = createRunSettings({ data, store, loadModels, update });
   const actions = createSessionActions({
@@ -322,7 +324,7 @@ export function sessionView(params, outlet, ctx) {
     /** @type {SessionDetail} */
     let res;
     try {
-      res = await client.request('sessions.get', { id });
+      res = await client.request('sessions.get', windowParams(id, olderPages.oldest()));
     } catch (e) {
       if (stale()) return;
       messages.removeAttribute('aria-busy');
@@ -341,6 +343,7 @@ export function sessionView(params, outlet, ctx) {
         data.setGoal(res.goal);
         applySession(res.session);
         for (const message of res.messages) transcript.history(message);
+        olderPages.reset(res);
         for (const approval of res.pendingApprovals ?? []) transcript.approval(approval);
         transcript.showPending();
         tasks.reset(res.tasks ?? [], !!res.process);
@@ -349,12 +352,21 @@ export function sessionView(params, outlet, ctx) {
       messages.removeAttribute('aria-busy');
       feed.release();
     }
+    olderPages.fill();
     if (first) composer.focus();
     loadModels();
     loadLimits();
     loadCommands();
   }
 
+  /**
+   * The browser finds only what is on screen, so the rest of the history comes first.
+   * @param {KeyboardEvent} e
+   */
+  const findAll = (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') olderPages.all();
+  };
+  document.addEventListener('keydown', findAll);
   const offs = [
     client.on('profile.limits', (e) => {
       if (disposed) return;
@@ -367,6 +379,7 @@ export function sessionView(params, outlet, ctx) {
     client.on('reconnected', () => {
       if (!disposed) load();
     }),
+    () => document.removeEventListener('keydown', findAll),
     state.subscribe(() => {
       if (data.session && !disposed) {
         renderHeader();
@@ -383,6 +396,7 @@ export function sessionView(params, outlet, ctx) {
     feed.dispose();
     for (const off of offs) off();
     transcript.dispose();
+    olderPages.dispose();
     scroll.dispose();
     working.dispose();
     sidePane.dispose();

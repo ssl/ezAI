@@ -193,6 +193,10 @@
   "session": {
     "messages": "Berichten",
     "jump": "Naar laatste",
+    "older": {
+      "loading": "Eerdere berichten laden…",
+      "failed": "Eerdere berichten konden niet worden geladen."
+    },
     "queued": "In wachtrij",
     "image": "Afbeelding",
     "thinking": "Denken",

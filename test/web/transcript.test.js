@@ -140,3 +140,53 @@ test('an earlier message with the same text is not taken for the one that waits'
     ['false', 'true'],
   );
 });
+
+/**
+ * @param {string} id
+ * @param {MessagePart[]} parts
+ */
+const assistant = (id, parts) => message({ id, role: 'assistant', parts });
+
+test('an older page is drawn into rows of its own, in order, without touching the list or what is already shown', () => {
+  /** @type {[unknown, boolean][]} */
+  const inputs = [];
+  /** @type {HTMLElement[]} */
+  const rows = [];
+  const view = createTranscript({
+    append: (node) => {
+      rows.push(node);
+      return node;
+    },
+    scroll: () => {},
+    canRewind: () => false,
+    onRewind: () => {},
+    onToolInput: (input, older) => inputs.push([input, older]),
+    onAnswer: async () => {},
+  });
+  view.history(user('m3', 'newest'));
+  view.history(assistant('m4', [{ type: 'tool_use', toolUseId: 't2', name: 'Read', input: { file_path: '/new/a.ts' } }]));
+  const older = view.older([
+    user('m1', 'oldest'),
+    assistant('m2', [{ type: 'tool_use', toolUseId: 't1', name: 'Read', input: { file_path: '/old/b.ts' } }]),
+    user('m3', 'newest'),
+  ]);
+  assert.deepEqual(
+    older.map((row) => row.dataset.id ?? row.dataset.part),
+    ['m1', 'tool-call'],
+  );
+  assert.equal(rows.length, 2, 'the rows are the caller’s to place');
+  assert.deepEqual(inputs, [
+    [{ file_path: '/new/a.ts' }, false],
+    [{ file_path: '/old/b.ts' }, true],
+  ]);
+  // what is drawn next goes to the end of the list again
+  view.message(user('m5', 'later'));
+  assert.equal(rows.at(-1)?.dataset.id, 'm5');
+});
+
+test('a tool result shown before its call was loaded fills the card when the older page brings the call', () => {
+  const { view } = transcript();
+  view.history(assistant('m2', [{ type: 'tool_result', toolUseId: 't1', content: 'hi' }]));
+  const [card] = view.older([assistant('m1', [{ type: 'tool_use', toolUseId: 't1', name: 'Bash', input: { command: 'echo hi' } }])]);
+  assert.equal(card?.dataset.state, 'done');
+});

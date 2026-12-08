@@ -26,8 +26,12 @@ export function createFileLinks({ client, messages, cwd, show, notice }) {
   /** @type {string[]} */
   const seenDirs = [];
 
-  /** @param {unknown} toolInput */
-  function noteDirs(toolInput) {
+  /**
+   * The folders of newer calls are tried first, so those of an older page go after the ones already known.
+   * @param {unknown} toolInput
+   * @param {boolean} [older]
+   */
+  function noteDirs(toolInput, older = false) {
     if (!toolInput || typeof toolInput !== 'object') return;
     const input = /** @type {Record<string, unknown>} */ (toolInput);
     const file = input.file_path ?? input.path ?? input.notebook_path;
@@ -36,6 +40,10 @@ export function createFileLinks({ client, messages, cwd, show, notice }) {
     for (let n = parts.length; n >= 2; n -= 1) {
       const dir = `/${parts.slice(0, n).join('/')}`;
       const at = seenDirs.indexOf(dir);
+      if (older) {
+        if (at < 0) seenDirs.push(dir);
+        continue;
+      }
       if (at >= 0) seenDirs.splice(at, 1);
       seenDirs.unshift(dir);
     }

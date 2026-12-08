@@ -12,6 +12,7 @@ import type {
   HelloResult,
   LocalModel,
   McpServerInfo,
+  MessagePage,
   ModelOption,
   OllamaStatusResult,
   Profile,
@@ -122,6 +123,7 @@ export interface OpResults {
   /** `alive` is false (and `servers` empty) when the session has no live Claude Code process. */
   'sessions.mcp': { alive: boolean; servers: SessionMcpServer[] };
   'sessions.mcpToggle': Empty;
+  'sessions.messages': MessagePage;
   'sessions.rewind': RewindResult;
   'sessions.send': Empty;
   'sessions.stopTask': Empty;

@@ -15,11 +15,18 @@ export interface CreateParams {
   browser?: boolean;
 }
 
+export interface MessageWindow {
+  limit?: number;
+  before?: string;
+  from?: string;
+}
+
 export interface SessionsService {
   runningOn(profileId: string): boolean;
   create(p: CreateParams): Promise<SessionInfo>;
   send(id: string, prompt: string, images?: ImageData[]): Promise<void>;
-  get(id: string): SessionDetail;
+  /** All messages, or the window `limit` and `from` pick (see `SessionStore.messagePage`). */
+  get(id: string, window?: MessageWindow): SessionDetail;
   has(id: string): boolean;
   /** A browser tool may keep a page of `origin` open without asking the user. */
   pageAllowed(id: string, origin: string): boolean;

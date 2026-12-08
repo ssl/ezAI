@@ -3,6 +3,7 @@ import type {
   AgentTask,
   EventName,
   EventPayloads,
+  MessagePage,
   PendingApproval,
   PermissionMode,
   Scope,
@@ -20,6 +21,7 @@ import type { ApprovalDecision, Runtime } from '../../sessions/runtime.ts';
 import { type SessionRow, SessionStore, toInfo } from '../../sessions/store.ts';
 import type { ProfilesService } from '../profiles.ts';
 import type { HostRegistry } from './hosts.ts';
+import type { MessageWindow } from './types.ts';
 
 export interface LiveTurn {
   ctl: AbortController;
@@ -145,6 +147,13 @@ export function mustGet(ctx: SessionsCtx, id: string): SessionRow {
   const r = ctx.store.get(id);
   if (!r) throw new ProtoErr('not_found', `unknown session ${id}`);
   return r;
+}
+
+/** A cursor that names no message of the session is `not_found`. */
+export function messagePage(ctx: SessionsCtx, id: string, window: MessageWindow): MessagePage {
+  const page = ctx.store.messagePage(id, window);
+  if (!page) throw new ProtoErr('not_found', 'unknown message');
+  return page;
 }
 
 /** The client is told when the running turn still uses another mode than the one the session is set to. */

@@ -28,7 +28,7 @@ const textOf = (msg, joiner) =>
  * @param {(force?: boolean) => void} deps.scroll
  * @param {() => boolean} deps.canRewind
  * @param {(messageId: string) => void} deps.onRewind
- * @param {(input: unknown) => void} deps.onToolInput
+ * @param {(input: unknown, older: boolean) => void} deps.onToolInput `older` while an older page is drawn
  * @param {(aid: string, kind: ApprovalKind, extra?: ApprovalExtra) => Promise<void>} deps.onAnswer
  */
 export function createTranscript({ append, scroll, canRewind, onRewind, onToolInput, onAnswer }) {
@@ -47,13 +47,17 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
   /** Ids that were on screen before the last reset, kept while own messages wait for their confirmation. @type {Set<string>} */
   let before = new Set();
   let disposed = false;
+  /** Where rendered rows go: the end of the list, or the rows of an older page while that is drawn. */
+  let put = append;
+  /** An older page is being drawn. */
+  let drawingOlder = false;
 
   /**
    * Null when the card is already shown.
    * @param {MessagePartOf<'tool_use'>} part
    */
   function ensureCard(part) {
-    onToolInput(part.input);
+    onToolInput(part.input, drawingOlder);
     if (cards.has(part.toolUseId)) return null;
     const card = createToolCard(part);
     cards.set(part.toolUseId, card);
@@ -86,7 +90,7 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
     if (!node) return;
     const parent = part.parentToolUseId ? cards.get(part.parentToolUseId) : null;
     if (parent) parent.addStep(node);
-    else append(node);
+    else put(node);
   }
   const handlers = { toolUse: ensureCard, toolResult: attachResult, subPart };
 
@@ -138,10 +142,10 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
     // tool cards are rows of their own; text bubbles get a message wrapper
     for (const node of nodes) {
       if (node.dataset?.part === 'tool-call') {
-        append(node);
+        put(node);
         continue;
       }
-      const wrap = append(messageWrap(msg, [node]));
+      const wrap = put(messageWrap(msg, [node]));
       if (msg.role === 'user') addRewind(wrap, msg.id);
       addCopy(wrap, msg);
     }
@@ -157,7 +161,7 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
       render(msg, live);
     } catch (e) {
       console.error('message could not be rendered', msg.id, e);
-      append(noteRow(t('session.error.render'), 'error'));
+      put(noteRow(t('session.error.render'), 'error'));
     }
   }
 
@@ -189,6 +193,32 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
         if (at >= 0) pending.splice(at, 1);
       }
       show(msg, null);
+    },
+
+    /**
+     * Draws messages that come before everything shown and returns their rows, for the caller to put on top.
+     * @param {SessionMessage[]} msgs oldest first
+     * @returns {HTMLElement[]}
+     */
+    older(msgs) {
+      /** @type {HTMLElement[]} */
+      const rows = [];
+      put = (node) => {
+        rows.push(node);
+        return node;
+      };
+      drawingOlder = true;
+      try {
+        for (const msg of msgs) {
+          if (seen.has(msg.id)) continue;
+          seen.add(msg.id);
+          show(msg, null);
+        }
+      } finally {
+        put = append;
+        drawingOlder = false;
+      }
+      return rows;
     },
 
     /** @param {SessionMessage} msg */

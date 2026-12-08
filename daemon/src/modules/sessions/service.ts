@@ -1,6 +1,6 @@
 // app.services.sessions: what other modules use to start and follow sessions.
 import { pageAllowed } from './approvals.ts';
-import { mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { messagePage, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession, sendMessage } from './lifecycle.ts';
 import type { SessionsService } from './types.ts';
 
@@ -10,9 +10,9 @@ export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void
     create: (p) => createSession(ctx, p),
     send: (id, prompt, images) => sendMessage(ctx, id, prompt, images),
     runningOn: (profileId) => [...lives.keys()].some((sid) => store.get(sid)?.profileId === profileId),
-    get: (id) => ({
+    get: (id, window = {}) => ({
       session: sessionInfo(ctx, mustGet(ctx, id)),
-      messages: store.messages(id),
+      ...messagePage(ctx, id, window),
       pendingApprovals: [...(lives.get(id)?.requests.values() ?? [])],
       tasks: [...(tasks.get(id)?.values() ?? [])],
       process: procs.has(id),

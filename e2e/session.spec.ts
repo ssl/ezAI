@@ -403,3 +403,22 @@ test('on a narrow screen with a mouse a long message keeps its width once the da
   const rewind = await boxOf(message.locator('[data-part="rewind"]'));
   expect(rewind.x + rewind.width, 'the rewind button stays left of the bubble').toBeLessThanOrEqual(confirmed.x + 0.5);
 });
+
+test('back to a session that is still streaming, the reply so far shows at once, and an export does not repeat it', async ({ page }) => {
+  // [long]: the reply comes in three chunks a second apart
+  await startSession(page, '[long] the beginning stays');
+  const streaming = page.locator('[data-part="message-assistant"][data-streaming="true"]');
+  await expect(streaming).toContainText('Echo: [long');
+  await page.goto('/#/new');
+  await expect(page.locator('[data-part="ns-prompt"]')).toBeVisible();
+  await page.waitForTimeout(1200); // the second chunk arrives while the session is not on screen
+  await page.goBack();
+  await expect(streaming).toContainText('Echo: [long] the begin', { timeout: 700 });
+  await page.locator('[data-part="session-actions"]').click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-part="session-menu"] button', { hasText: 'Export' }).click();
+  await download;
+  // the reply ends as one message with its text once, whether the export came before or after the last chunk
+  const replies = page.locator('[data-part="message-assistant"]', { hasText: 'Echo: [long] the beginning stays' });
+  await expect(replies).toHaveText(['Echo: [long] the beginning stays'], { timeout: 5000 });
+});

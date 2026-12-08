@@ -82,7 +82,9 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ms = 15_000):
 
 const client = () => must(c, 'a client');
 const detail = (sid: string) => client().request('sessions.get', { id: sid });
-const idle = (sid: string) => until(`session ${sid} to be idle`, async () => (await detail(sid)).session.status === 'idle');
+// sessions.list: every sessions.get during a message sends its text so far again, which would muddle the streams these tests check
+const idle = (sid: string) =>
+  until(`session ${sid} to be idle`, async () => (await client().request('sessions.list')).find((x) => x.id === sid)?.status === 'idle');
 const code = (prompt: string) => client().request('sessions.create', { kind: 'code', profileId: 'a', cwd: must(td).home, prompt });
 const firstDelta = (sid: string) => client().waitEvent('session.delta', (e) => e.sid === sid);
 const roles = (messages: SessionMessage[]) => messages.map((m) => m.role);

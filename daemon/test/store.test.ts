@@ -182,3 +182,102 @@ test('a stored value this version does not know is read as the careful default, 
   const got = store.get('s');
   assert.deepEqual([got?.kind, got?.status, got?.permissionMode, got?.effort], ['code', 'idle', 'ask', 'default']);
 });
+
+/** A store with session `a` holding messages m0..m(n-1), and session `b` with one of its own. */
+function paged(n: number) {
+  const store = newStore();
+  store.insert(session('a'));
+  store.insert(session('b'));
+  for (let i = 0; i < n; i++) {
+    store.addMessage('a', message(`m${i}`, i % 2 ? 'assistant' : 'user'));
+    if (i === 2) store.addMessage('b', message('other', 'user')); // interleaved rows of another session do not count
+  }
+  return store;
+}
+const pageIds = (page: { messages: SessionMessage[] } | null) => page?.messages.map((m) => m.id);
+
+test('messagePage gives the newest messages oldest first and pages back with before until there is nothing older', () => {
+  const store = paged(7);
+  const last = store.messagePage('a', { limit: 3 });
+  assert.deepEqual(pageIds(last), ['m4', 'm5', 'm6']);
+  assert.equal(last?.hasMore, true);
+  const middle = store.messagePage('a', { limit: 3, before: 'm4' });
+  assert.deepEqual(pageIds(middle), ['m1', 'm2', 'm3']);
+  assert.equal(middle?.hasMore, true);
+  const first = store.messagePage('a', { limit: 3, before: 'm1' });
+  assert.deepEqual(pageIds(first), ['m0']);
+  assert.equal(first?.hasMore, false);
+  const none = store.messagePage('a', { limit: 3, before: 'm0' });
+  assert.deepEqual(pageIds(none), []);
+  assert.equal(none?.hasMore, false);
+});
+
+test('messagePage boundaries: a page that ends exactly at the start, no limit, an empty session', () => {
+  const store = paged(6);
+  const exact = store.messagePage('a', { limit: 3, before: 'm3' });
+  assert.deepEqual(pageIds(exact), ['m0', 'm1', 'm2']);
+  assert.equal(exact?.hasMore, false);
+  const all = store.messagePage('a', {});
+  assert.deepEqual(pageIds(all), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5']);
+  assert.equal(all?.hasMore, false);
+  assert.deepEqual(store.messagePage('a', { limit: 50 })?.hasMore, false);
+  store.insert(session('empty'));
+  assert.deepEqual(store.messagePage('empty', { limit: 3 }), { messages: [], hasMore: false });
+});
+
+test('messagePage from a message on gives that one and everything after, with hasMore for what lies before it', () => {
+  const store = paged(6);
+  const from = store.messagePage('a', { from: 'm2' });
+  assert.deepEqual(pageIds(from), ['m2', 'm3', 'm4', 'm5']);
+  assert.equal(from?.hasMore, true);
+  assert.equal(store.messagePage('a', { from: 'm0' })?.hasMore, false);
+});
+
+test('messages added while paging back land after the window and do not shift the cursor', () => {
+  const store = paged(6);
+  const latest = store.messagePage('a', { limit: 2 });
+  assert.deepEqual(pageIds(latest), ['m4', 'm5']);
+  store.addMessage('a', message('m6', 'user'));
+  store.appendParts('m3', [{ type: 'text', text: 'more' }]);
+  const older = store.messagePage('a', { limit: 2, before: 'm4' });
+  assert.deepEqual(pageIds(older), ['m2', 'm3']);
+  assert.equal(older?.messages[1]?.parts.length, 2, 'a page shows the parts appended to its messages since');
+  assert.deepEqual(pageIds(store.messagePage('a', { from: 'm4' })), ['m4', 'm5', 'm6']);
+});
+
+test('a cursor that names no message of the session gives null', () => {
+  const store = paged(3);
+  assert.equal(store.messagePage('a', { before: 'nope' }), null);
+  assert.equal(store.messagePage('a', { before: 'other' }), null);
+  assert.equal(store.messagePage('a', { from: 'other' }), null);
+});
+
+test('every query of a page goes through an index, none scans or sorts the table', () => {
+  const store = paged(3);
+  const db = store.db;
+  const seen: { sql: string; args: unknown[] }[] = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const st = prepare(sql);
+    const all = st.all.bind(st);
+    const get = st.get.bind(st);
+    st.all = (...args: never[]) => {
+      seen.push({ sql, args });
+      return all(...args);
+    };
+    st.get = (...args: never[]) => {
+      seen.push({ sql, args });
+      return get(...args);
+    };
+    return st;
+  };
+  store.messagePage('a', { limit: 2, before: 'm2' });
+  db.prepare = prepare;
+  assert.ok(seen.length >= 3);
+  for (const { sql, args } of seen) {
+    const plan = (prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as never[])) as { detail: string }[]).map((r) => r.detail).join('; ');
+    // by session (or message id) first: a search on rowid alone would walk the rows of every session
+    assert.match(plan, /USING (COVERING )?INDEX \S+ \((session_id|id)=\?/, `${sql}: ${plan}`);
+    assert.doesNotMatch(plan, /TEMP B-TREE|\bSCAN\b/, `${sql}: ${plan}`);
+  }
+});

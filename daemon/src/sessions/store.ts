@@ -1,5 +1,6 @@
 import type {
   Effort,
+  MessagePage,
   MessagePart,
   PermissionMode,
   SessionInfo,
@@ -85,6 +86,9 @@ export function toInfo(r: SessionRow): SessionInfo {
   const { sdkSessionId: _omit, ...info } = r;
   return info;
 }
+
+const MSG_COLS = 'id, role, parts, model, created_at';
+type MsgRow = { seq?: number; id: string; role: SessionMessage['role']; parts: string; model: string | null; created_at: string };
 
 /** Stands in for the parts of a message whose stored JSON cannot be read, so the gap shows in the conversation. */
 const UNREADABLE: MessagePart = { type: 'text', text: '[this message could not be read from the database]' };
@@ -280,18 +284,54 @@ export class SessionStore {
   }
 
   messages(sid: string): SessionMessage[] {
-    type MsgRow = { id: string; role: SessionMessage['role']; parts: string; model: string | null; created_at: string };
-    return rows<MsgRow>(
+    return rows<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? ORDER BY rowid`, sid).map((r) =>
+      this.fromMsgRow(r),
+    );
+  }
+
+  /**
+   * The newest `limit` messages (all without it) from message `from` on and older than message `before`, oldest first;
+   * `hasMore` says whether older ones exist. Null when `from` or `before` is no message of the session.
+   */
+  messagePage(sid: string, { limit, before, from }: { limit?: number; before?: string; from?: string }): MessagePage | null {
+    const seqOf = (mid: string) =>
+      row<{ seq: number }>(this.db, 'SELECT rowid AS seq FROM session_messages WHERE id = ? AND session_id = ?', mid, sid)?.seq;
+    const where = ['session_id = ?'];
+    const args: (string | number)[] = [sid];
+    let upper: number | undefined;
+    for (const [mid, op] of [
+      [from, '>='],
+      [before, '<'],
+    ] as const) {
+      if (mid === undefined) continue;
+      const seq = seqOf(mid);
+      if (seq === undefined) return null;
+      where.push(`rowid ${op} ?`);
+      args.push(seq);
+      if (op === '<') upper = seq;
+    }
+    // rowid DESC LIMIT walks the (session_id) index backwards, so a page costs its own size and not the session's
+    const found = rows<MsgRow>(
       this.db,
-      'SELECT id, role, parts, model, created_at FROM session_messages WHERE session_id = ? ORDER BY rowid',
-      sid,
-    ).map((r) => ({
+      `SELECT rowid AS seq, ${MSG_COLS} FROM session_messages WHERE ${where.join(' AND ')} ORDER BY rowid DESC${limit ? ' LIMIT ?' : ''}`,
+      ...args,
+      ...(limit ? [limit] : []),
+    ).reverse();
+    const oldest = found[0]?.seq ?? upper;
+    const hasMore =
+      oldest !== undefined &&
+      !!this.db.prepare('SELECT 1 FROM session_messages WHERE session_id = ? AND rowid < ? LIMIT 1').get(sid, oldest);
+    return { messages: found.map((r) => this.fromMsgRow(r)), hasMore };
+  }
+
+  private fromMsgRow(r: MsgRow): SessionMessage {
+    return {
       id: r.id,
       role: r.role,
       parts: this.parseParts(r.id, r.parts),
       createdAt: r.created_at,
       ...(r.model ? { model: r.model } : {}),
-    }));
+    };
   }
 
   unfinished(): string[] {

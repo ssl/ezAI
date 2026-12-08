@@ -27,6 +27,16 @@
   margin-inline: auto;
   flex: none;
 }
+/* older messages being fetched above the ones on screen */
+[data-part="history-more"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--ez-text-muted);
+  font-size: var(--ez-fs-sm);
+}
 [data-part="jump-latest"] {
   position: absolute;
   bottom: 8px;

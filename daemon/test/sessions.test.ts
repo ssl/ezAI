@@ -458,3 +458,83 @@ test('two daemons in one process share nothing: stopping one leaves the other wo
     await second.stop();
   }
 });
+
+test('sessions.get with limit gives the newest messages and hasMore; sessions.messages pages back to the start', async () => {
+  const s = await create({ prompt: 'one' });
+  await idle(s.id);
+  for (const prompt of ['two', 'three']) {
+    await c.request('sessions.send', { id: s.id, prompt });
+    await idle(s.id);
+  }
+  const all = await c.request('sessions.get', { id: s.id });
+  assert.equal(all.messages.length, 6);
+  assert.equal(all.hasMore, false, 'without a window everything comes, as before');
+  const ids = all.messages.map((m) => m.id);
+
+  const latest = await c.request('sessions.get', { id: s.id, limit: 4 });
+  assert.deepEqual(
+    latest.messages.map((m) => m.id),
+    ids.slice(2),
+  );
+  assert.equal(latest.hasMore, true);
+  assert.equal(latest.session.id, s.id);
+  const older = await c.request('sessions.messages', { id: s.id, before: ids[2], limit: 4 });
+  assert.deepEqual(
+    older.messages.map((m) => m.id),
+    ids.slice(0, 2),
+  );
+  assert.equal(older.hasMore, false);
+
+  const from = await c.request('sessions.get', { id: s.id, from: ids[1] });
+  assert.deepEqual(
+    from.messages.map((m) => m.id),
+    ids.slice(1),
+  );
+  assert.equal(from.hasMore, true);
+});
+
+test('paging refuses a cursor of another session, an unknown session and a limit below 1', async () => {
+  const a = await create();
+  const b = await create();
+  await Promise.all([idle(a.id), idle(b.id)]);
+  const foreign = must((await c.request('sessions.get', { id: b.id })).messages[0], 'message of b').id;
+  assert.equal((await c.raw('sessions.messages', { id: a.id, before: foreign })).error?.code, 'not_found');
+  assert.equal((await c.raw('sessions.get', { id: a.id, from: foreign })).error?.code, 'not_found');
+  assert.equal((await c.raw('sessions.messages', { id: 'nope', limit: 5 })).error?.code, 'not_found');
+  assert.equal((await c.raw('sessions.get', { id: a.id, limit: 0 })).error?.code, 'bad_request');
+});
+
+test('a windowed sessions.get still carries the pending approvals, tasks and process', async () => {
+  const s = await create({ prompt: '[tool] run it' });
+  const ap = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+  const g = await c.request('sessions.get', { id: s.id, limit: 1 });
+  assert.equal(g.messages.length, 1);
+  assert.equal(g.pendingApprovals[0]?.aid, ap.aid);
+  assert.ok(Array.isArray(g.tasks));
+  assert.equal(typeof g.process, 'boolean');
+  await c.request('sessions.approve', { id: s.id, aid: ap.aid, allow: false });
+  await idle(s.id);
+});
+
+test('sessions.get hands the streaming text to every asker, also one that had the chunks; an older page does not', async () => {
+  const s = await create({ prompt: '[slow] long answer' });
+  const first = await c.waitEvent('session.delta', (e) => e.sid === s.id);
+  const late = await connect(td);
+  try {
+    const page = await late.request('sessions.messages', { id: s.id, limit: 10 });
+    assert.equal(page.messages[0]?.role, 'user');
+    assert.equal(late.eventsOf('session.delta', (e) => e.sid === s.id).length, 0);
+    await late.request('sessions.get', { id: s.id, limit: 10 });
+    await late.waitEvent('session.delta', (e) => e.sid === s.id);
+  } finally {
+    late.close();
+  }
+  // this client has had every chunk; a view that is opened again still needs the text so far in one piece
+  const mine = (e: { sid: string; messageId: string }) => e.sid === s.id && e.messageId === first.messageId;
+  const had = [first, ...c.eventsOf('session.delta', mine)];
+  await c.request('sessions.get', { id: s.id });
+  const deltas = c.eventsOf('session.delta', mine);
+  assert.equal(deltas.length, had.length, 'one more than the chunks after the first');
+  assert.equal(deltas.at(-1)?.text, had.map((d) => d.text).join(''));
+  await idle(s.id);
+});
