@@ -1,8 +1,9 @@
-// How the daemon reaches Claude Code, Ollama and API providers; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, Ollama, API providers, skills.sh and GitHub; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ApiTarget } from '../lib/api-presets.ts';
 import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '../lib/claude-control.ts';
 import type { Ollama } from '../lib/ollama.ts';
+import { SKILL_HUB_URLS, type SkillHubUrls } from '../lib/skill-hub.ts';
 import { ApiChatRuntime } from './api-chat-runtime.ts';
 import { ClaudeRuntime } from './claude-runtime.ts';
 import { OllamaChatRuntime } from './ollama-chat-runtime.ts';
@@ -18,6 +19,8 @@ export interface Engines {
   /** The models a Claude profile can use, read from Claude Code without spending tokens. */
   claudeModels(env: () => Promise<Record<string, string>>): Promise<ControlModel[]>;
   claudeMcp(env: () => Promise<Record<string, string>>): Promise<ControlMcp[]>;
+  /** Where skills.sh and GitHub are; tests point them at a local stand-in. */
+  skillHub: SkillHubUrls;
 }
 
 export const defaultEngines: Engines = {
@@ -26,4 +29,5 @@ export const defaultEngines: Engines = {
   apiChat: (target) => new ApiChatRuntime(target),
   claudeModels: controlModels,
   claudeMcp: controlMcp,
+  skillHub: SKILL_HUB_URLS,
 };

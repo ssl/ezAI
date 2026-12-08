@@ -482,6 +482,44 @@ export interface SkillsList {
   dir: string;
   skills: Skill[];
 }
+/** `skills.search`: a skill on skills.sh, or one found in a pasted GitHub repository (then `installs` is null and `path`, `ref` say where). */
+export interface SkillHubResult {
+  /** `owner/repo` on GitHub. */
+  source: string;
+  skillId: string;
+  name: string;
+  installs: number | null;
+  /** The skill's folder in the repository ('' for the root). */
+  path?: string;
+  /** The commit it was found at. */
+  ref?: string;
+}
+/** `skills.preview`: what `skills.install` with the same `source`, `path` and `ref: rev` writes. */
+export interface SkillPreview {
+  source: string;
+  skillId: string;
+  name: string;
+  description: string;
+  /** The commit the files are read from. */
+  rev: string;
+  /** The skill's folder in the repository ('' for the root). */
+  path: string;
+  /** Paths relative to the folder, with their size in bytes; links are left out. */
+  files: { path: string; size: number }[];
+  /** Symbolic links in the folder, which are not installed. */
+  links: string[];
+  bytes: number;
+  /** Within the limits of an install (500 files, 20 MB). */
+  fits: boolean;
+  /** The frontmatter of SKILL.md. */
+  fields: Record<string, string>;
+  /** SKILL.md, at most 100000 characters. */
+  text: string;
+  /** The folder name it gets in the skills folder. */
+  installAs: string;
+  /** A skill of that name is there already. */
+  installed: boolean;
+}
 
 // saved prompts
 /** Text the user calls with `/name` in any session; the app puts it in the message before sending. */
@@ -606,6 +644,16 @@ export interface ThemeMeta {
 export interface Theme extends ThemeMeta {
   tokens: Record<string, string>;
   css?: string;
+}
+/** `startup.get`: whether ezAI starts at login. */
+export interface StartupStatus {
+  /** What starts it: launchd on macOS, systemd on Linux; null where ezAI has nothing for it. */
+  manager: 'launchd' | 'systemd' | null;
+  atLogin: boolean;
+  /** This daemon runs under that service. */
+  service: boolean;
+  /** Open the desktop app once when ezAI started at login. */
+  openDesktop: boolean;
 }
 export interface Settings {
   language: 'nl' | 'en';

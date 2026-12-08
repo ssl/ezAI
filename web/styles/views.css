@@ -258,10 +258,12 @@ button.ez-select[aria-expanded="true"] {
   color: var(--ez-text-muted);
 }
 [data-part="settings-saved"]:empty,
-[data-part="settings-error"]:empty {
+[data-part="settings-error"]:empty,
+[data-part="startup-error"]:empty {
   display: none;
 }
-[data-part="settings-error"] {
+[data-part="settings-error"],
+[data-part="startup-error"] {
   padding-top: var(--ez-s3);
 }
 [data-part="section-head"] [data-part="settings-saved"] {

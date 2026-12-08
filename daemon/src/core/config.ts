@@ -33,6 +33,8 @@ export interface Config {
   claudeConfigDir: string;
   ollamaUrl: string;
   profiles: ProfileConfig[];
+  /** Open the desktop app when ezAI starts at login. */
+  openDesktop?: boolean;
 }
 
 /** EZAI_HOME overrides ~/.ezai (used by tests). */
@@ -87,6 +89,7 @@ const CONFIG_SCHEMA: Schema = S.obj(
     fileRoots: strings,
     claudeConfigDir: S.optStr({ minLength: 1 }),
     ollamaUrl: S.optStr({ minLength: 1 }),
+    openDesktop: S.optBool(),
     profiles: {
       type: 'array',
       optional: true,

@@ -17,13 +17,23 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { MemoryScope, Skill, SkillDetail } from '../../../protocol/index.ts';
+import type { MemoryScope, Skill, SkillDetail, SkillPreview } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { skillsDir } from '../core/config.ts';
 import { migrate, rows } from '../core/db.ts';
 import { parseFrontmatter, skillMarkdown } from '../lib/frontmatter.ts';
 import { isWithin } from '../lib/paths.ts';
+import {
+  downloadSkill,
+  type FoundSkill,
+  findSkill,
+  listRepoSkills,
+  parseSource,
+  searchSkillsSh,
+  toSkillSlug,
+  type WhichSkill,
+} from '../lib/skill-hub.ts';
 import { syncGlobalSkills } from '../sessions/workspace.ts';
 import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } from './scope.ts';
 import { resolveCwd } from './sessions/cwd.ts';
@@ -150,6 +160,9 @@ interface CreateParams {
 interface ImportParams {
   path: string;
   enabled?: boolean;
+  scope?: MemoryScope;
+}
+interface InstallParams extends WhichSkill {
   scope?: MemoryScope;
 }
 interface UpdateParams {
@@ -312,6 +325,75 @@ export const skillsModule: Module = {
         const folder = freshFolder(named);
         copySkill(from, folder);
         saveSettings(named, p.enabled, p.scope);
+        changed();
+        return one(named);
+      },
+    });
+
+    /** The folder name an installed skill gets: its own name when that is a valid one, else the slug of it. */
+    const installName = (f: FoundSkill): string => {
+      const own = f.preview.name;
+      for (const n of [own, toSkillSlug(own), f.preview.skillId, toSkillSlug(basename(f.dir) || f.repo.source.split('/')[1] || '')])
+        if (n && SKILL_NAME.test(n) && n.length <= SKILL_LIMITS.name) return n;
+      throw new ProtoErr('bad_request', 'the skill has no name ezAI can use as a folder');
+    };
+    const hub = () => app.engines.skillHub;
+    const which = {
+      source: S.str({ minLength: 3, maxLength: 200 }),
+      skillId: S.optStr({ minLength: 1, maxLength: 200 }),
+      path: S.optStr({ maxLength: 1024 }),
+      ref: S.optStr({ minLength: 1, maxLength: 200 }),
+    };
+
+    app.op('skills.search', {
+      scope: 'sessions',
+      params: S.obj({ q: S.str({ minLength: 1, maxLength: 500 }) }),
+      handler: ({ q }: { q: string }) => {
+        const src = parseSource(q);
+        if (src) return listRepoSkills(hub(), src);
+        if (q.trim().length < 2) throw new ProtoErr('bad_request', 'q: at least 2 characters');
+        return searchSkillsSh(hub(), q.trim());
+      },
+    });
+
+    app.op('skills.preview', {
+      scope: 'sessions',
+      params: S.obj(which),
+      handler: async (p: WhichSkill): Promise<SkillPreview> => {
+        const f = await findSkill(hub(), p);
+        let installAs = '';
+        try {
+          installAs = installName(f);
+        } catch {
+          /* shown without; the install says why */
+        }
+        return { ...f.preview, installAs, installed: !!installAs && !!lstatOrNull(join(skillsDir(), installAs)) };
+      },
+    });
+
+    app.op('skills.install', {
+      scope: 'sessions',
+      params: S.obj({ ...which, scope: scopeSchema }),
+      audit: (p: InstallParams) => `install skill ${(p.skillId ?? p.path ?? '').slice(0, 80)} from ${p.source.slice(0, 120)}`,
+      handler: async (p: InstallParams) => {
+        checkScope(app, p.scope);
+        const f = await findSkill(hub(), p);
+        const named = installName(f);
+        // checked before and after the download: a clash must not cost one, nor slip in during it
+        freshFolder(named);
+        const tmp = join(skillsDir(), `.${named}.${process.pid}.install`);
+        rmSync(tmp, { recursive: true, force: true });
+        mkdirSync(tmp, { recursive: true });
+        try {
+          await downloadSkill(hub(), f, tmp);
+          const folder = freshFolder(named);
+          renameSync(tmp, folder);
+        } catch (e) {
+          rmSync(tmp, { recursive: true, force: true });
+          throw e;
+        }
+        // off until the user has looked at it and turns it on
+        saveSettings(named, false, p.scope);
         changed();
         return one(named);
       },

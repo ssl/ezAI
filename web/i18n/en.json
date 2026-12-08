@@ -120,7 +120,8 @@
       "general": "General",
       "about": "This installation",
       "audit": "Audit log",
-      "appearance": "Appearance"
+      "appearance": "Appearance",
+      "startup": "Startup"
     },
     "language": "Language",
     "languages": {
@@ -189,7 +190,15 @@
     },
     "device": "This device",
     "logoutTitle": "Sign out on this device?",
-    "logoutText": "You need the daemon token to sign in again."
+    "logoutText": "You need the daemon token to sign in again.",
+    "startup": {
+      "atLogin": "Start ezAI when you log in",
+      "openDesktop": "Open the desktop app too",
+      "service": "Running as a service",
+      "installed": "Starts at login",
+      "off": "Not installed",
+      "unsupported": "Not available on this system"
+    }
   },
   "session": {
     "messages": "Messages",

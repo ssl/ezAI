@@ -31,7 +31,10 @@ import type {
   Settings,
   Skill,
   SkillDetail,
+  SkillHubResult,
+  SkillPreview,
   SkillsList,
+  StartupStatus,
   SystemStats,
   TaskInfo,
   Theme,
@@ -92,7 +95,11 @@ export interface OpResults {
   'skills.delete': Empty;
   'skills.get': SkillDetail;
   'skills.import': Skill;
+  /** Installs switched off. */
+  'skills.install': Skill;
   'skills.list': SkillsList;
+  'skills.preview': SkillPreview;
+  'skills.search': SkillHubResult[];
   'skills.update': Skill;
 
   'mcp.create': McpServer;
@@ -165,6 +172,9 @@ export interface OpResults {
 
   'settings.get': Settings;
   'settings.update': Settings;
+
+  'startup.get': StartupStatus;
+  'startup.set': StartupStatus;
 
   'store.delete': Empty;
   /** `value` is whatever JSON was stored under the key; null when there is none. */

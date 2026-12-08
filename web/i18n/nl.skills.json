@@ -28,5 +28,21 @@
     "browse": "Bladeren",
     "enabled": "Gebruiken in sessies"
   },
-  "lead": "Vakkennis voor Claude Code en Codex."
+  "lead": "Vakkennis voor Claude Code en Codex.",
+  "hub": {
+    "browse": "Ontdekken",
+    "title": "Skills ontdekken",
+    "search": "Zoeken",
+    "placeholder": "Zoek op skills.sh of plak een GitHub-URL",
+    "searching": "Zoeken…",
+    "empty": "Geen skills gevonden.",
+    "unavailable": "Zoeken niet beschikbaar.",
+    "preview": "Bekijken",
+    "install": "Installeren",
+    "installed": "Geïnstalleerd",
+    "tooBig": "Te groot",
+    "installs": "{n} installaties",
+    "files": "Bestanden",
+    "links": "{n} links weggelaten"
+  }
 }

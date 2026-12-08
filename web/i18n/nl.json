@@ -120,7 +120,8 @@
       "general": "Algemeen",
       "about": "Deze installatie",
       "audit": "Auditlog",
-      "appearance": "Weergave"
+      "appearance": "Weergave",
+      "startup": "Opstarten"
     },
     "language": "Taal",
     "languages": {
@@ -189,7 +190,15 @@
     },
     "device": "Dit apparaat",
     "logoutTitle": "Uitloggen op dit apparaat?",
-    "logoutText": "Je hebt het token van de daemon nodig om weer in te loggen."
+    "logoutText": "Je hebt het token van de daemon nodig om weer in te loggen.",
+    "startup": {
+      "atLogin": "ezAI starten als je inlogt",
+      "openDesktop": "Ook de desktop-app openen",
+      "service": "Draait als service",
+      "installed": "Start bij inloggen",
+      "off": "Niet geïnstalleerd",
+      "unsupported": "Niet beschikbaar op dit systeem"
+    }
   },
   "session": {
     "messages": "Berichten",

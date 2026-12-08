@@ -94,6 +94,7 @@ const DYNAMIC = [
   'settings.sections.', // settings.js: the heading of a section
   'settings.languages.',
   'settings.audit.', // settings.js: the columns of the audit table
+  ...['service', 'installed', 'off', 'unsupported'].map((state) => `settings.startup.${state}`), // settings.js: the state of Startup
   'session.status.', // SessionStatus
   'session.mode.', // PermissionMode
   'session.effort.', // Effort

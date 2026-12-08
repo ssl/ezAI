@@ -357,3 +357,30 @@ test('readUpdateState: a missing or broken file is no state', () => {
   writeUpdateState(dir, pending({ rebuild: true }));
   assert.equal(readUpdateState(dir)?.rebuild, true);
 });
+
+test('the desktop app opens once per login: not again when the daemon restarts or a new supervisor follows an update', async () => {
+  const { forgetDesktopOpened, openDesktopAtLogin } = await import('../src/lib/desktop.ts');
+  let opened = 0;
+  let readies = 0;
+  const onReady = () => {
+    readies++;
+    openDesktopAtLogin({ home: dir, atLogin: true, openDesktop: true, launch: () => opened++ });
+  };
+  const s = boot({ onReady });
+  await hit(1, '/restart');
+  await until('the second ready', () => readies === 2);
+  assert.equal(opened, 1);
+  // the supervisor that launchd starts after an update finds the marker
+  s.stop();
+  await s.done;
+  const next = boot({ onReady });
+  await until('the third ready', () => readies === 3);
+  assert.equal(opened, 1);
+  // a logout stops it by signal, which forgets the marker
+  forgetDesktopOpened(dir);
+  next.stop();
+  await next.done;
+  boot({ onReady });
+  await until('the fourth ready', () => readies === 4);
+  assert.equal(opened, 2);
+});

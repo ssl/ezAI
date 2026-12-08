@@ -76,6 +76,8 @@ Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined
 | `store.list` | sessions | `prefix?` | `string[]` of keys |
 | `settings.get` | sessions | | `Settings` `{language:'nl'\|'en', theme, approvalTimeoutSec?}` |
 | `settings.update` | sessions | any subset of Settings (`approvalTimeoutSec` is `null` or an integer >= 10) | updated `Settings`; emits `settings.updated` |
+| `startup.get` | admin | | `StartupStatus` `{manager: 'launchd'\|'systemd'\|null, atLogin, service, openDesktop}`: what starts ezAI at login on this system (null: nothing), whether it is set up, whether this daemon runs under it, and whether the desktop app opens with it |
+| `startup.set` | admin | `atLogin?`, `openDesktop?` | `StartupStatus`. `atLogin` writes or removes the launchd agent (`~/Library/LaunchAgents/nl.ezai.daemon.plist`, not loaded now: it starts at the next login) or the systemd user unit (`ezai.service`, `systemctl --user enable`, not started now). Turned off while this daemon runs under it, it is only unregistered (the plist is removed but the job stays loaded; `systemctl --user disable` without `--now`, the unit file stays), so the daemon keeps running. `openDesktop` is saved in `config.json`; the supervisor of `ezai start` opens the desktop app after the first daemon of a login is ready, keeping a `desktop-opened` marker in the ezAI home so restarts after an update or a crash open nothing; a stop by signal (logout) removes it. Error `unavailable` where there is no service manager or it refused |
 | `audit.list` | admin | `limit?` (1..1000, default 200), `before?` (entry id) | `AuditEntry[]`, newest first. Entries hold op, client, profile and a short summary, never secrets or file content |
 
 ```jsonc
@@ -362,8 +364,13 @@ A skill is a folder with a `SKILL.md` in ezAI's skills folder (`~/.agents/skills
 | `skills.import` | `path` (a folder inside `fileRoots`), `enabled?`, `scope?` | `Skill`; the folder is copied in under the frontmatter `name` (or its own name), without symbolic links, `.git` and `node_modules`, at most 500 files and 20 MB |
 | `skills.update` | `id`, `text?` (the new `SKILL.md`, 1..100000), `enabled?`, `scope?` | `Skill` |
 | `skills.delete` | `id` | `{}`; removes the folder (a symbolic link in the skills folder is removed, not what it points to) |
+| `skills.search` | `q` (at least 2 characters) | `SkillHubResult[]` `{source, skillId, name, installs, path?, ref?}`, at most 50: the search of skills.sh (`GET https://skills.sh/api/search?q=`), or, when `q` is a GitHub URL or `owner/repo[/path]`, the skills of that repository or folder (`installs` null, `path` the folder, `ref` the commit) |
+| `skills.preview` | `source` (`owner/repo`), `skillId?`, `path?` (a folder in the repository), `ref?` (branch, tag or commit; default the default branch) | `SkillPreview`: `{source, skillId, name, description, rev, path, files: {path, size}[], links, bytes, fits, fields, text, installAs, installed}`; `rev` is the commit read, `links` the symbolic links that are left out, `fits` whether it is within the install limits, `fields` the frontmatter, `text` the `SKILL.md`, `installAs` the folder name it would get and `installed` whether that is taken |
+| `skills.install` | the params of `skills.preview`, `scope?` | `Skill`, switched off; only the skill's folder is downloaded, from `rev` when the client passes it back as `ref` |
 
 Each op that changes something emits `skills.updated {skills}`. Errors: `not_found` for an unknown skill or a profile id in `scope` that is no account; `conflict` for a name that is taken; `bad_request` for a name that is no slug, an empty description or text, an empty `scope` list, an import folder without `SKILL.md`, one in the skills folder already, or one that is too big; `forbidden` for an import path outside `fileRoots`.
+
+Where `skills.preview` and `skills.install` look, as the `skills` CLI does: with `path`, that folder when it has a `SKILL.md`, else the skill folders under it. Without, the folders with a `SKILL.md` at the root, `skills/<name>/`, `skills/<category>/<name>/`, `.claude/skills/<name>/` and `.agents/skills/<name>/`, and only when there is none of those, any folder up to 5 deep (not in `.git`, `node_modules`, `dist`, `build`). `skillId` matches the folder's name or the slug of the frontmatter `name` (lower case, spaces and `_` to `-`, other characters dropped), which is what skills.sh calls a skill. The files come from the GitHub API (`/repos/<source>/commits/<ref>` and `/git/trees/<sha>?recursive=1`) and `raw.githubusercontent.com`, without cookies or redirects, with a 15 s timeout. The skill installs under its frontmatter `name` when that is a valid skill name, else its slug, with the limits and exclusions of `skills.import`; a path that would leave the folder refuses the install. More errors: `unavailable` when skills.sh or GitHub cannot be reached, hits its rate limit or answers with a shape ezAI does not know (`search unavailable`); `not_found` for an unknown repository or skill; `bad_request` for a repository with several skills and no `skillId`, a path out of the folder or more than 500 files or 20 MB.
 
 Per engine, from the next message (a running turn keeps what it started with):
 
@@ -458,6 +465,7 @@ The servers are read at the start of every turn: a change counts from the next m
 The daemon has no test mode: no code path asks whether a test runs it. It does read a few environment variables that only the tests set, listed at the end of this section. The tests and the e2e daemon (`daemon/test/helpers.ts`, `e2e/start-daemon.ts`) start it with the stand-ins from `daemon/test/fakes/`, which are not part of the build:
 
 * `startDaemon({ engines })` takes replacements for the parts that reach Claude Code and Ollama (`daemon/src/sessions/engines.ts`); `fakeEngines()` supplies the scripted runtime described below.
+* `startDaemon({ engines: { skillHub } })` points the skills.sh search and the GitHub downloads at other addresses; `fake-skill-hub.ts` stands in for both on loopback.
 * `startDaemon({ update: { run, root } })` replaces how the update ops run git, npm and the trial start (`daemon/src/lib/run.ts`); `fakeGit()` is a scripted checkout that is some commits behind. The e2e daemon uses one that is 2 commits behind and updates as web-only.
 * `EZAI_CLAUDE_BIN`, `EZAI_CODEX_BIN` and `EZAI_AGY_BIN` point the daemon at another executable than the `claude`, `codex` or `agy` on the PATH (for tests and unusual installs). `fakeEngines()` sets them to `fake-claude.ts` (only `setup-token` and `--version`), `fake-codex.ts` and `fake-agy.ts`.
 
@@ -484,7 +492,8 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 | `EZAI_ONE_OFF_TIMEOUT_MS` | daemon | deadline of a run that belongs to no session |
 | `EZAI_PROCESS_IDLE_MS` | daemon | idle time after which a session's process exits (see section 8) |
 | `EZAI_SESSION_HOSTS=0` | daemon | code sessions run inside the daemon instead of in session hosts |
-| `EZAI_LAUNCHD_DIR`, `EZAI_LAUNCHD_DRYRUN=1` | `ezai service` | where the plist is written, and no `launchctl` call |
+| `EZAI_LAUNCHD_DIR`, `EZAI_LAUNCHD_DRYRUN=1` | `ezai service`, daemon | where the plist is written, and no `launchctl` call |
+| `EZAI_SYSTEMD_DIR` | daemon | where the systemd user unit is written (default `~/.config/systemd/user`) |
 | `EZAI_URL`, `EZAI_TOKEN`, `EZAI_DESKTOP_USER_DATA`, `EZAI_DESKTOP_CDP_PORT` | desktop app | the daemon to show and its token, the profile folder, the CDP port |
 
 `EZAI_FAKE_*` and `EZAI_TEST_HOST_*` are read by the stand-ins in `daemon/test/fakes/` only.

@@ -37,3 +37,50 @@
   flex: none;
   color: var(--ez-accent);
 }
+
+/* browsing skills.sh */
+[data-part="skill-hub-results"] > p {
+  margin: 0;
+}
+[data-part="skill-hub-preview"] {
+  display: grid;
+  gap: var(--ez-s2);
+}
+[data-part="skill-hub-preview"][hidden] {
+  display: none;
+}
+[data-part="skill-hub-description"],
+[data-part="skill-hub-links"] {
+  margin: 0;
+}
+[data-part="skill-hub-files"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 160px;
+  overflow: auto;
+  font-size: var(--ez-fs-xs);
+}
+[data-part="skill-hub-file"] {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ez-s3);
+}
+[data-part="skill-hub-file"] > .ez-mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-part="skill-hub-text"] {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--ez-fs-xs);
+  padding: var(--ez-s2);
+  border-radius: var(--ez-radius);
+  background: var(--ez-surface-2);
+}
+[data-part="skill-hub-item"] [data-part="row-actions"] {
+  gap: var(--ez-s2);
+}

@@ -117,6 +117,8 @@ export interface SuperviseOptions {
   log(line: string): void;
   /** True when something (launchd, or systemd with EZAI_SERVICE=systemd) starts a new supervisor after this one exits: the way to get new supervisor code running. */
   relaunchable: boolean;
+  /** Called each time a daemon reports ready. */
+  onReady?: () => void;
   /** How long a daemon on new code gets to report ready. */
   readyTimeoutMs?: number;
   /** The wait before starting again after the n-th unexpected exit in a row (n from 1). */
@@ -207,8 +209,14 @@ export function supervise(opts: SuperviseOptions): Supervisor {
     });
     proc.on('message', (m) => {
       if (!isChildMessage(m)) return;
-      if (m.t === 'ready') onReady(m);
-      else if (!restart) {
+      if (m.t === 'ready') {
+        onReady(m);
+        try {
+          opts.onReady?.();
+        } catch (e) {
+          log(`after the daemon was ready: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      } else if (!restart) {
         restart = { supervisor: m.supervisor === true };
         // it stops by itself now; the loop waits for that exit
         killAfterGrace({ proc, exited });

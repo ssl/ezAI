@@ -24,6 +24,10 @@ Code sessions on API accounts use the engines that already exist: Anthropic-comp
 
 `EZAI_SESSION_HOSTS=0` switches session hosts off: code sessions then run inside the daemon as well, and a restart cuts their turns off (see "When a turn is cut off").
 
+## Starting at login
+
+The Startup switch in Settings (or `ezai service install` on macOS) has the service manager run `ezai start`, the supervisor above. On macOS that is a launchd agent, `~/Library/LaunchAgents/nl.ezai.daemon.plist`, with `KeepAlive`. On Linux it is a systemd user unit, `~/.config/systemd/user/ezai.service`, with `WorkingDirectory` set to the ezAI folder, `ExecStart` the node and CLI the service code picks, `Environment=EZAI_SERVICE=systemd` (so the supervisor knows something starts it again and may exit to get its own new code running), `Restart=always`, and `KillMode=process`, which stops only the supervisor on a restart so session hosts live on; it is enabled with `systemctl --user enable` and not started at once. Switching it off only unregisters it, so a daemon running under it keeps running. With "Open the desktop app too" the supervisor opens the app after the first daemon of a login is ready, and not again after an update or a crash.
+
 ## What survives what
 
 | What happens | A running turn of a code session | A waiting approval |
@@ -73,6 +77,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 | Path | What |
 | --- | --- |
 | `~/.ezai/daemon.lock` | pid, start time and a random id of the daemon that runs on this home |
+| `~/.ezai/desktop-opened` | when the supervisor of a login opened the desktop app; removed when it is stopped by a signal |
 | `~/.ezai/hosts/*.sock` | the socket of a session host |
 | `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events; read once by the next daemon and removed |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |

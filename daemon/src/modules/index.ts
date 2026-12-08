@@ -12,6 +12,7 @@ import { promptsModule } from './prompts.ts';
 import { routinesModule } from './routines.ts';
 import { sessionsModule } from './sessions.ts';
 import { skillsModule } from './skills.ts';
+import { startupModule } from './startup.ts';
 import { tasksModule } from './tasks.ts';
 import { themesModule } from './themes.ts';
 import { updateModule } from './update.ts';
@@ -38,4 +39,5 @@ export const MODULES: Module[] = [
   routinesModule,
   agentsModule,
   updateModule,
+  startupModule,
 ];

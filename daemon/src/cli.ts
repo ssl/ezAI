@@ -126,18 +126,40 @@ export const COMMANDS: Record<string, Command> = {
     if (holder) throw new AlreadyRunningError(ezaiHome(), holder.pid);
     const { supervise } = await import('./supervisor.ts');
     const { execRun } = await import('./lib/run.ts');
-    const { LABEL } = await import('./commands/service.ts');
+    const { runningAs } = await import('./lib/startup.ts');
+    const desktop = await import('./lib/desktop.ts');
+    const home = ezaiHome();
+    // launchd (our own service) and a systemd unit that says so both start ezAI at login, and a new supervisor after this one exits
+    const atLogin = runningAs() !== null;
     const sup = supervise({
-      home: ezaiHome(),
+      home,
       root: PACKAGE_ROOT,
       child: { cmd: process.execPath, args: [...process.execArgv, fileURLToPath(import.meta.url), 'daemon', ...args] },
       run: execRun,
       log: (line) => console.log(`[ezai] supervisor: ${line}`),
-      // launchd (our own service) and a systemd unit that says so both start a new supervisor after this one exits
-      relaunchable: process.env.XPC_SERVICE_NAME === LABEL || process.env.EZAI_SERVICE === 'systemd',
+      relaunchable: atLogin,
+      onReady: () => {
+        try {
+          desktop.openDesktopAtLogin({
+            home,
+            atLogin,
+            openDesktop: loadConfig().openDesktop === true,
+            launch: () => {
+              const r = desktop.launchDesktop();
+              console.log(`[ezai] ${r.ok ? 'opened the desktop app' : r.error}`);
+            },
+          });
+        } catch (e) {
+          console.error(`[ezai] could not open the desktop app: ${errText(e)}`);
+        }
+      },
     });
-    process.on('SIGINT', sup.stop);
-    process.on('SIGTERM', sup.stop);
+    const stop = () => {
+      desktop.forgetDesktopOpened(home);
+      sup.stop();
+    };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
     return sup.done;
   },
   /** Internal: the daemon as the supervisor of `start` runs it. */
@@ -188,24 +210,12 @@ export const COMMANDS: Record<string, Command> = {
     opener.unref();
   },
   async desktop() {
-    const { createRequire } = await import('node:module');
-    const { join } = await import('node:path');
-    const root = PACKAGE_ROOT;
-    let bin: string;
-    try {
-      // on macOS a private ezAI.app, so the menu bar says ezAI
-      bin = createRequire(join(root, 'package.json'))('./desktop/bundle.cjs').ensureBundle(root) as string;
-    } catch (e) {
-      console.error(`Electron is missing or the app could not be built (${errText(e)}). Run npm install in the ezAI folder.`);
+    const { launchDesktop } = await import('./lib/desktop.ts');
+    const r = launchDesktop();
+    if (!r.ok) {
+      console.error(r.error);
       return 1;
     }
-    const { spawn } = await import('node:child_process');
-    spawn(bin, [join(root, 'desktop', 'main.cjs')], {
-      stdio: 'ignore',
-      detached: true,
-      cwd: root,
-      env: { ...process.env, EZAI_URL: localUrl(loadConfig()) },
-    }).unref();
     console.log('ezAI desktop started');
     return 0;
   },

@@ -1,4 +1,4 @@
-// Route /settings: appearance, this installation, and the log of changes.
+// Route /settings: appearance, starting at login, this installation, and the log of changes.
 
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
@@ -93,6 +93,58 @@ export function settingsView(_params, outlet, ctx) {
       if (alive && Array.isArray(l) && l.length) fillThemes(l);
     })
     .catch(() => {});
+
+  // startup
+  const startState = h('p', { 'data-part': 'startup-state', 'aria-live': 'polite' }, t('common.loading'));
+  const startErr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'startup-error' });
+  /**
+   * @param {string} id
+   * @param {string} part
+   * @param {(on: boolean) => { atLogin?: boolean, openDesktop?: boolean }} patch
+   */
+  const startSwitch = (id, part, patch) => {
+    const input = h('input', {
+      class: 'ez-switch',
+      type: 'checkbox',
+      role: 'switch',
+      id,
+      'data-part': part,
+      disabled: true,
+      onchange: async () => {
+        startErr.textContent = '';
+        atLogin.disabled = openDesktop.disabled = true;
+        try {
+          showStartup(await client.request('startup.set', patch(input.checked)));
+        } catch (e) {
+          startErr.textContent = errText(e);
+          input.checked = !input.checked;
+          await loadStartup();
+        }
+      },
+    });
+    return input;
+  };
+  const atLogin = startSwitch('set-start-login', 'startup-login', (on) => ({ atLogin: on }));
+  const openDesktop = startSwitch('set-start-desktop', 'startup-desktop', (on) => ({ openDesktop: on }));
+  /** @param {StartupStatus} st */
+  const showStartup = (st) => {
+    if (!alive) return;
+    atLogin.checked = st.atLogin;
+    openDesktop.checked = st.openDesktop;
+    atLogin.disabled = !st.manager;
+    openDesktop.disabled = !st.manager || !st.atLogin;
+    startState.textContent = t(
+      `settings.startup.${!st.manager ? 'unsupported' : st.service ? 'service' : st.atLogin ? 'installed' : 'off'}`,
+    );
+  };
+  const loadStartup = () =>
+    client
+      .request('startup.get')
+      .then(showStartup)
+      .catch((/** @type {unknown} */ e) => {
+        if (alive) startState.textContent = errText(e);
+      });
+  loadStartup();
 
   // about
   const aboutVer = h('span', { 'data-part': 'about-version' }, '…');
@@ -196,6 +248,13 @@ export function settingsView(_params, outlet, ctx) {
   outlet.append(page);
   page.append(
     section('appearance', genOk, row(t('settings.language'), 'set-lang', langSel), row(t('settings.theme'), 'set-theme', themeSel), genErr),
+    section(
+      'startup',
+      startState,
+      row(t('settings.startup.atLogin'), 'set-start-login', atLogin),
+      row(t('settings.startup.openDesktop'), 'set-start-desktop', openDesktop),
+      startErr,
+    ),
     section(
       'about',
       null,

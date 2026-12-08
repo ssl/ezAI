@@ -28,5 +28,21 @@
     "browse": "Browse",
     "enabled": "Use in sessions"
   },
-  "lead": "Know-how for Claude Code and Codex."
+  "lead": "Know-how for Claude Code and Codex.",
+  "hub": {
+    "browse": "Browse",
+    "title": "Browse skills",
+    "search": "Search",
+    "placeholder": "Search skills.sh or paste a GitHub URL",
+    "searching": "Searching…",
+    "empty": "No skills found.",
+    "unavailable": "Search unavailable.",
+    "preview": "Preview",
+    "install": "Install",
+    "installed": "Installed",
+    "tooBig": "Too big",
+    "installs": "{n} installs",
+    "files": "Files",
+    "links": "{n} links left out"
+  }
 }

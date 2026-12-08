@@ -108,6 +108,18 @@ const removeRunFolder = () => rmSync(E2E_DIR, { recursive: true, force: true });
 process.on('exit', removeRunFolder);
 process.env.EZAI_HOME = home;
 process.env.EZAI_SECRETS = 'file';
+// Startup in Settings: a plist and a unit in the run's folder, no launchctl, a systemctl that remembers only enable
+const startupBin = join(E2E_DIR, 'bin');
+mkdirSync(startupBin, { recursive: true });
+writeFileSync(
+  join(startupBin, 'systemctl'),
+  `#!/bin/sh\ncase "$*" in\n  *" enable "*) touch "${E2E_DIR}/enabled" ;;\n  *" disable "*) rm -f "${E2E_DIR}/enabled" ;;\n  *is-enabled*) [ -f "${E2E_DIR}/enabled" ] && echo enabled && exit 0; echo disabled; exit 1 ;;\nesac\n`,
+  { mode: 0o755 },
+);
+process.env.PATH = `${startupBin}:${process.env.PATH}`;
+process.env.EZAI_LAUNCHD_DIR = join(E2E_DIR, 'launchd');
+process.env.EZAI_LAUNCHD_DRYRUN = '1';
+process.env.EZAI_SYSTEMD_DIR = join(E2E_DIR, 'systemd');
 
 const { defaultConfig, saveConfig } = await import('../daemon/src/core/config.ts');
 const { createSecrets } = await import('../daemon/src/core/secrets.ts');
@@ -159,11 +171,20 @@ const updateRun: typeof gitRun = async (cmd, args, opts) => {
   return gitRun(cmd, args, opts);
 };
 
+// skills.sh and GitHub: one search answer and one repository with a skill and a script
+const { startFakeSkillHub, skillMd } = await import('../daemon/test/fakes/fake-skill-hub.ts');
+const skillHub = await startFakeSkillHub();
+skillHub.search = { query: '', skills: [{ source: 'acme/tools', skillId: 'release-notes', name: 'release-notes', installs: 4321 }] };
+skillHub.repos['acme/tools'] = {
+  'skills/release-notes/SKILL.md': skillMd('release-notes', 'Write release notes', 'Group the changes by area.'),
+  'skills/release-notes/scripts/changes.sh': 'git log --oneline\n',
+};
+
 const d = await startDaemon({
   config,
   port: E2E_PORT,
   logger: silentLogger,
-  engines: fakeEngines({ chat: true }),
+  engines: { ...fakeEngines({ chat: true }), skillHub: skillHub.urls },
   update: { run: updateRun, root: home },
 });
 // the specs assert English texts; a fresh daemon would follow the locale of the machine
@@ -174,6 +195,7 @@ console.log(`ezai e2e daemon on ${d.url} home=${home}`);
 const stop = async () => {
   await d.stop();
   await fakeApi.close();
+  await skillHub.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);

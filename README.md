@@ -9,6 +9,10 @@ One app for all your AI: Claude, ChatGPT, Google, any API key and local models. 
 * **Every account in one place.** Claude, ChatGPT and Google subscriptions, pay-per-token API keys (Anthropic, OpenAI, OpenRouter, DeepSeek, Groq, Mistral, xAI, Gemini, Together or any compatible address) and local models through Ollama, LM Studio or vLLM.
 * **Chat or Code.** Chat talks to the model directly. Code is an agent that reads and edits files, runs commands and browses, and asks your approval first.
 * **Switch when a limit hits.** Move a conversation to another account or model and carry on.
+* **Shared memory.** Notes every session gets, such as how you write commits.
+* **Skills.** Write your own, import a folder, or browse and install from skills.sh, switched off until you have looked.
+* **MCP servers.** Add a server once and give it to the accounts you pick.
+* **Saved prompts.** Call your own text with `/name` in any session.
 * **Background work.** Agents, scheduled routines and one-off tasks that notify you when they are done.
 * **Files, browser, usage.** Edit files in the folders you allow, watch the agent's browser next to the chat, see tokens per account, model and day.
 * **Local first.** Sessions, files and keys stay on your machine. No hosted service, no telemetry.
@@ -39,28 +43,11 @@ npm link       # the ezai command
 ezai start     # prints the address to open
 ```
 
-`ezai desktop` opens the desktop app, `ezai doctor` checks your setup, and `ezai service install` starts ezAI at login on macOS. New versions show an update button in the app.
+`ezai desktop` opens the desktop app and `ezai doctor` checks your setup. To start ezAI when you log in, turn on Startup in Settings. New versions show an update button in the app.
 
 ## Use it from your phone
 
 Put your computer and phone on a private network such as [Tailscale](https://tailscale.com), run `tailscale serve --bg 7777`, add the address it prints to `allowedOrigins` in `~/.ezai/config.json` and restart ezAI. On your phone, open that address with `/#token=` and the token from `ezai token`. The token gives full control over your computer, so only use a network you trust.
-
-## Start at login on Linux
-
-```ini
-# ~/.config/systemd/user/ezai.service
-[Service]
-WorkingDirectory=%h/ezAI
-ExecStart=/usr/bin/env node daemon/src/cli.ts start
-Environment=EZAI_SERVICE=systemd
-Restart=always
-KillMode=process
-
-[Install]
-WantedBy=default.target
-```
-
-Then `systemctl --user enable --now ezai`. `KillMode=process` keeps sessions alive through a restart.
 
 ## Development
 
