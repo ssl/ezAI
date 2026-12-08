@@ -5,8 +5,7 @@
   "pause": "Pause",
   "resume": "Resume",
   "confirmDelete": "Delete agent \"{name}\" and all its jobs?",
-  "intro": "Standing workers with their own role. They work through jobs one at a time; you approve the result.",
-  "empty": "An agent has a role and standing instructions, like a reviewer or a writer. Begin with Add agent, top right.",
+  "empty": "No agents yet.",
   "newTitle": "New agent",
   "editTitle": "Edit agent",
   "status": {
@@ -25,8 +24,7 @@
     "model": "Model",
     "cwd": "Working folder",
     "permissionMode": "Permissions",
-    "modeNote": "An agent works without you. With Ask it waits in its session for your approval per action.",
-    "instructionsHint": "Goes along with every job as the standing way of working."
+    "modeNote": "With Ask it waits for your approval."
   },
   "modes": {
     "accept-edits": "Allow edits",
@@ -63,9 +61,7 @@
       "error": "Failed"
     }
   },
-  "listTitle": "Agents",
-  "summary": "{n} agents, {busy} working",
   "create": "Create agent",
   "deleteTitle": "Delete agent?",
-  "emptyTitle": "No agents yet"
+  "lead": "Workers that take jobs."
 }

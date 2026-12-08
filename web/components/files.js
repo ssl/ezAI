@@ -2,6 +2,7 @@ import { confirmDialog, promptDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtBytes } from '../core/format.js';
 import { loadLast } from '../core/last-choices.js';
+import { pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { h, icon, t } from '../core/ui.js';
 import { createFileEditor } from './file-editor.js';
@@ -20,7 +21,6 @@ const join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
 
 /** @type {View} */
 export function filesView(_params, outlet, ctx) {
-  ctx.setHeader(t('nav.files'));
   const { client, store } = ctx;
   let alive = true;
   /** @type {string[]} */
@@ -75,7 +75,9 @@ export function filesView(_params, outlet, ctx) {
 
   // right pane
   const editor = h('section', { 'data-part': 'file-editor' });
-  outlet.append(h('div', { 'data-part': 'files-view' }, tree, editor));
+  const page = pageShell(ctx, { key: 'files', title: t('nav.files'), wide: true });
+  page.append(h('div', { 'data-part': 'files-view' }, tree, editor));
+  outlet.append(page);
 
   const isDirty = () => !!current?.editor.isDirty();
   const confirmDiscard = async () =>

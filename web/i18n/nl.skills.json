@@ -5,10 +5,7 @@
   "importTitle": "Skill importeren",
   "editTitle": "Skill bewerken",
   "create": "Aanmaken",
-  "intro": "Claude Code en Codex laden een skill als een taak erom vraagt. Google- en chatsessies hebben geen skills. Een wijziging telt vanaf het volgende bericht.",
-  "dir": "Skillsmap: {path}",
-  "emptyTitle": "Nog geen skills",
-  "empty": "Een skill leert Claude Code en Codex één soort taak, zoals hoe je een release maakt.",
+  "empty": "Nog geen skills.",
   "enabled": "Aan",
   "edit": "Bewerken",
   "delete": "Verwijderen",
@@ -18,19 +15,18 @@
   "noDescription": "Geen beschrijving",
   "f": {
     "name": "Naam",
-    "nameHint": "Kleine letters, cijfers en streepjes. De engine kan de skill bij deze naam aanroepen.",
+    "nameHint": "Kleine letters, cijfers en streepjes.",
     "namePlaceholder": "bijv. release-notes",
     "description": "Beschrijving",
-    "descriptionHint": "Wanneer de skill van pas komt: de engine leest dit om te beslissen.",
     "descriptionPlaceholder": "bijv. Gebruik als er om release notes wordt gevraagd.",
     "instructions": "Instructies",
     "instructionsPlaceholder": "bijv. Zet de gemergde wijzigingen sinds de laatste tag op een rij, per onderdeel.",
     "text": "SKILL.md",
-    "textHint": "De regels tussen --- geven de naam en wanneer de skill van pas komt; daarna volgen de instructies.",
     "path": "Map",
-    "pathHint": "Een map met een SKILL.md, binnen de mappen die ezAI mag gebruiken. Hij wordt naar de skillsmap gekopieerd.",
+    "pathHint": "Een map met een SKILL.md.",
     "pathPlaceholder": "/Users/jij/Projects/skills/release-notes",
     "browse": "Bladeren",
     "enabled": "Gebruiken in sessies"
-  }
+  },
+  "lead": "Vakkennis voor Claude Code en Codex."
 }

@@ -3,15 +3,8 @@
   "newTitle": "Add MCP server",
   "editTitle": "Edit MCP server",
   "create": "Add",
-  "intro": "Code sessions on Claude, ChatGPT and Google get the servers that are on for their account, next to their own. A change counts from the next message. Chats have no tools.",
-  "emptyTitle": "No MCP servers yet",
-  "empty": "An MCP server gives code sessions extra tools, such as a database or an issue tracker.",
+  "empty": "No MCP servers yet.",
   "enabled": "On",
-  "allAccounts": "All accounts",
-  "allHint": "also accounts added later",
-  "someAccounts": "Only these accounts",
-  "noAccounts": "No accounts",
-  "pickAccount": "Pick at least one account, or All accounts.",
   "edit": "Edit",
   "delete": "Delete",
   "deleteTitle": "Delete MCP server",
@@ -36,7 +29,7 @@
   "f": {
     "name": "Name",
     "namePlaceholder": "e.g. github",
-    "nameHint": "Letters, digits, - and _. Tools are called mcp__name__tool.",
+    "nameHint": "Letters, digits, - and _.",
     "transport": "Connection",
     "command": "Command",
     "args": "Arguments",
@@ -49,8 +42,8 @@
     "headers": "Headers",
     "headerName": "Header",
     "addHeader": "Add header",
-    "secretHint": "Values are kept in the secret store and never shown again. Leave a stored value empty to keep it.",
-    "accounts": "Accounts",
+    "secretHint": "Stored values stay hidden; leave one empty to keep it.",
     "enabled": "Use in sessions"
-  }
+  },
+  "lead": "Extra tools for code sessions."
 }

@@ -1,11 +1,28 @@
-// "All accounts" or a pick of them, for the sheets of skills and prompts, and how a row shows the choice.
+// "All accounts" or a pick of them, for the sheets of memory, MCP servers, skills and prompts, and how a row shows the choice.
 
 import { scopeIds } from '../core/memory.js';
+import { joinMeta } from '../core/page.js';
 import { h, profileColorVar, t } from '../core/ui.js';
 
 let seq = 0;
 // spelled out, so the theming docs and their test find every part
 const PARTS = {
+  memory: {
+    all: 'memory-scope-all',
+    some: 'memory-scope-some',
+    accounts: 'memory-accounts',
+    account: 'memory-account',
+    line: 'memory-scope',
+    lineAccount: 'memory-scope-account',
+  },
+  mcp: {
+    all: 'mcp-scope-all',
+    some: 'mcp-scope-some',
+    accounts: 'mcp-accounts',
+    account: 'mcp-account',
+    line: 'mcp-scope',
+    lineAccount: 'mcp-scope-account',
+  },
   skill: {
     all: 'skill-scope-all',
     some: 'skill-scope-some',
@@ -96,14 +113,6 @@ export function scopeLine(prefix, scope, profiles) {
   return h(
     'span',
     { 'data-part': parts.line, 'data-scope': 'some' },
-    scope.map((id) => {
-      const p = profiles.find((x) => x.id === id);
-      return h(
-        'span',
-        { 'data-part': parts.lineAccount },
-        h('span', { class: 'ez-dot', style: { background: p ? profileColorVar(p.color) : null } }),
-        p?.label ?? id,
-      );
-    }),
+    joinMeta(scope.map((id) => h('span', { 'data-part': parts.lineAccount }, profiles.find((x) => x.id === id)?.label ?? id))),
   );
 }

@@ -256,6 +256,8 @@ async function boot() {
     const offUpdating = state.subscribe(updateConn);
     updateConn();
     ctx.setHeader = (text, ...nodes) => {
+      // a page outside a session carries its own head
+      header.hidden = !text;
       title.textContent = text;
       headerExtra.replaceChildren(...nodes.filter(/** @returns {n is Node | string} */ (n) => n != null && n !== false));
     };

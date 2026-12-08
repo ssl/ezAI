@@ -1,68 +1,33 @@
 // Route /memory: text every session of the chosen accounts is told, such as how to write commits.
 
-import { confirmDialog, openMenu } from '../core/dialogs.js';
+import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
-import { moveId, scopeIds } from '../core/memory.js';
+import { moveId } from '../core/memory.js';
+import { emptyState, iconAction, listRow, moreAction, pageShell, primaryAction, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, spacer } from '../core/sheet.js';
-import { h, icon, profileColorVar, t } from '../core/ui.js';
+import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, t } from '../core/ui.js';
+import { scopeField, scopeLine } from './scope-field.js';
 
 /** @type {View} */
 export function memoryView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  ctx.setHeader(
-    t('nav.memory'),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'memory-new', onclick: () => openForm(null) },
-      icon('plus'),
-      t('memory.new'),
-    ),
-  );
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'memory-error' });
-  // the empty state explains memory itself; the intro is for a list that is there
-  const intro = h('p', { 'data-part': 'memory-intro', hidden: true }, t('memory.intro'));
-  const listBox = h('div', { 'data-part': 'memory-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'memory' },
-      err,
-      h('section', { 'data-part': 'page-section', 'data-section': 'memory' }, intro, listBox),
-    ),
-  );
+  const listBox = rowList('memory-list', h('p', { class: 'ez-faint' }, t('common.loading')));
+  const page = pageShell(ctx, {
+    key: 'memory',
+    title: t('nav.memory'),
+    lead: t('memory.lead'),
+    actions: [primaryAction('memory-new', t('memory.new'), () => openForm(null))],
+  });
+  page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'memory' }, listBox));
+  outlet.append(page);
 
   /** @param {unknown} e */
   const fail = (e) => {
     err.textContent = errText(e);
   };
   const blocks = () => state.get().memory ?? [];
-  /** @param {string} id */
-  const profileOf = (id) => state.get().profiles.find((p) => p.id === id);
-
-  /** @param {MemoryBlock} b */
-  function scopeNode(b) {
-    if (b.scope === 'all') return h('span', { 'data-part': 'memory-scope', 'data-scope': 'all' }, t('memory.allAccounts'));
-    if (!b.scope.length)
-      return h(
-        'span',
-        { class: 'ez-badge', 'data-tone': 'warning', 'data-part': 'memory-scope', 'data-scope': 'none' },
-        t('memory.noAccounts'),
-      );
-    return h(
-      'span',
-      { 'data-part': 'memory-scope', 'data-scope': 'some' },
-      b.scope.map((id) => {
-        const p = profileOf(id);
-        return h(
-          'span',
-          { 'data-part': 'memory-scope-account' },
-          h('span', { class: 'ez-dot', style: { background: p ? profileColorVar(p.color) : null } }),
-          p?.label ?? id,
-        );
-      }),
-    );
-  }
 
   /**
    * @param {MemoryBlock} b
@@ -103,21 +68,12 @@ export function memoryView(_params, outlet, ctx) {
     const { memory: list, profiles } = state.get();
     if (!list || (shown && shown[0] === list && shown[1] === profiles)) return;
     shown = [list, profiles];
-    intro.hidden = !list.length;
     if (!list.length) {
       listBox.replaceChildren(
-        h(
-          'div',
-          { 'data-part': 'page-empty', 'data-empty': 'memory' },
-          h('strong', {}, t('memory.emptyTitle')),
-          h('p', {}, t('memory.empty')),
-          h(
-            'button',
-            { class: 'ez-btn', type: 'button', 'data-part': 'memory-empty-new', onclick: () => openForm(null) },
-            icon('plus'),
-            t('memory.new'),
-          ),
-        ),
+        emptyState(t('memory.empty'), {
+          key: 'memory',
+          action: { part: 'memory-empty-new', label: t('memory.new'), onclick: () => openForm(null) },
+        }),
       );
       return;
     }
@@ -126,27 +82,6 @@ export function memoryView(_params, outlet, ctx) {
 
   /** @param {MemoryBlock[]} list */
   function draw(list) {
-    /**
-     * @param {string} part
-     * @param {IconName} name
-     * @param {string} label
-     * @param {() => void} onclick
-     */
-    const iconBtn = (part, name, label, onclick) =>
-      h(
-        'button',
-        {
-          class: 'ez-btn',
-          'data-variant': 'ghost',
-          'data-size': 'icon',
-          type: 'button',
-          'data-part': part,
-          'aria-label': label,
-          title: label,
-          onclick,
-        },
-        icon(name),
-      );
     listBox.replaceChildren(
       ...list.map((b, i) => {
         const toggle = h('input', {
@@ -165,44 +100,32 @@ export function memoryView(_params, outlet, ctx) {
             }
           },
         });
-        const more = iconBtn('memory-menu', 'more', `${t('memory.actions')}: ${b.title}`, () =>
-          openMenu(more, [
-            { label: t('memory.up'), disabled: i === 0, onSelect: () => move(b, -1) },
-            { label: t('memory.down'), disabled: i === list.length - 1, onSelect: () => move(b, 1) },
-            { separator: true },
-            {
-              label: t('memory.delete'),
-              danger: true,
-              onSelect: () =>
-                remove(b)
-                  .then((gone) => {
-                    if (!gone) controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
-                  })
-                  .catch(fail),
-            },
-          ]),
-        );
-        more.setAttribute('aria-haspopup', 'menu');
-        more.setAttribute('aria-expanded', 'false');
-        more.dataset.menuAlign = 'end';
-        return h(
-          'article',
-          { 'data-part': 'memory-item', 'data-memory': b.id, 'data-enabled': String(b.enabled) },
-          toggle,
-          h(
-            'div',
-            { 'data-part': 'memory-main' },
-            h('strong', { 'data-part': 'memory-title' }, b.title),
-            h('p', { 'data-part': 'memory-text' }, b.text),
-            scopeNode(b),
-          ),
-          h(
-            'div',
-            { 'data-part': 'row-actions' },
-            iconBtn('memory-edit', 'edit', `${t('memory.edit')}: ${b.title}`, () => openForm(b)),
-            more,
-          ),
-        );
+        return listRow({
+          part: 'memory-item',
+          attrs: { 'data-memory': b.id, 'data-enabled': String(b.enabled) },
+          lead: toggle,
+          title: h('strong', { 'data-part': 'memory-title' }, b.title),
+          detail: h('p', { 'data-part': 'memory-text', title: b.text }, b.text),
+          meta: h('p', {}, scopeLine('memory', b.scope, state.get().profiles)),
+          actions: [
+            iconAction('memory-edit', 'edit', `${t('memory.edit')}: ${b.title}`, () => openForm(b)),
+            moreAction('memory-menu', `${t('memory.actions')}: ${b.title}`, () => [
+              { label: t('memory.up'), disabled: i === 0, onSelect: () => move(b, -1) },
+              { label: t('memory.down'), disabled: i === list.length - 1, onSelect: () => move(b, 1) },
+              { separator: true },
+              {
+                label: t('memory.delete'),
+                danger: true,
+                onSelect: () =>
+                  remove(b)
+                    .then((gone) => {
+                      if (!gone) controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
+                    })
+                    .catch(fail),
+              },
+            ]),
+          ],
+        });
       }),
     );
   }
@@ -239,42 +162,7 @@ export function memoryView(_params, outlet, ctx) {
       'data-part': 'memory-enabled-input',
       checked: b?.enabled ?? true,
     });
-    const profiles = state.get().profiles;
-    const current = b ? scopeIds(b.scope, profiles) : 'all';
-    /**
-     * @param {string} part
-     * @param {boolean} checked
-     */
-    const radio = (part, checked) => h('input', { type: 'radio', name: 'mem-scope', 'data-part': part, checked });
-    const all = radio('memory-scope-all', current === 'all');
-    const some = radio('memory-scope-some', current !== 'all');
-    const boxes = profiles.map((p) =>
-      h('input', {
-        type: 'checkbox',
-        'data-part': 'memory-account',
-        'data-profile': p.id,
-        checked: current !== 'all' && current.includes(p.id),
-      }),
-    );
-    const accounts = h(
-      'div',
-      { 'data-part': 'memory-accounts', role: 'group', 'aria-label': t('memory.f.accounts') },
-      profiles.map((p, i) =>
-        h(
-          'label',
-          { class: 'ez-check' },
-          boxes[i],
-          h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-          p.label,
-        ),
-      ),
-    );
-    const paintScope = () => {
-      accounts.hidden = all.checked;
-    };
-    all.addEventListener('change', paintScope);
-    some.addEventListener('change', paintScope);
-    paintScope();
+    const scope = scopeField('memory', state.get().profiles, b?.scope);
     const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
     const save = h(
       'button',
@@ -308,33 +196,21 @@ export function memoryView(_params, outlet, ctx) {
       guard: () => guard(),
       body: [
         field(t('memory.f.title'), title),
-        field(t('memory.f.text'), text, { hint: t('memory.f.textHint') }),
-        h(
-          'fieldset',
-          { 'data-part': 'field', 'data-field': 'scope' },
-          h('legend', { class: 'ez-label' }, t('memory.f.accounts')),
-          h('label', { class: 'ez-check' }, all, t('memory.allAccounts'), h('span', { class: 'ez-faint' }, t('memory.allHint'))),
-          h('label', { class: 'ez-check' }, some, t('memory.someAccounts')),
-          accounts,
-        ),
+        field(t('memory.f.text'), text),
+        scope.node,
         h('label', { class: 'ez-check', 'data-part': 'memory-enabled' }, enabled, t('memory.f.enabled')),
         ferr,
       ],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'memory-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'memory-cancel', save, onCancel: () => sheet.close() }),
       onClose: () => (b ? controlIn(listBox, 'data-memory', b.id, 'memory-edit') : null)?.focus(),
       onSubmit: async () => {
         ferr.textContent = '';
-        const chosen = profiles.filter((_, i) => boxes[i]?.checked).map((p) => p.id);
-        if (some.checked && !chosen.length) {
+        const picked = scope.value();
+        if (!picked) {
           ferr.textContent = t('memory.pickAccount');
           return;
         }
-        const body = { title: title.value.trim(), text: text.value, enabled: enabled.checked, scope: all.checked ? 'all' : chosen };
+        const body = { title: title.value.trim(), text: text.value, enabled: enabled.checked, scope: picked };
         save.disabled = true;
         try {
           if (b) await client.request('memory.update', { id: b.id, ...body });

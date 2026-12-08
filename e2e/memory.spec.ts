@@ -23,7 +23,6 @@ async function send(page: Page, prompt: string) {
 test('memory: create a block from the empty page, a session gets it; off and scoped to another account it does not', async ({ page }) => {
   await page.goto('/#/memory');
   await expect(page.locator('[data-part="page-empty"][data-empty="memory"]')).toBeVisible();
-  await expect(page.locator('[data-part="memory-intro"]')).toBeHidden();
   await page.locator('[data-part="memory-empty-new"]').click();
   await expect(page.locator('[data-part="memory-title-input"]')).toHaveValue('');
   await expect(page.locator('[data-part="memory-enabled-input"]')).toBeChecked();
@@ -35,7 +34,6 @@ test('memory: create a block from the empty page, a session gets it; off and sco
   await expect(item).toBeVisible();
   await expect(item.locator('[data-part="memory-scope"]')).toHaveAttribute('data-scope', 'all');
   await expect(item.locator('[data-part="memory-scope"]')).toHaveText('All accounts');
-  await expect(page.locator('[data-part="memory-intro"]')).toBeVisible();
 
   await startSession(page, 'what do you know [memory]');
   const reply = page.locator('[data-part="message-assistant"]').last();

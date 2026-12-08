@@ -176,7 +176,7 @@
     "profile": {
       "label": "Naam",
       "env": "Omgevingsvariabelen",
-      "envHint": "Eén per regel: NAAM=waarde. Geen geheimen; ANTHROPIC_*, HOME, PATH en tokens zijn verboden.",
+      "envHint": "Eén per regel: NAAM=waarde. Geen geheimen of tokens.",
       "dirs": "Extra mappen",
       "dirsHint": "Eén pad per regel, binnen je bestandsroots.",
       "save": "Opslaan",
@@ -187,12 +187,9 @@
       "mcpNone": "Geen MCP-servers geconfigureerd.",
       "mcpError": "MCP-status niet beschikbaar: {error}"
     },
-    "themeHint": "Eigen thema's staan in de map themes.",
     "device": "Dit apparaat",
-    "deviceHint": "Uitloggen wist het token in deze browser. Accounts en sessies blijven staan.",
     "logoutTitle": "Uitloggen op dit apparaat?",
-    "logoutText": "Je hebt het token van de daemon nodig om weer in te loggen.",
-    "auditLead": "De laatste 100 wijzigingen via de daemon."
+    "logoutText": "Je hebt het token van de daemon nodig om weer in te loggen."
   },
   "session": {
     "messages": "Berichten",
@@ -462,16 +459,15 @@
     "screen": "Scherm"
   },
   "accounts": {
-    "title": "Je accounts",
     "free": "{n}% vrij",
     "localShort": "Lokaal",
     "notMeasuredShort": "Niet gemeten",
     "notReportedShort": "Geen cijfers",
-    "lead": "Elk account met de ruimte die er nog op zit.",
+    "lead": "Waar sessies draaien, en de ruimte die er nog is.",
     "ready": "aangemeld",
     "signedOut": "niet aangemeld",
     "signIn": "Aanmelden",
-    "noLimit": "Lokaal, zonder limiet",
+    "noLimit": "Geen limiet",
     "notReported": "Google geeft geen verbruik door",
     "notMeasured": "Nog niet gemeten",
     "provider": "Aanbieder",
@@ -525,9 +521,8 @@
     "removeTitle": "Account verwijderen?",
     "manage": "Beheren",
     "loginTitle": "Inlog",
-    "empty": "Koppel Claude, ChatGPT, Google of een API-sleutel en start er sessies op. Begin rechtsboven met Account toevoegen.",
-    "emptyTitle": "Nog geen accounts",
-    "noLimitApi": "Betalen per token: geen abonnementslimieten",
+    "empty": "Nog geen accounts.",
+    "noLimitApi": "Betalen per token",
     "payShort": "Per token",
     "apiReady": "betalen per token",
     "noKey": "geen API-sleutel",
@@ -566,12 +561,6 @@
       "keyRemoved": "Sleutel verwijderd.",
       "docs": "Uitleg van de aanbieder"
     }
-  },
-  "routines": {
-    "scheduled": "Gepland"
-  },
-  "usage": {
-    "note": "Tokens zoals de aanbieders ze doorgeven. Google geeft geen aantallen door."
   },
   "window": {
     "close": "Venster sluiten",
@@ -622,9 +611,7 @@
     "newTitle": "Nieuw geheugen",
     "editTitle": "Geheugen bewerken",
     "create": "Aanmaken",
-    "intro": "Elke sessie krijgt het geheugen dat aan staat voor zijn account, op elke engine. Een wijziging telt vanaf het volgende bericht.",
-    "emptyTitle": "Nog geen geheugen",
-    "empty": "Geheugen is tekst die elke sessie meekrijgt, zoals hoe je commit-messages wilt.",
+    "empty": "Nog geen geheugen.",
     "enabled": "Aan",
     "allAccounts": "Alle accounts",
     "allHint": "ook accounts die je later toevoegt",
@@ -643,11 +630,11 @@
       "title": "Titel",
       "titlePlaceholder": "bijv. Commits",
       "text": "Tekst",
-      "textHint": "Gewone tekst of Markdown. Sessies krijgen de titel en de tekst.",
       "accounts": "Accounts",
       "textPlaceholder": "bijv. Altijd een korte commit-message, geen beschrijving. Push nooit zelf.",
       "enabled": "Gebruiken in sessies"
     },
-    "actions": "Meer acties"
+    "actions": "Meer acties",
+    "lead": "Notities die elke sessie leest."
   }
 }

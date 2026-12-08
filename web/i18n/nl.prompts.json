@@ -3,9 +3,7 @@
   "newTitle": "Nieuwe prompt",
   "editTitle": "Prompt bewerken",
   "create": "Aanmaken",
-  "intro": "Typ /naam in elke sessie, op elke engine. Tekst na de naam komt op de plek van $ARGUMENTS. Een prompt gaat voor een Claude Code-commando met dezelfde naam.",
-  "emptyTitle": "Nog geen prompts",
-  "empty": "Een prompt is tekst die je vaak stuurt, aan te roepen met /naam in elke sessie.",
+  "empty": "Nog geen prompts.",
   "edit": "Bewerken",
   "delete": "Verwijderen",
   "deleteTitle": "Prompt verwijderen",
@@ -15,12 +13,13 @@
   "badgeShadows": "Prompt, in plaats van het commando",
   "f": {
     "name": "Naam",
-    "nameHint": "Je roept hem aan met /naam: kleine letters, cijfers, - en _.",
+    "nameHint": "Kleine letters, cijfers, - en _.",
     "namePlaceholder": "bijv. review",
     "description": "Beschrijving",
     "descriptionPlaceholder": "Staat naast /naam in de lijst",
     "text": "Tekst",
-    "textHint": "$ARGUMENTS krijgt wat je na de naam typt. Zonder komt die tekst na de prompt.",
+    "textHint": "$ARGUMENTS krijgt de tekst na de naam.",
     "textPlaceholder": "bijv. Controleer $ARGUMENTS op bugs en ontbrekende tests."
-  }
+  },
+  "lead": "Tekst die je stuurt met /naam."
 }

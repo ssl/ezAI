@@ -95,7 +95,7 @@ test('ChatGPT and Google: add, sign in through the client, start a session on ea
 });
 
 test('API account: OpenRouter fills its address, the probe lists the models, the key is never shown again', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Your accounts' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
   await expect(page.locator('[data-part="account-add"]')).toHaveText('Add account');
   await page.locator('[data-part="account-add"]').click();
   await expect(page.getByRole('dialog', { name: 'Add account' })).toBeVisible();
@@ -137,7 +137,7 @@ test('API account: OpenRouter fills its address, the probe lists the models, the
   await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
   expect(await keyField?.evaluate((el) => (el as HTMLInputElement).value)).toBe('');
   await expect(row(page, 'e2e-router')).toContainText('API');
-  await expect(row(page, 'e2e-router').locator('[data-part="window-note"]')).toHaveText('Pay per token: no subscription limits');
+  await expect(row(page, 'e2e-router').locator('[data-part="window-note"]')).toHaveText('Pay per token');
   await expect(row(page, 'e2e-router').locator('.ez-meter')).toHaveCount(0);
 
   // the editor says a key is stored and never holds it

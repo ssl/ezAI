@@ -1,12 +1,13 @@
 // Route /mcp: MCP servers the code sessions of the chosen accounts get, next to the ones of the account's own settings.
 
-import { confirmDialog, openMenu } from '../core/dialogs.js';
+import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
-import { scopeIds } from '../core/memory.js';
+import { emptyState, iconAction, joinMeta, listRow, moreAction, pageShell, primaryAction, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, openSheet, spacer } from '../core/sheet.js';
-import { h, icon, profileColorVar, t } from '../core/ui.js';
+import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, icon, t } from '../core/ui.js';
+import { scopeField, scopeLine } from './scope-field.js';
 
 /** @type {Record<McpServer['transport'], string>} */
 const TRANSPORTS = { stdio: 'mcp.t.stdio', http: 'mcp.t.http', sse: 'mcp.t.sse' };
@@ -101,26 +102,16 @@ function secretRows({ part, names, namePlaceholder, addLabel }) {
 /** @type {View} */
 export function mcpView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  ctx.setHeader(
-    t('nav.mcp'),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'mcp-new', onclick: () => openForm(null) },
-      icon('plus'),
-      t('mcp.new'),
-    ),
-  );
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'mcp-error' });
-  const intro = h('p', { 'data-part': 'mcp-intro', hidden: true }, t('mcp.intro'));
-  const listBox = h('div', { 'data-part': 'mcp-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'mcp' },
-      err,
-      h('section', { 'data-part': 'page-section', 'data-section': 'mcp' }, intro, listBox),
-    ),
-  );
+  const listBox = rowList('mcp-list', h('p', { class: 'ez-faint' }, t('common.loading')));
+  const page = pageShell(ctx, {
+    key: 'mcp',
+    title: t('nav.mcp'),
+    lead: t('mcp.lead'),
+    actions: [primaryAction('mcp-new', t('mcp.new'), () => openForm(null))],
+  });
+  page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'mcp' }, listBox));
+  outlet.append(page);
 
   /** @type {McpServer[] | null} */
   let servers = null;
@@ -130,29 +121,6 @@ export function mcpView(_params, outlet, ctx) {
   const fail = (e) => {
     err.textContent = errText(e);
   };
-  /** @param {string} id */
-  const profileOf = (id) => state.get().profiles.find((p) => p.id === id);
-
-  /** @param {McpServer} s */
-  function scopeNode(s) {
-    if (s.scope === 'all') return h('span', { 'data-part': 'mcp-scope', 'data-scope': 'all' }, t('mcp.allAccounts'));
-    if (!s.scope.length)
-      return h('span', { class: 'ez-badge', 'data-tone': 'warning', 'data-part': 'mcp-scope', 'data-scope': 'none' }, t('mcp.noAccounts'));
-    return h(
-      'span',
-      { 'data-part': 'mcp-scope', 'data-scope': 'some' },
-      s.scope.map((id) => {
-        const p = profileOf(id);
-        return h(
-          'span',
-          { 'data-part': 'mcp-scope-account' },
-          h('span', { class: 'ez-dot', style: { background: p ? profileColorVar(p.color) : null } }),
-          p?.label ?? id,
-        );
-      }),
-    );
-  }
-
   /** @param {McpServer} s */
   const target = (s) => (s.transport === 'stdio' ? [s.command, ...(s.args ?? [])].join(' ') : (s.url ?? ''));
 
@@ -221,48 +189,14 @@ export function mcpView(_params, outlet, ctx) {
   function draw() {
     const list = servers;
     if (!list) return;
-    intro.hidden = !list.length;
     if (!list.length) {
       listBox.replaceChildren(
-        h(
-          'div',
-          { 'data-part': 'page-empty', 'data-empty': 'mcp' },
-          h('strong', {}, t('mcp.emptyTitle')),
-          h('p', {}, t('mcp.empty')),
-          h(
-            'button',
-            { class: 'ez-btn', type: 'button', 'data-part': 'mcp-empty-new', onclick: () => openForm(null) },
-            icon('plus'),
-            t('mcp.new'),
-          ),
-        ),
+        emptyState(t('mcp.empty'), { key: 'mcp', action: { part: 'mcp-empty-new', label: t('mcp.new'), onclick: () => openForm(null) } }),
       );
       return;
     }
     keepFocus(listBox, 'data-mcp', () => listBox.replaceChildren(...list.map(item)));
   }
-
-  /**
-   * @param {string} part
-   * @param {IconName} name
-   * @param {string} label
-   * @param {() => void} onclick
-   */
-  const iconBtn = (part, name, label, onclick) =>
-    h(
-      'button',
-      {
-        class: 'ez-btn',
-        'data-variant': 'ghost',
-        'data-size': 'icon',
-        type: 'button',
-        'data-part': part,
-        'aria-label': label,
-        title: label,
-        onclick,
-      },
-      icon(name),
-    );
 
   /** @param {McpServer} s */
   function item(s) {
@@ -282,51 +216,33 @@ export function mcpView(_params, outlet, ctx) {
         }
       },
     });
-    const more = iconBtn('mcp-menu', 'more', `${t('mcp.actions')}: ${s.name}`, () =>
-      openMenu(more, [
-        {
-          label: t('mcp.delete'),
-          danger: true,
-          onSelect: () =>
-            remove(s)
-              .then((gone) => {
-                if (!gone) controlIn(listBox, 'data-mcp', s.id, 'mcp-menu')?.focus();
-              })
-              .catch(fail),
-        },
-      ]),
-    );
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-expanded', 'false');
-    more.dataset.menuAlign = 'end';
     const secrets = (s.transport === 'stdio' ? s.env : s.headers) ?? [];
-    return h(
-      'article',
-      { 'data-part': 'mcp-item', 'data-mcp': s.id, 'data-enabled': String(s.enabled) },
-      toggle,
-      h(
-        'div',
-        { 'data-part': 'mcp-main' },
-        h(
-          'span',
-          { 'data-part': 'mcp-head' },
-          h('strong', { 'data-part': 'mcp-name' }, s.name),
-          h('span', { class: 'ez-badge', 'data-part': 'mcp-transport' }, t(TRANSPORTS[s.transport])),
-        ),
-        h('code', { class: 'ez-mono', 'data-part': 'mcp-target' }, target(s)),
-        secrets.length
-          ? h(
-              'span',
-              { 'data-part': 'mcp-secrets' },
-              t(s.transport === 'stdio' ? 'mcp.storedEnv' : 'mcp.storedHeaders', { names: secrets.join(', ') }),
-            )
-          : null,
-        scopeNode(s),
-        testNode(s),
+    return listRow({
+      part: 'mcp-item',
+      attrs: { 'data-mcp': s.id, 'data-enabled': String(s.enabled) },
+      lead: toggle,
+      title: h(
+        'span',
+        {},
+        h('strong', { 'data-part': 'mcp-name' }, s.name),
+        h('span', { class: 'ez-badge', 'data-part': 'mcp-transport' }, t(TRANSPORTS[s.transport])),
       ),
-      h(
-        'div',
-        { 'data-part': 'row-actions' },
+      detail: h('code', { class: 'ez-mono', 'data-part': 'mcp-target', title: target(s) }, target(s)),
+      meta: h(
+        'p',
+        {},
+        joinMeta([
+          scopeLine('mcp', s.scope, state.get().profiles),
+          secrets.length
+            ? h(
+                'span',
+                { 'data-part': 'mcp-secrets' },
+                t(s.transport === 'stdio' ? 'mcp.storedEnv' : 'mcp.storedHeaders', { names: secrets.join(', ') }),
+              )
+            : null,
+        ]),
+      ),
+      actions: [
         h(
           'button',
           {
@@ -339,10 +255,22 @@ export function mcpView(_params, outlet, ctx) {
           },
           t('mcp.test'),
         ),
-        iconBtn('mcp-edit', 'edit', `${t('mcp.edit')}: ${s.name}`, () => openForm(s)),
-        more,
-      ),
-    );
+        iconAction('mcp-edit', 'edit', `${t('mcp.edit')}: ${s.name}`, () => openForm(s)),
+        moreAction('mcp-menu', `${t('mcp.actions')}: ${s.name}`, () => [
+          {
+            label: t('mcp.delete'),
+            danger: true,
+            onSelect: () =>
+              remove(s)
+                .then((gone) => {
+                  if (!gone) controlIn(listBox, 'data-mcp', s.id, 'mcp-menu')?.focus();
+                })
+                .catch(fail),
+          },
+        ]),
+      ],
+      extra: testNode(s),
+    });
   }
 
   /** @param {McpServer | null} s null makes a new one */
@@ -449,39 +377,7 @@ export function mcpView(_params, outlet, ctx) {
       'data-part': 'mcp-enabled-input',
       checked: s?.enabled ?? true,
     });
-    const profiles = state.get().profiles;
-    const current = s ? scopeIds(s.scope, profiles) : 'all';
-    /** @param {string} part @param {boolean} checked */
-    const radio = (part, checked) => h('input', { type: 'radio', name: 'mcp-scope', 'data-part': part, checked });
-    const all = radio('mcp-scope-all', current === 'all');
-    const some = radio('mcp-scope-some', current !== 'all');
-    const boxes = profiles.map((p) =>
-      h('input', {
-        type: 'checkbox',
-        'data-part': 'mcp-account',
-        'data-profile': p.id,
-        checked: current !== 'all' && current.includes(p.id),
-      }),
-    );
-    const accounts = h(
-      'div',
-      { 'data-part': 'mcp-accounts', role: 'group', 'aria-label': t('mcp.f.accounts') },
-      profiles.map((p, i) =>
-        h(
-          'label',
-          { class: 'ez-check' },
-          boxes[i],
-          h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-          p.label,
-        ),
-      ),
-    );
-    const paintScope = () => {
-      accounts.hidden = all.checked;
-    };
-    all.addEventListener('change', paintScope);
-    some.addEventListener('change', paintScope);
-    paintScope();
+    const scope = scopeField('mcp', state.get().profiles, s?.scope);
     const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
     const save = h(
       'button',
@@ -518,29 +414,17 @@ export function mcpView(_params, outlet, ctx) {
         field(t('mcp.f.transport'), transport),
         local,
         remote,
-        h(
-          'fieldset',
-          { 'data-part': 'field', 'data-field': 'scope' },
-          h('legend', { class: 'ez-label' }, t('mcp.f.accounts')),
-          h('label', { class: 'ez-check' }, all, t('mcp.allAccounts'), h('span', { class: 'ez-faint' }, t('mcp.allHint'))),
-          h('label', { class: 'ez-check' }, some, t('mcp.someAccounts')),
-          accounts,
-        ),
+        scope.node,
         h('label', { class: 'ez-check', 'data-part': 'mcp-enabled' }, enabled, t('mcp.f.enabled')),
         ferr,
       ],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'mcp-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'mcp-cancel', save, onCancel: () => sheet.close() }),
       onClose: () => (s ? controlIn(listBox, 'data-mcp', s.id, 'mcp-edit') : null)?.focus(),
       onSubmit: async () => {
         ferr.textContent = '';
-        const chosen = profiles.filter((_, i) => boxes[i]?.checked).map((p) => p.id);
-        if (some.checked && !chosen.length) {
-          ferr.textContent = t('mcp.pickAccount');
+        const picked = scope.value();
+        if (!picked) {
+          ferr.textContent = t('memory.pickAccount');
           return;
         }
         const isLocal = transport.value === 'stdio';
@@ -563,7 +447,7 @@ export function mcpView(_params, outlet, ctx) {
               }
             : { url: url.value.trim(), headers: secrets }),
           enabled: enabled.checked,
-          scope: all.checked ? 'all' : chosen,
+          scope: picked,
         };
         save.disabled = true;
         try {

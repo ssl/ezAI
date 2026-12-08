@@ -4,9 +4,10 @@ import { copyButton } from '../core/copy.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtBytes } from '../core/format.js';
+import { emptyState, pageShell, primaryAction } from '../core/page.js';
 import { keepFocus } from '../core/refocus.js';
-import { field, openSheet, spacer } from '../core/sheet.js';
-import { emptyState, h, icon, t } from '../core/ui.js';
+import { field, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, icon, t } from '../core/ui.js';
 
 const SUGGESTIONS = ['gemma4:e4b', 'qwen3.8:27b', 'qwen3-coder-next', 'gpt-oss:120b'];
 
@@ -23,13 +24,7 @@ function formatBytes(n) {
 /** @type {View} */
 export function modelsView(_params, outlet, ctx) {
   const { client } = ctx;
-  const pullOpen = h(
-    'button',
-    { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'models-pull-open', onclick: () => openPull() },
-    icon('plus'),
-    t('models.pullTitle'),
-  );
-  ctx.setHeader(t('nav.models'), pullOpen);
+  const pullOpen = primaryAction('models-pull-open', t('models.pullTitle'), () => openPull());
   let alive = true;
 
   // Ollama is not running: one button sets it up, the manual route sits below
@@ -131,14 +126,8 @@ export function modelsView(_params, outlet, ctx) {
   };
 
   // local models
-  const summary = h('p', { 'data-part': 'models-summary' });
   const localBody = h('div', { 'data-part': 'models-local-body' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  const localSec = h(
-    'section',
-    { 'data-part': 'page-section', 'data-section': 'local' },
-    h('div', { 'data-part': 'section-head' }, h('h2', {}, t('models.local')), summary),
-    localBody,
-  );
+  const localSec = h('section', { 'data-part': 'page-section', 'data-section': 'local' }, localBody);
 
   /**
    * @param {HTMLButtonElement} btn
@@ -162,14 +151,13 @@ export function modelsView(_params, outlet, ctx) {
    */
   const renderLocal = (models, ps) => {
     const mem = new Map(ps.map((m) => [m.name, m.size]));
-    summary.textContent = models.length
-      ? t(models.length === 1 ? 'models.summaryOne' : 'models.summary', {
-          n: models.length,
-          size: formatBytes(models.reduce((a, m) => a + (m.size || 0), 0)),
-        })
-      : '';
     if (!models.length) {
-      localBody.replaceChildren(emptyState(t('models.noneTitle'), t('models.none'), 'models'));
+      localBody.replaceChildren(
+        emptyState(t('models.none'), {
+          key: 'models',
+          action: { part: 'models-empty-pull', label: t('models.pullTitle'), onclick: () => openPull() },
+        }),
+      );
       return;
     }
     keepFocus(localBody, 'data-model', () => drawLocal(models, mem));
@@ -369,7 +357,6 @@ export function modelsView(_params, outlet, ctx) {
       part: 'model-pull',
       formPart: 'pull-form',
       body: [
-        h('p', { 'data-part': 'pull-hint' }, t('models.pullHint')),
         field(t('models.pullName'), nameInput),
         h(
           'div',
@@ -397,7 +384,7 @@ export function modelsView(_params, outlet, ctx) {
         ),
         pullErr,
       ],
-      foot: [spacer(), h('button', { class: 'ez-btn', type: 'button', onclick: () => sheet.close() }, t('common.cancel')), submit],
+      foot: sheetFoot({ cancelPart: 'pull-cancel', save: submit, onCancel: () => sheet.close() }),
       onSubmit: async () => {
         const name = nameInput.value.trim();
         if (!name) return nameInput.focus();
@@ -457,7 +444,9 @@ export function modelsView(_params, outlet, ctx) {
   setDown(false);
   refresh();
 
-  outlet.append(h('div', { 'data-part': 'page', 'data-page': 'models' }, downBox, actionErr, pullsSec, localSec));
+  const page = pageShell(ctx, { key: 'models', title: t('nav.models'), lead: t('models.lead'), actions: [pullOpen] });
+  page.append(downBox, actionErr, pullsSec, localSec);
+  outlet.append(page);
   return () => {
     alive = false;
     clearInterval(timer);

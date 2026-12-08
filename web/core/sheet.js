@@ -182,5 +182,15 @@ export const fieldRow = (...nodes) => h('div', { 'data-part': 'field-row' }, nod
  * @param {...HChild} nodes
  */
 export const sheetSection = (title, ...nodes) => h('section', { 'data-part': 'sheet-section' }, title ? h('h3', {}, title) : null, nodes);
+/**
+ * The foot of every editing sheet: Delete on the left, Cancel and Save on the right.
+ * @param {{ remove?: HTMLElement | null, cancelPart: string, save: HTMLElement, onCancel: () => void }} o
+ */
+export const sheetFoot = ({ remove = null, cancelPart, save, onCancel }) => [
+  remove,
+  spacer(),
+  h('button', { class: 'ez-btn', type: 'button', 'data-part': cancelPart, onclick: onCancel }, t('common.cancel')),
+  save,
+];
 /** Pushes what follows in a sheet foot to the right. */
 export const spacer = () => h('span', { 'data-part': 'sheet-spacer' });

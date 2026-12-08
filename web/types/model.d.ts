@@ -163,7 +163,7 @@ interface ViewContext {
   config: AppConfig;
   reloadLanguage(): Promise<void>;
   reloadTheme(): Promise<void>;
-  /** Sets the page title and replaces the actions beside it. */
+  /** Sets the title row above the view and replaces the actions beside it; an empty title hides the row. */
   setHeader(title: string, ...nodes: (Node | string | null | undefined | false)[]): void;
   /** Shows the account a view works with in the top bar; null clears it. */
   setAccount(node: ChildNode | null): void;

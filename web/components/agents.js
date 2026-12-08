@@ -3,10 +3,11 @@
 import { AGENT_MODES } from '../core/constants.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
+import { emptyState, iconAction, joinMeta, listRow, pageShell, primaryAction, rowList, shortPath } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, fieldRow, openSheet, spacer } from '../core/sheet.js';
-import { emptyState, h, icon, profileColorVar, t } from '../core/ui.js';
+import { dirtyGuard, field, fieldRow, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, icon, t } from '../core/ui.js';
 import { runFields } from './run-fields.js';
 
 /** @type {Record<AgentJob['status'], string>} */
@@ -34,35 +35,17 @@ export function agentsView(_params, outlet, ctx) {
   /** @type {Map<string, { box: HTMLDivElement, note: HTMLInputElement }>} job id -> the "send back" row */
   const sendBacks = new Map();
 
-  ctx.setHeader(
-    t('nav.agents'),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'agent-add', onclick: () => openForm(null) },
-      icon('plus'),
-      t('agents.add'),
-    ),
-  );
-
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'agents-error' });
   const reviewBox = h('section', { 'data-part': 'page-section', 'data-section': 'review', hidden: true });
-  const agentsBox = h('div', { 'data-part': 'agents-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  const summary = h('p', { 'data-part': 'agents-summary' });
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'agents' },
-      err,
-      reviewBox,
-      h(
-        'section',
-        { 'data-part': 'page-section', 'data-section': 'agents' },
-        h('div', { 'data-part': 'section-head' }, h('h2', {}, t('agents.listTitle')), summary),
-        h('p', { 'data-part': 'agents-intro' }, t('agents.intro')),
-        agentsBox,
-      ),
-    ),
-  );
+  const agentsBox = rowList('agents-list', h('p', { class: 'ez-faint' }, t('common.loading')));
+  const page = pageShell(ctx, {
+    key: 'agents',
+    title: t('nav.agents'),
+    lead: t('agents.lead'),
+    actions: [primaryAction('agent-add', t('agents.add'), () => openForm(null))],
+  });
+  page.append(err, reviewBox, h('section', { 'data-part': 'page-section', 'data-section': 'agents' }, agentsBox));
+  outlet.append(page);
 
   let loaded = false,
     loadFailed = false;
@@ -210,7 +193,6 @@ export function agentsView(_params, outlet, ctx) {
                   'button',
                   {
                     class: 'ez-btn',
-                    'data-variant': 'primary',
                     type: 'button',
                     'data-part': 'job-approve',
                     onclick: () => act(() => client.request('agents.jobDecide', { id: j.id, decision: 'approve' })),
@@ -248,11 +230,7 @@ export function agentsView(_params, outlet, ctx) {
       placeholder: t('agents.jobs.descPlaceholder'),
       rows: 3,
     });
-    const create = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'job-create' },
-      t('agents.jobs.create'),
-    );
+    const create = h('button', { class: 'ez-btn', type: 'submit', 'data-part': 'job-create' }, t('agents.jobs.create'));
     const closeJob = () => {
       jobFor = null;
       jobForms.delete(a.id);
@@ -292,11 +270,14 @@ export function agentsView(_params, outlet, ctx) {
     return form;
   }
   function renderAgents() {
-    const busy = agents.filter((a) => a.status === 'working').length;
-    summary.textContent = agents.length ? t('agents.summary', { n: agents.length, busy }) : '';
     if (!loaded) return; // "no agents yet" is only true once the daemon has said so
     if (!agents.length) {
-      agentsBox.replaceChildren(emptyState(t('agents.emptyTitle'), t('agents.empty'), 'agents'));
+      agentsBox.replaceChildren(
+        emptyState(t('agents.empty'), {
+          key: 'agents',
+          action: { part: 'agent-empty-new', label: t('agents.add'), onclick: () => openForm(null) },
+        }),
+      );
       return;
     }
     keepFocus(agentsBox, 'data-agent', drawAgents);
@@ -307,90 +288,49 @@ export function agentsView(_params, outlet, ctx) {
         const p = profileOf(a.profileId);
         const form = jobFor === a.id ? jobForm(a) : null;
         const mine = jobs.filter((j) => j.agentId === a.id && j.status !== 'review').slice(0, 5);
-        /**
-         * @param {string} part
-         * @param {IconName} ic
-         * @param {string} label
-         * @param {() => void} onclick
-         */
-        const iconBtn = (part, ic, label, onclick) =>
-          h(
-            'button',
-            {
-              class: 'ez-btn',
-              'data-variant': 'ghost',
-              'data-size': 'icon',
-              type: 'button',
-              'data-part': part,
-              title: label,
-              'aria-label': `${label}: ${a.name}`,
-              onclick,
-            },
-            icon(ic),
-          );
-        return h(
-          'article',
-          { 'data-part': 'agent', 'data-agent': a.id, 'data-status': a.status },
-          h(
-            'div',
-            { 'data-part': 'agent-head' },
-            h(
-              'div',
-              { 'data-part': 'agent-title' },
-              h('strong', { 'data-part': 'agent-name-text' }, a.name),
-              badge(t(`agents.status.${a.status}`), AGENT_TONE[a.status], 'agent-status'),
-              a.role ? h('span', { 'data-part': 'agent-role-text' }, a.role) : null,
-            ),
-            h(
-              'div',
-              { 'data-part': 'row-actions' },
-              h(
-                'button',
-                {
-                  class: 'ez-btn',
-                  type: 'button',
-                  'data-part': 'agent-job-new',
-                  'aria-expanded': String(jobFor === a.id),
-                  onclick: () => {
-                    if (jobFor === a.id) {
-                      jobFor = null;
-                      jobForms.delete(a.id);
-                      renderAgents();
-                      return;
-                    }
-                    jobFor = a.id;
-                    renderAgents();
-                    jobForms.get(a.id)?.querySelector('input')?.focus();
-                  },
-                },
-                icon('plus'),
-                t('agents.jobs.give'),
-              ),
-              iconBtn('agent-pause', a.paused ? 'play' : 'pause', a.paused ? t('agents.resume') : t('agents.pause'), () =>
-                act(() => client.request('agents.update', { id: a.id, paused: !a.paused })),
-              ),
-              iconBtn('agent-edit', 'edit', t('agents.edit'), () => openForm(a)),
-            ),
-          ),
-          h(
-            'div',
+        const status = t(`agents.status.${a.status}`);
+        const give = iconAction('agent-job-new', 'plus', `${t('agents.jobs.give')}: ${a.name}`, () => {
+          if (jobFor === a.id) {
+            jobFor = null;
+            jobForms.delete(a.id);
+            renderAgents();
+            return;
+          }
+          jobFor = a.id;
+          renderAgents();
+          jobForms.get(a.id)?.querySelector('input')?.focus();
+        });
+        give.setAttribute('aria-expanded', String(jobFor === a.id));
+        return listRow({
+          part: 'agent',
+          attrs: { 'data-agent': a.id, 'data-status': a.status },
+          lead: h('span', { class: 'ez-dot', 'data-tone': AGENT_TONE[a.status], title: status }),
+          title: h('strong', { 'data-part': 'agent-name-text' }, a.name),
+          detail: a.role
+            ? h('p', { 'data-part': 'agent-role-text' }, a.role)
+            : a.instructions
+              ? h('p', { 'data-part': 'agent-brief', title: a.instructions }, a.instructions)
+              : null,
+          meta: h(
+            'p',
             { 'data-part': 'agent-tags' },
-            p
-              ? h(
-                  'span',
-                  { 'data-part': 'agent-profile-text' },
-                  h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-                  p.label,
-                )
-              : badge(a.profileId, 'danger'),
-            a.model ? h('code', { 'data-part': 'agent-model-text' }, a.model) : null,
-            h('span', { 'data-part': 'agent-mode-text' }, t(`agents.modes.${a.permissionMode ?? 'accept-edits'}`)),
-            a.cwd ? h('code', { 'data-part': 'agent-cwd-text', title: a.cwd }, a.cwd) : null,
+            joinMeta([
+              h('span', { 'data-part': 'agent-status' }, status),
+              p ? h('span', { 'data-part': 'agent-profile-text' }, p.label) : badge(a.profileId, 'danger'),
+              a.model ? h('code', { 'data-part': 'agent-model-text' }, a.model) : null,
+              h('span', { 'data-part': 'agent-mode-text' }, t(`agents.modes.${a.permissionMode ?? 'accept-edits'}`)),
+              a.cwd ? h('code', { 'data-part': 'agent-cwd-text', title: a.cwd }, shortPath(a.cwd)) : null,
+            ]),
           ),
-          a.instructions ? h('p', { 'data-part': 'agent-brief', title: a.instructions }, a.instructions) : null,
-          form,
-          mine.length ? h('ul', { 'data-part': 'job-items' }, ...mine.map(jobRow)) : null,
-        );
+          actions: [
+            give,
+            iconAction('agent-pause', a.paused ? 'play' : 'pause', `${a.paused ? t('agents.resume') : t('agents.pause')}: ${a.name}`, () =>
+              act(() => client.request('agents.update', { id: a.id, paused: !a.paused })),
+            ),
+            iconAction('agent-edit', 'edit', `${t('agents.edit')}: ${a.name}`, () => openForm(a)),
+          ],
+          extra: form || mine.length ? [form, mine.length ? h('ul', { 'data-part': 'job-items' }, ...mine.map(jobRow)) : null] : null,
+        });
       }),
     );
   }
@@ -539,18 +479,13 @@ export function agentsView(_params, outlet, ctx) {
       guard: () => guard(),
       body: [
         fieldRow(field(t('agents.f.name'), name), field(t('agents.f.role'), role)),
-        field(t('agents.f.instructions'), instructions, { hint: t('agents.f.instructionsHint') }),
+        field(t('agents.f.instructions'), instructions),
         fieldRow(field(t('agents.f.profile'), run.profile), field(t('agents.f.model'), run.model)),
         field(t('agents.f.permissionMode'), mode, { hint: t('agents.f.modeNote') }),
         field(t('agents.f.cwd'), cwd),
         ferr,
       ],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'agent-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'agent-cancel', save, onCancel: () => sheet.close() }),
       // the list is redrawn while the sheet is open, which replaces the button that opened it
       onClose: () => (a ? controlIn(agentsBox, 'data-agent', a.id, 'agent-edit') : null)?.focus(),
       onSubmit: async () => {

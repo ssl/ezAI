@@ -3,6 +3,7 @@
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtDateTime } from '../core/format.js';
+import { pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
@@ -15,7 +16,6 @@ const FALLBACK_THEMES = [
 
 /** @type {View} */
 export function settingsView(_params, outlet, ctx) {
-  ctx.setHeader(t('nav.settings'));
   const { client, state } = ctx;
   let alive = true;
   const s = () => state.get().settings;
@@ -192,40 +192,27 @@ export function settingsView(_params, outlet, ctx) {
       );
     });
 
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'settings' },
-      section(
-        'appearance',
-        genOk,
-        row(t('settings.language'), 'set-lang', langSel),
-        row(t('settings.theme'), 'set-theme', themeSel, t('settings.themeHint')),
-        genErr,
+  const page = pageShell(ctx, { key: 'settings', title: t('nav.settings') });
+  outlet.append(page);
+  page.append(
+    section('appearance', genOk, row(t('settings.language'), 'set-lang', langSel), row(t('settings.theme'), 'set-theme', themeSel), genErr),
+    section(
+      'about',
+      null,
+      h(
+        'div',
+        { 'data-part': 'settings-row' },
+        h('div', { 'data-part': 'settings-row-text' }, h('span', { class: 'ez-label' }, t('settings.version'))),
+        aboutVer,
       ),
-      section(
-        'about',
-        null,
-        h(
-          'div',
-          { 'data-part': 'settings-row' },
-          h('div', { 'data-part': 'settings-row-text' }, h('span', { class: 'ez-label' }, t('settings.version'))),
-          aboutVer,
-        ),
-        h(
-          'div',
-          { 'data-part': 'settings-row' },
-          h(
-            'div',
-            { 'data-part': 'settings-row-text' },
-            h('span', { class: 'ez-label' }, t('settings.device')),
-            h('p', { 'data-part': 'field-hint' }, t('settings.deviceHint')),
-          ),
-          logout,
-        ),
+      h(
+        'div',
+        { 'data-part': 'settings-row' },
+        h('div', { 'data-part': 'settings-row-text' }, h('span', { class: 'ez-label' }, t('settings.device'))),
+        logout,
       ),
-      section('audit', t('settings.auditLead'), auditBox),
     ),
+    section('audit', null, auditBox),
   );
 
   return () => {

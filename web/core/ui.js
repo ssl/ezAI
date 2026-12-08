@@ -351,13 +351,3 @@ export function dial(free, tint) {
   el.style.setProperty('--tint', tint);
   return el;
 }
-
-/**
- * What an empty list shows: what belongs here and where to start.
- * @param {HChild} title
- * @param {HChild} text
- * @param {string | null} [key] value of data-empty
- */
-export function emptyState(title, text, key = null) {
-  return h('div', { 'data-part': 'page-empty', 'data-empty': key }, h('strong', {}, title), h('p', {}, text));
-}

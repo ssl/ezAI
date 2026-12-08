@@ -21,7 +21,6 @@
   "total": "Totaal",
   "chart": "Tokens per groep (invoer + uitvoer)",
   "empty": "Geen verbruik in deze periode.",
-  "note": "Tokens zoals de aanbieders ze doorgeven. Google geeft geen aantallen door.",
   "limits": {
     "resets": "reset {when}",
     "resetUnknown": "reset onbekend",
@@ -44,5 +43,6 @@
     "noModels": "Geen lokaal model geladen.",
     "cpuSub": "{cores} kernen, belasting {load}",
     "memSub": "{used} van {total} in gebruik, ezAI zelf {daemon}"
-  }
+  },
+  "lead": "Tokens zoals de aanbieders ze melden."
 }

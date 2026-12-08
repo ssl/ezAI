@@ -1,8 +1,7 @@
 {
   "ollamaDown": "Ollama draait niet",
   "ollamaHint": "Ollama staat uit. Ezai kan het voor je starten.",
-  "local": "Lokale modellen",
-  "none": "Een lokaal model draait op deze computer, ook zonder internet. Begin rechtsboven met Model downloaden.",
+  "none": "Nog geen lokale modellen.",
   "col": {
     "name": "Naam",
     "size": "Grootte",
@@ -20,7 +19,6 @@
   "suggestions": "Suggesties:",
   "alreadyPulling": "{name} wordt al gedownload.",
   "pullDone": "Klaar",
-  "pullHint": "Downloadt een open model via Ollama naar deze Mac. Het werkt daarna ook offline, in chats en in het account Lokaal. Namen vind je op ollama.com/library.",
   "setupInstall": "Installeren en starten",
   "setupStart": "Ollama starten",
   "setupBusy": "Bezig…",
@@ -33,11 +31,9 @@
   "copy": "Kopieer",
   "copied": "Gekopieerd",
   "setupFailed": "Dat lukte niet: {message}",
-  "summary": "{n} modellen, {size} op schijf",
-  "summaryOne": "1 model, {size} op schijf",
   "loadedSize": "Geladen, {size}",
   "onDisk": "Op schijf",
   "downloads": "Downloads",
   "deleteTitle": "Model verwijderen?",
-  "noneTitle": "Nog geen lokale modellen"
+  "lead": "Lokale modellen via Ollama."
 }

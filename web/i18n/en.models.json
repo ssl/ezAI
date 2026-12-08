@@ -1,8 +1,7 @@
 {
   "ollamaDown": "Ollama isn't running",
   "ollamaHint": "Ollama is switched off. ezAI can start it for you.",
-  "local": "Local models",
-  "none": "A local model runs on this computer, also without internet. Begin with Download a model, top right.",
+  "none": "No local models yet.",
   "col": {
     "name": "Name",
     "size": "Size",
@@ -20,7 +19,6 @@
   "suggestions": "Suggestions:",
   "alreadyPulling": "{name} is already downloading.",
   "pullDone": "Done",
-  "pullHint": "Downloads an open model to this Mac via Ollama. It then works offline, in chats and in the Local profile. Find names at ollama.com/library.",
   "setupInstall": "Install and start",
   "setupStart": "Start Ollama",
   "setupBusy": "Working…",
@@ -33,11 +31,9 @@
   "copy": "Copy",
   "copied": "Copied",
   "setupFailed": "That didn't work: {message}",
-  "summary": "{n} models, {size} on disk",
-  "summaryOne": "1 model, {size} on disk",
   "loadedSize": "Loaded, {size}",
   "onDisk": "On disk",
   "downloads": "Downloads",
   "deleteTitle": "Delete model?",
-  "noneTitle": "No local models yet"
+  "lead": "Local models through Ollama."
 }

@@ -21,7 +21,6 @@
   "total": "Total",
   "chart": "Tokens per group (input + output)",
   "empty": "No usage recorded in this period.",
-  "note": "Tokens as the providers report them. Google reports no counts.",
   "limits": {
     "resets": "resets {when}",
     "resetUnknown": "reset unknown",
@@ -44,5 +43,6 @@
     "noModels": "No local model loaded.",
     "cpuSub": "{cores} cores, load {load}",
     "memSub": "{used} of {total} in use, ezAI itself {daemon}"
-  }
+  },
+  "lead": "Tokens as the providers report them."
 }

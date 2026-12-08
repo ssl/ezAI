@@ -1,36 +1,26 @@
 // Route /prompts: saved prompts, called with /name in the composer of any session; the app sends their text.
 
-import { confirmDialog, openMenu } from '../core/dialogs.js';
+import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
+import { emptyState, iconAction, listRow, moreAction, pageShell, primaryAction, rowIcon, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, spacer } from '../core/sheet.js';
-import { h, icon, t } from '../core/ui.js';
+import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, t } from '../core/ui.js';
 import { scopeField, scopeLine } from './scope-field.js';
 
 /** @type {View} */
 export function promptsView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  ctx.setHeader(
-    t('nav.prompts'),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'prompts-new', onclick: () => openForm(null) },
-      icon('plus'),
-      t('prompts.new'),
-    ),
-  );
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'prompts-error' });
-  // the empty state explains prompts itself; the intro is for a list that is there
-  const intro = h('p', { 'data-part': 'prompts-intro', hidden: true }, t('prompts.intro'));
-  const listBox = h('div', { 'data-part': 'prompts-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'prompts' },
-      err,
-      h('section', { 'data-part': 'page-section', 'data-section': 'prompts' }, intro, listBox),
-    ),
-  );
+  const listBox = rowList('prompts-list', h('p', { class: 'ez-faint' }, t('common.loading')));
+  const page = pageShell(ctx, {
+    key: 'prompts',
+    title: t('nav.prompts'),
+    lead: t('prompts.lead'),
+    actions: [primaryAction('prompts-new', t('prompts.new'), () => openForm(null))],
+  });
+  page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'prompts' }, listBox));
+  outlet.append(page);
 
   /** @param {unknown} e */
   const fail = (e) => {
@@ -56,21 +46,12 @@ export function promptsView(_params, outlet, ctx) {
     const { prompts: list, profiles } = state.get();
     if (!list || (shown && shown[0] === list && shown[1] === profiles)) return;
     shown = [list, profiles];
-    intro.hidden = !list.length;
     if (!list.length) {
       listBox.replaceChildren(
-        h(
-          'div',
-          { 'data-part': 'page-empty', 'data-empty': 'prompts' },
-          h('strong', {}, t('prompts.emptyTitle')),
-          h('p', {}, t('prompts.empty')),
-          h(
-            'button',
-            { class: 'ez-btn', type: 'button', 'data-part': 'prompts-empty-new', onclick: () => openForm(null) },
-            icon('plus'),
-            t('prompts.new'),
-          ),
-        ),
+        emptyState(t('prompts.empty'), {
+          key: 'prompts',
+          action: { part: 'prompts-empty-new', label: t('prompts.new'), onclick: () => openForm(null) },
+        }),
       );
       return;
     }
@@ -82,65 +63,34 @@ export function promptsView(_params, outlet, ctx) {
    * @param {Profile[]} profiles
    */
   function draw(list, profiles) {
-    /**
-     * @param {string} part
-     * @param {IconName} name
-     * @param {string} label
-     * @param {() => void} onclick
-     */
-    const iconBtn = (part, name, label, onclick) =>
-      h(
-        'button',
-        {
-          class: 'ez-btn',
-          'data-variant': 'ghost',
-          'data-size': 'icon',
-          type: 'button',
-          'data-part': part,
-          'aria-label': label,
-          title: label,
-          onclick,
-        },
-        icon(name),
-      );
     listBox.replaceChildren(
-      ...list.map((p) => {
-        const more = iconBtn('prompt-menu', 'more', `${t('prompts.actions')}: /${p.name}`, () =>
-          openMenu(more, [
-            {
-              label: t('prompts.delete'),
-              danger: true,
-              onSelect: () =>
-                remove(p)
-                  .then((gone) => {
-                    if (!gone) controlIn(listBox, 'data-prompt', p.id, 'prompt-menu')?.focus();
-                  })
-                  .catch(fail),
-            },
-          ]),
-        );
-        more.setAttribute('aria-haspopup', 'menu');
-        more.setAttribute('aria-expanded', 'false');
-        more.dataset.menuAlign = 'end';
-        return h(
-          'article',
-          { 'data-part': 'prompt-item', 'data-prompt': p.id },
-          h(
-            'div',
-            { 'data-part': 'prompt-main' },
-            h('strong', { 'data-part': 'prompt-name', class: 'ez-mono' }, `/${p.name}`),
-            p.description ? h('p', { 'data-part': 'prompt-description' }, p.description) : null,
-            h('p', { 'data-part': 'prompt-text' }, p.text),
-            scopeLine('prompt', p.scope, profiles),
-          ),
-          h(
-            'div',
-            { 'data-part': 'row-actions' },
-            iconBtn('prompt-edit', 'edit', `${t('prompts.edit')}: /${p.name}`, () => openForm(p)),
-            more,
-          ),
-        );
-      }),
+      ...list.map((p) =>
+        listRow({
+          part: 'prompt-item',
+          attrs: { 'data-prompt': p.id },
+          lead: rowIcon('prompt'),
+          title: h('strong', { 'data-part': 'prompt-name', class: 'ez-mono' }, `/${p.name}`),
+          detail: p.description
+            ? h('p', { 'data-part': 'prompt-description' }, p.description)
+            : h('p', { 'data-part': 'prompt-text', title: p.text }, p.text),
+          meta: h('p', {}, scopeLine('prompt', p.scope, profiles)),
+          actions: [
+            iconAction('prompt-edit', 'edit', `${t('prompts.edit')}: /${p.name}`, () => openForm(p)),
+            moreAction('prompt-menu', `${t('prompts.actions')}: /${p.name}`, () => [
+              {
+                label: t('prompts.delete'),
+                danger: true,
+                onSelect: () =>
+                  remove(p)
+                    .then((gone) => {
+                      if (!gone) controlIn(listBox, 'data-prompt', p.id, 'prompt-menu')?.focus();
+                    })
+                    .catch(fail),
+              },
+            ]),
+          ],
+        }),
+      ),
     );
   }
 
@@ -218,12 +168,7 @@ export function promptsView(_params, outlet, ctx) {
         scope.node,
         ferr,
       ],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'prompt-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'prompt-cancel', save, onCancel: () => sheet.close() }),
       onClose: () => (p ? controlIn(listBox, 'data-prompt', p.id, 'prompt-edit') : null)?.focus(),
       onSubmit: async () => {
         ferr.textContent = '';

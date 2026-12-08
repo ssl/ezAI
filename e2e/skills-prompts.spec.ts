@@ -21,7 +21,7 @@ const suggestion = (page: Page, name: string) =>
 test('skills: create one from the empty page, a Claude session lists it under /; switched off it is gone', async ({ page }) => {
   await page.goto('/#/skills');
   await expect(page.locator('[data-part="page-empty"][data-empty="skills"]')).toBeVisible();
-  await expect(page.locator('[data-part="skills-dir"]')).toContainText('skills');
+  await expect(page.locator('[data-part="page-head"] h1')).toHaveText('Skills');
   await page.locator('[data-part="skills-empty-new"]').click();
   await page.locator('[data-part="skill-name-input"]').fill('release-notes');
   await page.locator('[data-part="skill-description-input"]').fill('Use when asked for release notes');
@@ -31,6 +31,7 @@ test('skills: create one from the empty page, a Claude session lists it under /;
   const item = page.locator('[data-part="skill-item"][data-skill="release-notes"]');
   await expect(item.locator('[data-part="skill-description"]')).toHaveText('Use when asked for release notes');
   await expect(item.locator('[data-part="skill-folder"]')).toContainText('release-notes');
+  await expect(item.locator('[data-part="skill-folder"]')).toHaveAttribute('title', /\/skills\/release-notes$/);
   await expect(item.locator('[data-part="skill-scope"]')).toHaveAttribute('data-scope', 'all');
 
   // the sheet edits SKILL.md itself
@@ -70,7 +71,6 @@ test('prompts: create one, call it with /name and arguments in a chat; the echo 
   await page.locator('[data-part="prompt-save"]').click();
   const item = page.locator('[data-part="prompt-item"]', { hasText: '/review' });
   await expect(item.locator('[data-part="prompt-description"]')).toHaveText('Review a file');
-  await expect(page.locator('[data-part="prompts-intro"]')).toBeVisible();
 
   // a chat on the API account: the prompt is offered at New and expanded before it is sent
   await page.goto('/#/new');

@@ -2,9 +2,10 @@
 
 import { PROVIDER_NAMES, usable, watchLimits, windowsView } from '../core/accounts-data.js';
 import { errText } from '../core/errors.js';
+import { emptyState, iconAction, listRow, pageShell, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { openSheet, sheetSection, spacer } from '../core/sheet.js';
-import { emptyState, h, icon, profileColorVar, t } from '../core/ui.js';
+import { openSheet, sheetFoot, sheetSection } from '../core/sheet.js';
+import { h, profileColorVar, t } from '../core/ui.js';
 import { accountsPanel } from './accounts.js';
 import { profileEditor } from './profile-editor.js';
 
@@ -13,8 +14,7 @@ export function accountsView(_params, outlet, ctx) {
   const { client, state } = ctx;
   let alive = true;
   const panel = accountsPanel(ctx, { addInHeader: true });
-  ctx.setHeader(t('nav.accounts'), panel.admin ? panel.addBtn : null);
-  const list = h('div', { 'data-part': 'account-list' });
+  const list = rowList('account-list');
   const watch = watchLimits(client, () => alive && render());
   /** @param {Profile} p */
   const stateText = (p) =>
@@ -95,7 +95,7 @@ export function accountsView(_params, outlet, ctx) {
         // an API account has no sign-in, only the test of its key and address
         sheetSection(p.type === 'api' ? '' : t('accounts.loginTitle'), h('div', { 'data-part': 'sheet-actions' }, test, relink), result),
       ],
-      foot: [remove, spacer(), save],
+      foot: sheetFoot({ remove, cancelPart: 'profile-cancel', save: /** @type {HTMLElement} */ (save), onCancel: () => sheet.close() }),
       // the list may have been redrawn under the sheet, which replaced the button that opened it
       onClose: () => controlIn(list, 'data-profile', p.id, 'profile-edit')?.focus(),
     });
@@ -104,73 +104,53 @@ export function accountsView(_params, outlet, ctx) {
   /** @param {Profile} p */
   function row(p) {
     const signedOut = !usable(p);
-    return h(
-      'div',
-      { 'data-part': 'settings-profile', 'data-profile': p.id, 'data-type': p.type },
-      h(
-        'div',
-        { 'data-part': 'account-name-cell' },
-        h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-        h(
-          'div',
-          { 'data-part': 'settings-profile-info' },
-          h('span', { 'data-part': 'account-title' }, h('strong', {}, p.label)),
-          h('span', { class: 'ez-faint', 'data-part': 'profile-secret' }, stateText(p)),
-        ),
-      ),
-      windowsView(p, watch.limits.get(p.id)),
-      h(
-        'div',
-        { 'data-part': 'row-actions' },
+    return listRow({
+      tag: 'div',
+      part: 'settings-profile',
+      attrs: { 'data-profile': p.id, 'data-type': p.type },
+      lead: h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
+      title: h('strong', { 'data-part': 'account-title' }, p.label),
+      detail: h('p', { 'data-part': 'profile-secret' }, stateText(p)),
+      aside: windowsView(p, watch.limits.get(p.id)),
+      actions: [
         signedOut && canSignIn(p)
           ? h(
               'button',
-              { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'account-signin', onclick: () => panel.open(p) },
+              { class: 'ez-btn', type: 'button', 'data-part': 'account-signin', onclick: () => panel.open(p) },
               t('accounts.signIn'),
             )
           : null,
-        h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'ghost',
-            'data-size': 'icon',
-            type: 'button',
-            'data-part': 'profile-edit',
-            title: t('accounts.manage'),
-            'aria-label': `${t('accounts.manage')}: ${p.label}`,
-            onclick: () => manage(p),
-          },
-          icon('edit'),
-        ),
-      ),
-    );
+        iconAction('profile-edit', 'edit', `${t('accounts.manage')}: ${p.label}`, () => manage(p)),
+      ],
+    });
   }
 
   function render() {
     const profiles = state.get().profiles.filter((p) => p.type !== 'ollama'); // local models are managed under Models
     keepFocus(list, 'data-profile', () =>
       list.replaceChildren(
-        ...(profiles.length ? profiles.map(row) : [emptyState(t('accounts.emptyTitle'), t('accounts.empty'), 'accounts')]),
+        ...(profiles.length
+          ? profiles.map(row)
+          : [
+              emptyState(t('accounts.empty'), {
+                key: 'accounts',
+                action: panel.admin ? { part: 'account-empty-add', label: t('settings.accounts.add'), onclick: () => panel.open() } : null,
+              }),
+            ]),
       ),
     );
   }
   render();
   const unsub = state.subscribe(() => alive && render());
 
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'accounts' },
-      h(
-        'section',
-        { 'data-part': 'page-section' },
-        h('div', { 'data-part': 'section-head' }, h('h2', {}, t('accounts.title')), h('p', {}, t('accounts.lead'))),
-        list,
-        panel.root,
-      ),
-    ),
-  );
+  const page = pageShell(ctx, {
+    key: 'accounts',
+    title: t('nav.accounts'),
+    lead: t('accounts.lead'),
+    actions: [panel.admin ? panel.addBtn : null],
+  });
+  page.append(h('section', { 'data-part': 'page-section', 'data-section': 'accounts' }, list, panel.root));
+  outlet.append(page);
 
   return () => {
     alive = false;

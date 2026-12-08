@@ -38,12 +38,12 @@ test('models: delete asks for confirmation; cancel keeps the model, accept remov
   }
 });
 
-test('models page: no Claude block, download is explained', async ({ page }) => {
+test('models page: no Claude block, the download sheet opens from the head', async ({ page }) => {
   await fetch(`${OLLAMA_STUB_URL}/__ctl`, { method: 'POST', body: JSON.stringify({ up: true, models: [] }) });
   try {
     await page.goto('/#/models');
     await page.locator('[data-part="models-pull-open"]').click();
-    await expect(page.locator('[data-part="pull-hint"]')).toBeVisible();
+    await expect(page.locator('[data-part="pull-name"]')).toBeVisible();
     await expect(page.locator('[data-part="models-claude"]')).toHaveCount(0);
   } finally {
     await fetch(`${OLLAMA_STUB_URL}/__ctl`, { method: 'POST', body: JSON.stringify({ up: false }) });

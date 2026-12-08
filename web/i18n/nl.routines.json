@@ -2,21 +2,20 @@
   "new": "Nieuwe routine",
   "newTitle": "Nieuwe routine",
   "editTitle": "Routine bewerken",
-  "empty": "Een routine voert een prompt uit op vaste tijden, ook als je niet kijkt. Begin rechtsboven met Nieuwe routine.",
+  "empty": "Nog geen routines.",
   "enabled": "Ingeschakeld",
   "next": "Volgende",
   "last": "Laatste",
-  "never": "nooit",
   "runNow": "Nu uitvoeren",
   "edit": "Bewerken",
   "delete": "Verwijderen",
   "confirmDelete": "Routine \"{name}\" verwijderen?",
   "skipped": "Overgeslagen: de vorige run van deze routine loopt nog.",
   "recent": "Recente taken",
-  "noTasks": "Elke keer dat een routine draait, staat het resultaat hier.",
+  "noTasks": "Er is nog niets gedraaid.",
   "manual": "Handmatige taak",
   "openSession": "Sessie openen",
-  "cronHelp": "Vijf velden: minuut uur dag-van-maand maand dag-van-week (lokale tijd). Voorbeeld: 0 9 * * 1-5",
+  "cronHelp": "Minuut, uur, dag, maand, weekdag.",
   "f": {
     "name": "Naam",
     "cron": "Schema",
@@ -28,7 +27,7 @@
     "prompt": "Prompt",
     "namePlaceholder": "Ochtendoverzicht",
     "promptPlaceholder": "Wat moet er elke keer gebeuren?",
-    "cwdHint": "Leeg laten gebruikt de standaardmap van het account."
+    "cwdHint": "Leeg: de standaardmap van het account."
   },
   "presets": {
     "morning": "Dagelijks 08:00",
@@ -51,9 +50,6 @@
     "done": "Klaar",
     "error": "Mislukt"
   },
-  "scheduled": "Gepland",
-  "summary": "{on} van {n} actief",
-  "off": "uitgeschakeld",
   "cronCustom": "Eigen schema",
   "create": "Routine maken",
   "deleteTitle": "Routine verwijderen?",
@@ -68,6 +64,5 @@
     "everyMin": "Elke {n} minuten",
     "everyHours": "Elke {n} uur"
   },
-  "emptyTitle": "Nog geen routines",
-  "noTasksTitle": "Nog niets uitgevoerd"
+  "lead": "Prompts die op een schema draaien."
 }

@@ -1,5 +1,6 @@
 import { errText } from '../core/errors.js';
 import { fmtBytes, fmtNumber } from '../core/format.js';
+import { emptyState, pageShell } from '../core/page.js';
 import { h, profileColorVar, t } from '../core/ui.js';
 
 const RANGES = ['today', '7d', '30d'];
@@ -90,7 +91,6 @@ function tokensSection(ctx) {
   );
 
   const body = h('div', { 'data-part': 'usage-body' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  const note = h('p', { class: 'ez-faint', 'data-part': 'usage-note' }, t('usage.note'));
 
   /** @param {string} key */
   const labelFor = (key) => {
@@ -107,7 +107,7 @@ function tokensSection(ctx) {
   /** @param {UsageRow[]} rows */
   const render = (rows) => {
     if (!rows.length) {
-      body.replaceChildren(h('p', { class: 'ez-empty', 'data-part': 'usage-empty' }, t('usage.empty')));
+      body.replaceChildren(emptyState(t('usage.empty'), { key: 'usage' }));
       return;
     }
     /** @param {UsageRow} r */
@@ -229,18 +229,13 @@ function tokensSection(ctx) {
     h(
       'div',
       { 'data-part': 'usage-view' },
-      h(
-        'div',
-        { 'data-part': 'section-head' },
-        h('h2', {}, t('usage.tokens')),
-        h('div', { 'data-part': 'usage-controls' }, rangeSel, groupSel),
-      ),
+      h('div', { 'data-part': 'section-head' }, h('h2', {}, t('usage.tokens')), h('div', { 'data-part': 'usage-controls' }, groupSel)),
       h('div', { 'data-part': 'usage-card' }, body),
-      note,
     ),
   );
   return {
     node,
+    rangeSel,
     dispose: () => {
       alive = false;
       clearTimeout(waiting);
@@ -392,10 +387,11 @@ function systemSection(ctx) {
  * @type {View}
  */
 export function usageView(_params, outlet, ctx) {
-  ctx.setHeader(t('nav.usage'));
   const system = systemSection(ctx),
     tokens = tokensSection(ctx);
-  outlet.append(h('div', { 'data-part': 'page', 'data-page': 'usage' }, system.node, tokens.node));
+  const page = pageShell(ctx, { key: 'usage', title: t('nav.usage'), lead: t('usage.lead'), actions: [tokens.rangeSel] });
+  page.append(tokens.node, system.node);
+  outlet.append(page);
   return () => {
     system.dispose();
     tokens.dispose();

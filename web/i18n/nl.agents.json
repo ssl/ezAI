@@ -5,8 +5,7 @@
   "pause": "Pauzeren",
   "resume": "Hervatten",
   "confirmDelete": "Agent \"{name}\" en al zijn opdrachten verwijderen?",
-  "intro": "Vaste werkers met een eigen rol. Ze werken opdrachten één voor één af, jij keurt het resultaat goed.",
-  "empty": "Een agent heeft een rol en vaste instructies, zoals een reviewer of een schrijver. Begin rechtsboven met Agent toevoegen.",
+  "empty": "Nog geen agents.",
   "newTitle": "Nieuwe agent",
   "editTitle": "Agent bewerken",
   "status": {
@@ -25,8 +24,7 @@
     "model": "Model",
     "cwd": "Werkmap",
     "permissionMode": "Rechten",
-    "modeNote": "Een agent werkt zonder jou. Bij Vragen wacht hij in zijn sessie op je goedkeuring per actie.",
-    "instructionsHint": "Gaat bij elke opdracht mee als vaste werkwijze."
+    "modeNote": "Met Vragen wacht hij op je goedkeuring."
   },
   "modes": {
     "accept-edits": "Bewerkingen toestaan",
@@ -63,9 +61,7 @@
       "error": "Mislukt"
     }
   },
-  "listTitle": "Agents",
-  "summary": "{n} agents, {busy} aan het werk",
   "create": "Agent maken",
   "deleteTitle": "Agent verwijderen?",
-  "emptyTitle": "Nog geen agents"
+  "lead": "Werkers die taken oppakken."
 }

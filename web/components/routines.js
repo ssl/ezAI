@@ -4,10 +4,11 @@ import { ROUTINE_MODES } from '../core/constants.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtDateTime, fmtRelative } from '../core/format.js';
+import { emptyState, iconAction, joinMeta, listRow, pageShell, primaryAction, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, fieldRow, openSheet, spacer } from '../core/sheet.js';
-import { emptyState, h, icon, profileColorVar, t } from '../core/ui.js';
+import { dirtyGuard, field, fieldRow, openSheet, sheetFoot } from '../core/sheet.js';
+import { h, t } from '../core/ui.js';
 import { runFields } from './run-fields.js';
 
 /** What a new routine starts with. */
@@ -62,15 +63,6 @@ function describeCron(cron) {
 
 /** @type {View} */
 export function routinesView(_params, outlet, ctx) {
-  ctx.setHeader(
-    t('nav.routines'),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'routine-new', onclick: () => openForm(null) },
-      icon('plus'),
-      t('routines.new'),
-    ),
-  );
   const { client, state } = ctx;
   let alive = true;
   /** @type {Routine[]} */
@@ -78,8 +70,7 @@ export function routinesView(_params, outlet, ctx) {
   /** @type {TaskInfo[]} */
   let tasks = [];
 
-  const summary = h('p', { 'data-part': 'routines-summary' });
-  const listBox = h('div', { 'data-part': 'routine-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
+  const listBox = rowList('routine-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const tasksBox = h('div', { 'data-part': 'task-list' });
   // "nothing yet" is only true once the daemon has said so
   let routinesLoaded = false,
@@ -87,25 +78,23 @@ export function routinesView(_params, outlet, ctx) {
   /** @type {Set<string>} the lists whose last load failed; the error line is theirs until both are back */
   const failedLoads = new Set();
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'routine-error' });
-  outlet.append(
+  const page = pageShell(ctx, {
+    key: 'routines',
+    title: t('nav.routines'),
+    lead: t('routines.lead'),
+    actions: [primaryAction('routine-new', t('routines.new'), () => openForm(null))],
+  });
+  page.append(
+    err,
+    h('section', { 'data-part': 'page-section', 'data-section': 'scheduled' }, listBox),
     h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'routines' },
-      err,
-      h(
-        'section',
-        { 'data-part': 'page-section', 'data-section': 'scheduled' },
-        h('div', { 'data-part': 'section-head' }, h('h2', {}, t('routines.scheduled')), summary),
-        listBox,
-      ),
-      h(
-        'section',
-        { 'data-part': 'page-section', 'data-section': 'recent' },
-        h('div', { 'data-part': 'section-head' }, h('h2', {}, t('routines.recent'))),
-        tasksBox,
-      ),
+      'section',
+      { 'data-part': 'page-section', 'data-section': 'recent' },
+      h('div', { 'data-part': 'section-head' }, h('h2', {}, t('routines.recent'))),
+      tasksBox,
     ),
   );
+  outlet.append(page);
 
   /** @param {unknown} e */
   const fail = (e) => {
@@ -135,11 +124,14 @@ export function routinesView(_params, outlet, ctx) {
 
   // list
   function renderList() {
-    const on = routines.filter((r) => r.enabled).length;
-    summary.textContent = routines.length ? t('routines.summary', { on, n: routines.length }) : '';
     if (!routinesLoaded) return;
     if (!routines.length) {
-      listBox.replaceChildren(emptyState(t('routines.emptyTitle'), t('routines.empty'), 'routines'));
+      listBox.replaceChildren(
+        emptyState(t('routines.empty'), {
+          key: 'routines',
+          action: { part: 'routine-empty-new', label: t('routines.new'), onclick: () => openForm(null) },
+        }),
+      );
       return;
     }
     keepFocus(listBox, 'data-routine', drawList);
@@ -166,106 +158,54 @@ export function routinesView(_params, outlet, ctx) {
             }
           },
         });
-        const runBtn = h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'ghost',
-            'data-size': 'icon',
-            type: 'button',
-            'data-part': 'routine-run',
-            'aria-label': `${t('routines.runNow')}: ${r.name}`,
-            title: t('routines.runNow'),
-            onclick: async () => {
-              runBtn.disabled = true;
-              failedLoads.clear();
-              err.textContent = '';
-              try {
-                const res = await client.request('routines.run', { id: r.id });
-                if ('skipped' in res && res.skipped) err.textContent = t('routines.skipped');
-              } catch (e) {
-                fail(e);
-              }
-              runBtn.disabled = false;
-            },
-          },
-          icon('play'),
-        );
-        return h(
-          'article',
-          { 'data-part': 'routine-item', 'data-routine': r.id, 'data-enabled': String(r.enabled) },
-          toggle,
-          h(
-            'div',
-            { 'data-part': 'routine-main' },
-            h(
-              'div',
-              { 'data-part': 'routine-head' },
-              h('strong', { 'data-part': 'routine-name' }, r.name),
+        const runBtn = iconAction('routine-run', 'play', `${t('routines.runNow')}: ${r.name}`, async () => {
+          runBtn.disabled = true;
+          failedLoads.clear();
+          err.textContent = '';
+          try {
+            const res = await client.request('routines.run', { id: r.id });
+            if ('skipped' in res && res.skipped) err.textContent = t('routines.skipped');
+          } catch (e) {
+            fail(e);
+          }
+          runBtn.disabled = false;
+        });
+        return listRow({
+          part: 'routine-item',
+          attrs: { 'data-routine': r.id, 'data-enabled': String(r.enabled) },
+          lead: toggle,
+          title: h('strong', { 'data-part': 'routine-name' }, r.name),
+          detail: h('p', { 'data-part': 'routine-prompt', title: r.prompt }, r.prompt),
+          meta: h(
+            'p',
+            { 'data-part': 'routine-meta' },
+            joinMeta([
               words ? h('span', { 'data-part': 'routine-cron', title: r.cron }, words) : h('code', { 'data-part': 'routine-cron' }, r.cron),
               p
+                ? h('span', { 'data-part': 'routine-profile' }, p.label)
+                : h('span', { class: 'ez-badge', 'data-tone': 'danger' }, r.profileId),
+              r.enabled && r.nextRunAt ? h('span', { 'data-part': 'routine-next' }, t('routines.next'), ' ', when(r.nextRunAt)) : null,
+              r.lastRunAt
                 ? h(
                     'span',
-                    { 'data-part': 'routine-profile' },
-                    h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }),
-                    p.label,
+                    { 'data-part': 'routine-last' },
+                    t('routines.last'),
+                    ' ',
+                    when(r.lastRunAt),
+                    last
+                      ? h(
+                          'span',
+                          { class: 'ez-badge', 'data-tone': TONE[last.status], 'data-part': 'routine-last-status' },
+                          t(`routines.status.${last.status}`),
+                        )
+                      : null,
+                    last ? sessionLink(last, 'routine-last-link') : null,
                   )
-                : h('span', { class: 'ez-badge', 'data-tone': 'danger' }, r.profileId),
-            ),
-            h('p', { 'data-part': 'routine-prompt', title: r.prompt }, r.prompt.length > 160 ? `${r.prompt.slice(0, 159)}…` : r.prompt),
-            h(
-              'dl',
-              { 'data-part': 'routine-meta' },
-              h(
-                'div',
-                {},
-                h('dt', {}, t('routines.next')),
-                h(
-                  'dd',
-                  { 'data-part': 'routine-next' },
-                  r.enabled && r.nextRunAt ? when(r.nextRunAt) : t(r.enabled ? 'routines.never' : 'routines.off'),
-                ),
-              ),
-              h(
-                'div',
-                {},
-                h('dt', {}, t('routines.last')),
-                h(
-                  'dd',
-                  { 'data-part': 'routine-last' },
-                  r.lastRunAt ? when(r.lastRunAt) : t('routines.never'),
-                  last
-                    ? h(
-                        'span',
-                        { class: 'ez-badge', 'data-tone': TONE[last.status], 'data-part': 'routine-last-status' },
-                        t(`routines.status.${last.status}`),
-                      )
-                    : null,
-                  last ? sessionLink(last, 'routine-last-link') : null,
-                ),
-              ),
-            ),
+                : null,
+            ]),
           ),
-          h(
-            'div',
-            { 'data-part': 'row-actions' },
-            runBtn,
-            h(
-              'button',
-              {
-                class: 'ez-btn',
-                'data-variant': 'ghost',
-                'data-size': 'icon',
-                type: 'button',
-                'data-part': 'routine-edit',
-                'aria-label': `${t('routines.edit')}: ${r.name}`,
-                title: t('routines.edit'),
-                onclick: () => openForm(r),
-              },
-              icon('edit'),
-            ),
-          ),
-        );
+          actions: [runBtn, iconAction('routine-edit', 'edit', `${t('routines.edit')}: ${r.name}`, () => openForm(r))],
+        });
       }),
     );
   }
@@ -274,7 +214,7 @@ export function routinesView(_params, outlet, ctx) {
   function renderTasks() {
     if (!tasksLoaded) return;
     if (!tasks.length) {
-      tasksBox.replaceChildren(emptyState(t('routines.noTasksTitle'), t('routines.noTasks'), 'tasks'));
+      tasksBox.replaceChildren(emptyState(t('routines.noTasks'), { key: 'tasks' }));
       return;
     }
     /** @param {string} id */
@@ -452,12 +392,7 @@ export function routinesView(_params, outlet, ctx) {
         field(t('routines.f.cwd'), cwd, { hint: t('routines.f.cwdHint') }),
         ferr,
       ],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'routine-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'routine-cancel', save, onCancel: () => sheet.close() }),
       // the list is redrawn while the sheet is open, which replaces the button that opened it
       onClose: () => (r ? controlIn(listBox, 'data-routine', r.id, 'routine-edit') : null)?.focus(),
       onSubmit: async () => {

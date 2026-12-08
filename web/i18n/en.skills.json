@@ -5,10 +5,7 @@
   "importTitle": "Import a skill",
   "editTitle": "Edit skill",
   "create": "Create",
-  "intro": "Claude Code and Codex load a skill when a task calls for it. Google and chat sessions have no skills. A change counts from the next message.",
-  "dir": "Skills folder: {path}",
-  "emptyTitle": "No skills yet",
-  "empty": "A skill teaches Claude Code and Codex one kind of task, such as how to make a release.",
+  "empty": "No skills yet.",
   "enabled": "On",
   "edit": "Edit",
   "delete": "Delete",
@@ -18,19 +15,18 @@
   "noDescription": "No description",
   "f": {
     "name": "Name",
-    "nameHint": "Lower-case letters, digits and hyphens. The engine may call the skill by this name.",
+    "nameHint": "Lower-case letters, digits and hyphens.",
     "namePlaceholder": "e.g. release-notes",
     "description": "Description",
-    "descriptionHint": "When to use the skill: the engine reads this to decide.",
     "descriptionPlaceholder": "e.g. Use when asked to write release notes.",
     "instructions": "Instructions",
     "instructionsPlaceholder": "e.g. List the merged changes since the last tag, grouped by area.",
     "text": "SKILL.md",
-    "textHint": "The lines between --- name the skill and say when to use it; the instructions follow.",
     "path": "Folder",
-    "pathHint": "A folder with a SKILL.md, inside the folders ezAI may use. It is copied into the skills folder.",
+    "pathHint": "A folder with a SKILL.md.",
     "pathPlaceholder": "/Users/you/Projects/skills/release-notes",
     "browse": "Browse",
     "enabled": "Use in sessions"
-  }
+  },
+  "lead": "Know-how for Claude Code and Codex."
 }

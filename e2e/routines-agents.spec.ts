@@ -42,7 +42,7 @@ test('notifications: task.done shows a toast while on another page, and it opens
 
 test('agents: create an agent, give it a job, approve the result', async ({ page }) => {
   await page.goto('/#/agents');
-  await expect(page.locator('[data-part="agents-intro"]')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
   await page.locator('[data-part="agent-add"]').click();
   await page.locator('[data-part="agent-name"]').fill('Reviewer');
   await page.locator('[data-part="agent-role"]').fill('Code reviewer');

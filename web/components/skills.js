@@ -1,9 +1,10 @@
 // Route /skills: the folders of ezAI's skills folder, linked into each account's Claude Code and Codex while they are on.
 
-import { confirmDialog, openMenu } from '../core/dialogs.js';
+import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
+import { emptyState, iconAction, joinMeta, listRow, moreAction, pageShell, primaryAction, rowList, shortPath } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, spacer } from '../core/sheet.js';
+import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
 import { openFolderPicker } from './folder-picker.js';
 import { scopeField, scopeLine } from './scope-field.js';
@@ -11,33 +12,24 @@ import { scopeField, scopeLine } from './scope-field.js';
 /** @type {View} */
 export function skillsView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  ctx.setHeader(
-    t('nav.skills'),
-    h(
-      'button',
-      { class: 'ez-btn', type: 'button', 'data-part': 'skills-import', onclick: () => openImport() },
-      icon('folder'),
-      t('skills.import'),
-    ),
-    h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'skills-new', onclick: () => openCreate() },
-      icon('plus'),
-      t('skills.new'),
-    ),
-  );
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'skills-error' });
-  const dirLine = h('span', { 'data-part': 'skills-dir', class: 'ez-mono' });
-  const intro = h('p', { 'data-part': 'skills-intro' }, t('skills.intro'), ' ', dirLine);
-  const listBox = h('div', { 'data-part': 'skills-list' }, h('p', { class: 'ez-faint' }, t('common.loading')));
-  outlet.append(
-    h(
-      'div',
-      { 'data-part': 'page', 'data-page': 'skills' },
-      err,
-      h('section', { 'data-part': 'page-section', 'data-section': 'skills' }, intro, listBox),
-    ),
-  );
+  const listBox = rowList('skills-list', h('p', { class: 'ez-faint' }, t('common.loading')));
+  const page = pageShell(ctx, {
+    key: 'skills',
+    title: t('nav.skills'),
+    lead: t('skills.lead'),
+    actions: [
+      h(
+        'button',
+        { class: 'ez-btn', type: 'button', 'data-part': 'skills-import', onclick: () => openImport() },
+        icon('folder'),
+        t('skills.import'),
+      ),
+      primaryAction('skills-new', t('skills.new'), () => openCreate()),
+    ],
+  });
+  page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'skills' }, listBox));
+  outlet.append(page);
 
   /** @type {Skill[] | null} */
   let skills = null;
@@ -49,7 +41,6 @@ export function skillsView(_params, outlet, ctx) {
     client
       .request('skills.list')
       .then((r) => {
-        dirLine.textContent = t('skills.dir', { path: r.dir });
         skills = r.skills;
         render();
       })
@@ -72,18 +63,10 @@ export function skillsView(_params, outlet, ctx) {
     if (!skills) return;
     if (!skills.length) {
       listBox.replaceChildren(
-        h(
-          'div',
-          { 'data-part': 'page-empty', 'data-empty': 'skills' },
-          h('strong', {}, t('skills.emptyTitle')),
-          h('p', {}, t('skills.empty')),
-          h(
-            'button',
-            { class: 'ez-btn', type: 'button', 'data-part': 'skills-empty-new', onclick: () => openCreate() },
-            icon('plus'),
-            t('skills.new'),
-          ),
-        ),
+        emptyState(t('skills.empty'), {
+          key: 'skills',
+          action: { part: 'skills-empty-new', label: t('skills.new'), onclick: () => openCreate() },
+        }),
       );
       return;
     }
@@ -94,27 +77,6 @@ export function skillsView(_params, outlet, ctx) {
   /** @param {Skill[]} list */
   function draw(list) {
     const profiles = state.get().profiles;
-    /**
-     * @param {string} part
-     * @param {IconName} name
-     * @param {string} label
-     * @param {() => void} onclick
-     */
-    const iconBtn = (part, name, label, onclick) =>
-      h(
-        'button',
-        {
-          class: 'ez-btn',
-          'data-variant': 'ghost',
-          'data-size': 'icon',
-          type: 'button',
-          'data-part': part,
-          'aria-label': label,
-          title: label,
-          onclick,
-        },
-        icon(name),
-      );
     listBox.replaceChildren(
       ...list.map((s) => {
         const toggle = h('input', {
@@ -133,42 +95,36 @@ export function skillsView(_params, outlet, ctx) {
             }
           },
         });
-        const more = iconBtn('skill-menu', 'more', `${t('skills.actions')}: ${s.name}`, () =>
-          openMenu(more, [
-            {
-              label: t('skills.delete'),
-              danger: true,
-              onSelect: () =>
-                remove(s)
-                  .then((gone) => {
-                    if (!gone) controlIn(listBox, 'data-skill', s.id, 'skill-menu')?.focus();
-                  })
-                  .catch(fail),
-            },
-          ]),
-        );
-        more.setAttribute('aria-haspopup', 'menu');
-        more.setAttribute('aria-expanded', 'false');
-        more.dataset.menuAlign = 'end';
-        return h(
-          'article',
-          { 'data-part': 'skill-item', 'data-skill': s.id, 'data-enabled': String(s.enabled) },
-          toggle,
-          h(
-            'div',
-            { 'data-part': 'skill-main' },
-            h('strong', { 'data-part': 'skill-name' }, s.name),
-            h('p', { 'data-part': 'skill-description' }, s.description || t('skills.noDescription')),
-            h('span', { 'data-part': 'skill-folder', class: 'ez-mono' }, s.folder),
-            scopeLine('skill', s.scope, profiles),
+        return listRow({
+          part: 'skill-item',
+          attrs: { 'data-skill': s.id, 'data-enabled': String(s.enabled) },
+          lead: toggle,
+          title: h('strong', { 'data-part': 'skill-name' }, s.name),
+          detail: h('p', { 'data-part': 'skill-description' }, s.description || t('skills.noDescription')),
+          meta: h(
+            'p',
+            {},
+            joinMeta([
+              scopeLine('skill', s.scope, profiles),
+              h('span', { 'data-part': 'skill-folder', class: 'ez-mono', title: s.folder }, shortPath(s.folder)),
+            ]),
           ),
-          h(
-            'div',
-            { 'data-part': 'row-actions' },
-            iconBtn('skill-edit', 'edit', `${t('skills.edit')}: ${s.name}`, () => openEdit(s)),
-            more,
-          ),
-        );
+          actions: [
+            iconAction('skill-edit', 'edit', `${t('skills.edit')}: ${s.name}`, () => openEdit(s)),
+            moreAction('skill-menu', `${t('skills.actions')}: ${s.name}`, () => [
+              {
+                label: t('skills.delete'),
+                danger: true,
+                onSelect: () =>
+                  remove(s)
+                    .then((gone) => {
+                      if (!gone) controlIn(listBox, 'data-skill', s.id, 'skill-menu')?.focus();
+                    })
+                    .catch(fail),
+              },
+            ]),
+          ],
+        });
       }),
     );
   }
@@ -217,12 +173,7 @@ export function skillsView(_params, outlet, ctx) {
       formPart: o.part,
       guard: () => guard(),
       body: [...o.body, scope.node, h('label', { class: 'ez-check', 'data-part': 'skill-enabled' }, enabled, t('skills.f.enabled')), ferr],
-      foot: [
-        del,
-        spacer(),
-        h('button', { class: 'ez-btn', type: 'button', 'data-part': 'skill-cancel', onclick: () => sheet.close() }, t('common.cancel')),
-        save,
-      ],
+      foot: sheetFoot({ remove: del, cancelPart: 'skill-cancel', save, onCancel: () => sheet.close() }),
       onClose: () => (skill ? controlIn(listBox, 'data-skill', skill.id, 'skill-edit') : null)?.focus(),
       onSubmit: async () => {
         ferr.textContent = '';
@@ -276,7 +227,7 @@ export function skillsView(_params, outlet, ctx) {
       saveLabel: t('skills.create'),
       body: [
         field(t('skills.f.name'), name, { hint: t('skills.f.nameHint') }),
-        field(t('skills.f.description'), description, { hint: t('skills.f.descriptionHint') }),
+        field(t('skills.f.description'), description),
         field(t('skills.f.instructions'), instructions),
       ],
       submit: (extra) =>
@@ -353,8 +304,8 @@ export function skillsView(_params, outlet, ctx) {
       scope: s.scope,
       enabled: s.enabled,
       body: [
-        h('p', { 'data-part': 'skill-sheet-folder', class: 'ez-mono ez-faint' }, s.folder),
-        field(t('skills.f.text'), text, { hint: t('skills.f.textHint') }),
+        h('p', { 'data-part': 'skill-sheet-folder', class: 'ez-mono ez-faint', title: s.folder }, shortPath(s.folder)),
+        field(t('skills.f.text'), text),
       ],
       submit: (extra) =>
         client.request('skills.update', { id: s.id, ...(text.value !== detail.text ? { text: text.value } : {}), ...extra }),

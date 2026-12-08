@@ -176,7 +176,7 @@
     "profile": {
       "label": "Name",
       "env": "Environment variables",
-      "envHint": "One per line: NAME=value. No secrets; ANTHROPIC_*, HOME, PATH and tokens are not allowed.",
+      "envHint": "One per line: NAME=value. No secrets or tokens.",
       "dirs": "Extra directories",
       "dirsHint": "One path per line, inside your file roots.",
       "save": "Save",
@@ -187,12 +187,9 @@
       "mcpNone": "No MCP servers configured.",
       "mcpError": "MCP status unavailable: {error}"
     },
-    "themeHint": "Your own themes live in the themes folder.",
     "device": "This device",
-    "deviceHint": "Signing out clears the token in this browser. Accounts and sessions stay.",
     "logoutTitle": "Sign out on this device?",
-    "logoutText": "You need the daemon token to sign in again.",
-    "auditLead": "The last 100 changes made through the daemon."
+    "logoutText": "You need the daemon token to sign in again."
   },
   "session": {
     "messages": "Messages",
@@ -462,16 +459,15 @@
     "screen": "Screen"
   },
   "accounts": {
-    "title": "Your accounts",
     "free": "{n}% free",
     "localShort": "Local",
     "notMeasuredShort": "Not measured",
     "notReportedShort": "No figures",
-    "lead": "Every account with the room left on it.",
+    "lead": "Where sessions run, and the room left on each.",
     "ready": "signed in",
     "signedOut": "not signed in",
     "signIn": "Sign in",
-    "noLimit": "Local, no limit",
+    "noLimit": "No limits",
     "notReported": "Google reports no usage",
     "notMeasured": "Not measured yet",
     "provider": "Provider",
@@ -525,9 +521,8 @@
     "removeTitle": "Remove account?",
     "manage": "Manage",
     "loginTitle": "Sign-in",
-    "empty": "Connect Claude, ChatGPT, Google or an API key and start sessions on it. Begin with Add account, top right.",
-    "emptyTitle": "No accounts yet",
-    "noLimitApi": "Pay per token: no subscription limits",
+    "empty": "No accounts yet.",
+    "noLimitApi": "Pay per token",
     "payShort": "Per token",
     "apiReady": "pay per token",
     "noKey": "no API key",
@@ -566,12 +561,6 @@
       "keyRemoved": "Key removed.",
       "docs": "Provider docs"
     }
-  },
-  "routines": {
-    "scheduled": "Scheduled"
-  },
-  "usage": {
-    "note": "Tokens as the providers report them. Google reports no counts."
   },
   "window": {
     "close": "Close window",
@@ -622,9 +611,7 @@
     "newTitle": "New memory",
     "editTitle": "Edit memory",
     "create": "Create",
-    "intro": "Every session gets the memory that is on for its account, on every engine. A change counts from the next message.",
-    "emptyTitle": "No memory yet",
-    "empty": "Memory is text every session gets, such as how you want commit messages written.",
+    "empty": "No memory yet.",
     "enabled": "On",
     "allAccounts": "All accounts",
     "allHint": "also accounts added later",
@@ -643,11 +630,11 @@
       "title": "Title",
       "titlePlaceholder": "e.g. Commits",
       "text": "Text",
-      "textHint": "Plain text or Markdown. Sessions get the title and the text.",
       "accounts": "Accounts",
       "textPlaceholder": "e.g. Always a short commit message, no description. Never push yourself.",
       "enabled": "Use in sessions"
     },
-    "actions": "More actions"
+    "actions": "More actions",
+    "lead": "Notes every session reads."
   }
 }

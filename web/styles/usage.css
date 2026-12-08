@@ -17,7 +17,7 @@
   border-radius: var(--ez-radius-pill);
   background: var(--ez-surface-2);
 }
-[data-part="usage-controls"] .ez-pill[data-active="true"] {
+:is([data-part="usage-range"], [data-part="usage-group"]) .ez-pill[data-active="true"] {
   background: var(--ez-glass-lens);
   box-shadow: var(--ez-lens-shadow);
   color: var(--ez-text);
@@ -71,10 +71,6 @@
   border-top: 1px solid var(--ez-border-strong);
   border-bottom: 0;
 }
-[data-part="usage-note"] {
-  margin: 0;
-  font-size: var(--ez-fs-sm);
-}
 @media (max-width: 767px) {
   [data-part="usage-bar-row"] {
     grid-template-columns: 80px minmax(0, 1fr) 6ch;
@@ -87,11 +83,6 @@
   border-top: 1px solid var(--ez-border);
   border-radius: 0;
   padding: var(--ez-s4) 0 0;
-}
-[data-part="usage-view"] .ez-empty {
-  margin: 0;
-  padding: var(--ez-s2) 0;
-  text-align: left;
 }
 [data-part="usage-table"] tbody th,
 [data-part="usage-table"] td:first-child {

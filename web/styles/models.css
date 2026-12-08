@@ -119,9 +119,6 @@
   border-bottom: 0;
 }
 
-[data-part="models-summary"]:empty {
-  display: none;
-}
 [data-part="models-table-wrap"] {
   border-top: 1px solid var(--ez-border);
 }
@@ -152,11 +149,6 @@
   color: var(--ez-danger);
 }
 /* download sheet */
-[data-part="pull-hint"] {
-  font-size: var(--ez-fs-sm);
-  color: var(--ez-text-muted);
-  line-height: 1.5;
-}
 [data-part="pull-suggestions"] {
   display: grid;
   gap: var(--ez-s2);
