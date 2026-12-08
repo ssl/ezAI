@@ -1,0 +1,467 @@
+// ChatGPT sessions run in OpenAI's Codex CLI (`codex app-server`). Codex keeps its own login in CODEX_HOME.
+import type { ModelOption, PermissionMode } from '../../../protocol/index.ts';
+import { ProtoErr } from '../core/app.ts';
+import { errText } from '../lib/errors.ts';
+import { isRecord, num, str } from '../lib/guards.ts';
+import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
+import { PACKAGE_VERSION } from '../lib/package.ts';
+import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
+import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
+import type { TurnInput, TurnSink } from './runtime.ts';
+import { filesInside } from './tool-paths.ts';
+import { primePrompt } from './transfer.ts';
+
+// Codex app-server messages come straight from the CLI, so the read* functions keep only the fields that have the expected type.
+interface CodexAccountInfo {
+  type?: string;
+  email?: string;
+  planType?: string;
+}
+/** `codexErrorInfo` is a plain code for the limit and login errors, an object for some others. */
+interface CodexError {
+  message?: string;
+  codexErrorInfo?: unknown;
+}
+interface CodexItem {
+  id?: string;
+  type?: string;
+  status?: string;
+  text?: string; // agentMessage
+  command?: string;
+  cwd?: string;
+  aggregatedOutput?: string;
+  exitCode?: number; // commandExecution
+  changes?: Record<string, unknown>[]; // fileChange
+  server?: string;
+  tool?: string;
+  arguments?: unknown;
+  result?: unknown;
+  error?: unknown; // mcpToolCall
+  query?: string; // webSearch
+}
+interface CodexTurn {
+  status?: string;
+  error: CodexError | null;
+}
+
+/** The `id` of the object under `key` in an answer (thread/start, turn/start); throws when the CLI left it out. */
+function readId(answer: unknown, key: 'thread' | 'turn'): string {
+  const holder = isRecord(answer) ? answer[key] : undefined;
+  const id = isRecord(holder) ? str(holder.id) : undefined;
+  if (!id) throw new Error(`the answer names no ${key}`);
+  return id;
+}
+
+const readRateLimits = (answer: unknown): unknown => (isRecord(answer) ? answer.rateLimits : undefined);
+
+function readAccount(answer: unknown): CodexAccountInfo | null {
+  const a = isRecord(answer) ? answer.account : undefined;
+  return isRecord(a) ? { type: str(a.type), email: str(a.email), planType: str(a.planType) } : null;
+}
+
+function readModels(answer: unknown): ModelOption[] {
+  const data = isRecord(answer) && Array.isArray(answer.data) ? answer.data : [];
+  return data.flatMap((m: unknown): ModelOption[] => {
+    const id = isRecord(m) ? str(m.id) : undefined;
+    if (!isRecord(m) || !id) return [];
+    const description = str(m.description);
+    return [{ id: str(m.model) ?? id, label: str(m.displayName) ?? id, profileType: 'chatgpt', ...(description ? { description } : {}) }];
+  });
+}
+
+function readError(v: unknown): CodexError | null {
+  return isRecord(v) ? { message: str(v.message), codexErrorInfo: v.codexErrorInfo } : null;
+}
+
+function readItem(v: unknown): CodexItem | undefined {
+  if (!isRecord(v)) return undefined;
+  return {
+    id: str(v.id),
+    type: str(v.type),
+    status: str(v.status),
+    text: str(v.text),
+    command: str(v.command),
+    cwd: str(v.cwd),
+    aggregatedOutput: str(v.aggregatedOutput),
+    exitCode: num(v.exitCode),
+    changes: Array.isArray(v.changes) ? v.changes.filter(isRecord) : undefined,
+    server: str(v.server),
+    tool: str(v.tool),
+    arguments: v.arguments,
+    result: v.result,
+    error: v.error,
+    query: str(v.query),
+  };
+}
+
+function readTurn(v: unknown): CodexTurn | undefined {
+  return isRecord(v) ? { status: str(v.status), error: readError(v.error) } : undefined;
+}
+
+/** Turn errors that mean "out of allowance" rather than "something broke". */
+const LIMIT_ERRORS = new Set([
+  'usageLimitExceeded',
+  'rateLimitExceeded',
+  'sessionBudgetExceeded',
+  'apiKeySpendLimitExceeded',
+  'projectSpendLimitExceeded',
+  'organizationSpendLimitExceeded',
+]);
+
+function codexPolicy(mode: PermissionMode): { approvalPolicy: string; sandbox: string; sandboxPolicy: Record<string, unknown> } {
+  const readOnly = { type: 'readOnly', networkAccess: false };
+  const workspaceWrite = {
+    type: 'workspaceWrite',
+    writableRoots: [],
+    networkAccess: false,
+    excludeTmpdirEnvVar: false,
+    excludeSlashTmp: false,
+  };
+  switch (mode) {
+    case 'plan':
+      return { approvalPolicy: 'never', sandbox: 'read-only', sandboxPolicy: readOnly };
+    // untrusted asks for every command Codex does not know to be read-only, and for every edit; ezAI answers the edits itself
+    case 'accept-edits':
+      return { approvalPolicy: 'untrusted', sandbox: 'workspace-write', sandboxPolicy: workspaceWrite };
+    case 'bypass':
+      return { approvalPolicy: 'never', sandbox: 'danger-full-access', sandboxPolicy: { type: 'dangerFullAccess' } };
+    default:
+      return { approvalPolicy: 'untrusted', sandbox: 'read-only', sandboxPolicy: readOnly };
+  }
+}
+
+function codexLimitInfo(
+  snapshot: unknown,
+): { unifiedWindows: Record<string, { utilization: number | null; resetsAt: number | null; status: string }> } | null {
+  if (!isRecord(snapshot)) return null;
+  const windows: Record<string, { utilization: number | null; resetsAt: number | null; status: string }> = {};
+  for (const slot of ['primary', 'secondary']) {
+    const w = snapshot[slot];
+    if (!isRecord(w)) continue;
+    const key = w.windowDurationMins === 300 ? 'five_hour' : w.windowDurationMins === 10080 ? 'seven_day' : slot;
+    const used = num(w.usedPercent);
+    const utilization = used === undefined ? null : Math.min(1, Math.max(0, used / 100));
+    windows[key] = {
+      utilization,
+      resetsAt: num(w.resetsAt) ?? null,
+      status: snapshot.rateLimitReachedType && utilization === 1 ? 'rejected' : 'allowed',
+    };
+  }
+  return Object.keys(windows).length ? { unifiedWindows: windows } : null;
+}
+
+export async function openCodex(
+  env: Record<string, string>,
+  handlers: ConstructorParameters<typeof RpcPeer>[1],
+  cwd?: string,
+): Promise<RpcPeer> {
+  const cmd = agentCommand('chatgpt', env.PATH);
+  if (!cmd) throw new ProtoErr('unavailable', `Codex CLI is not installed (run: ${PROVIDERS.chatgpt.install})`);
+  const peer = new RpcPeer({ command: cmd.command, args: [...cmd.args, ...PROTOCOL_ARGS.chatgpt], env, cwd, jsonrpc: false }, handlers);
+  try {
+    await peer.request('initialize', { clientInfo: { name: 'ezai', title: 'ezAI', version: PACKAGE_VERSION } });
+    peer.notify('initialized');
+  } catch (e) {
+    peer.close();
+    throw e;
+  }
+  return peer;
+}
+
+export async function codexModels(env: Record<string, string>): Promise<ModelOption[]> {
+  const peer = await openCodex(env, {});
+  try {
+    return readModels(await peer.request('model/list', { limit: 50, includeHidden: false }));
+  } finally {
+    peer.close();
+  }
+}
+
+/** Signed-in account (null when signed out) plus the latest limit windows. */
+export async function codexAccount(
+  env: Record<string, string>,
+): Promise<{ account: CodexAccountInfo | null; limits: ReturnType<typeof codexLimitInfo> }> {
+  const peer = await openCodex(env, {});
+  try {
+    const account = readAccount(await peer.request('account/read', { refreshToken: false }));
+    let limits: ReturnType<typeof codexLimitInfo> = null;
+    if (account) limits = codexLimitInfo(readRateLimits(await peer.request('account/rateLimits/read').catch(() => null)));
+    return { account, limits };
+  } finally {
+    peer.close();
+  }
+}
+
+interface Turn {
+  sink: TurnSink;
+  mode: PermissionMode;
+  cwd: string | null;
+  buffer: TurnBuffer;
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; context?: { used: number; window: number } } | null;
+  failure: CodexError | null;
+  done(error?: Error): void;
+}
+
+class CodexConnection implements AgentConnection {
+  private peer!: RpcPeer;
+  private threadId = '';
+  private turnId: string | null = null;
+  /** A stop that came while turn/start was on its way: the turn is interrupted as soon as its id is known. */
+  private stopPending = false;
+  private cur: Turn | null = null;
+  private items = new Map<string, CodexItem>();
+  private fresh = false;
+  private model: string | null = null;
+
+  get closed(): boolean {
+    return this.peer.closed;
+  }
+
+  async open(input: TurnInput, sink: TurnSink): Promise<void> {
+    this.peer = await openCodex(
+      await input.env(),
+      {
+        notification: (method, params) => this.onNotification(method, params),
+        request: (method, params) => this.onRequest(method, params),
+        exit: (error) => this.cur?.done(error),
+      },
+      input.cwd ?? undefined,
+    );
+    const policy = codexPolicy(input.permissionMode);
+    const params = {
+      cwd: input.cwd,
+      approvalPolicy: policy.approvalPolicy,
+      sandbox: policy.sandbox,
+      ...(input.model && input.model !== 'default' ? { model: input.model } : {}),
+    };
+    try {
+      if (input.sdkSessionId) {
+        try {
+          await this.peer.request('thread/resume', { threadId: input.sdkSessionId, excludeTurns: true, ...params });
+          this.threadId = input.sdkSessionId;
+        } catch (e) {
+          if (!(e instanceof RpcError)) throw e;
+        }
+      }
+      if (!this.threadId) {
+        this.threadId = readId(await this.peer.request('thread/start', { ...params, serviceName: 'ezai' }), 'thread');
+        this.fresh = true;
+      }
+    } catch (e) {
+      this.close();
+      throw new ProtoErr('unavailable', `Codex: ${errText(e)}`);
+    }
+    sink.sdkSession(this.threadId);
+    // best effort: show the subscription windows straight away
+    void this.peer
+      .request('account/rateLimits/read')
+      .then((r) => {
+        const info = codexLimitInfo(readRateLimits(r));
+        if (info) sink.rateLimit(info);
+      })
+      .catch(() => {});
+  }
+
+  async turn(input: TurnInput, sink: TurnSink, _signal: AbortSignal): Promise<void> {
+    const prompt = this.fresh ? primePrompt(input.history, input.prompt) : input.prompt;
+    this.fresh = false;
+    this.model = input.model !== 'default' ? input.model : null;
+    const policy = codexPolicy(input.permissionMode);
+    let done!: (error?: Error) => void;
+    const finished = new Promise<void>((resolve, reject) => {
+      done = (error) => (error ? reject(error) : resolve());
+    });
+    finished.catch(() => {});
+    this.cur = { sink, mode: input.permissionMode, cwd: input.cwd, buffer: new TurnBuffer(sink), usage: null, failure: null, done };
+    this.stopPending = false;
+    try {
+      const started = await this.peer.request('turn/start', {
+        threadId: this.threadId,
+        input: [{ type: 'text', text: prompt }],
+        approvalPolicy: policy.approvalPolicy,
+        sandboxPolicy: policy.sandboxPolicy,
+        ...(this.model ? { model: this.model } : {}),
+        ...(input.effort && input.effort !== 'default' ? { effort: input.effort === 'max' ? 'xhigh' : input.effort } : {}),
+      });
+      this.turnId = readId(started, 'turn');
+      if (this.stopPending) this.interrupt();
+      await finished;
+    } finally {
+      this.cur = null;
+      this.turnId = null;
+      this.stopPending = false;
+      this.items.clear();
+    }
+  }
+
+  interrupt(): void {
+    if (this.turnId) this.peer.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
+    else if (this.cur) this.stopPending = true;
+  }
+
+  close(): void {
+    this.peer?.close();
+  }
+
+  private flush(t: Turn): void {
+    t.buffer.flush(this.model ?? undefined);
+  }
+
+  private onNotification(method: string, params: unknown): void {
+    const p = isRecord(params) ? params : {};
+    const t = this.cur;
+    if (method === 'account/rateLimits/updated') {
+      const info = codexLimitInfo(p.rateLimits);
+      if (info && t) t.sink.rateLimit(info);
+      return;
+    }
+    if (!t) return;
+    switch (method) {
+      case 'item/agentMessage/delta':
+        t.buffer.append('text', str(p.delta) ?? '');
+        break;
+      case 'item/reasoning/summaryTextDelta':
+      case 'item/reasoning/textDelta':
+        t.buffer.append('thinking', str(p.delta) ?? '');
+        break;
+      case 'item/started':
+        this.onItemStarted(t, readItem(p.item));
+        break;
+      case 'item/completed':
+        this.onItemCompleted(t, readItem(p.item));
+        break;
+      case 'thread/tokenUsage/updated': {
+        const usage = isRecord(p.tokenUsage) ? p.tokenUsage : {};
+        const last = usage.last;
+        if (!isRecord(last)) break;
+        const u = t.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+        const cached = num(last.cachedInputTokens) ?? 0;
+        u.input += Math.max(0, (num(last.inputTokens) ?? 0) - cached);
+        u.output += num(last.outputTokens) ?? 0;
+        u.cacheRead += cached;
+        u.cacheWrite += num(last.cacheWriteInputTokens) ?? 0;
+        const window = num(usage.modelContextWindow);
+        if (window) u.context = { used: num(last.totalTokens) ?? 0, window };
+        t.usage = u;
+        break;
+      }
+      case 'error':
+        // without an `error` member the notification is the error itself
+        if (!p.willRetry) t.failure = readError(p.error) ?? readError(p);
+        break;
+      case 'turn/completed':
+        this.onTurnCompleted(t, readTurn(p.turn));
+        break;
+    }
+  }
+
+  private onItemStarted(t: Turn, item: CodexItem | undefined): void {
+    if (!item?.id) return;
+    this.items.set(item.id, item);
+    const call = toolCall(item);
+    if (!call) return;
+    this.flush(t);
+    t.sink.tool({ type: 'tool_use', toolUseId: item.id, name: call.name, input: call.input });
+  }
+
+  private onItemCompleted(t: Turn, item: CodexItem | undefined): void {
+    if (!item?.id) return;
+    this.items.set(item.id, item);
+    if (item.type === 'agentMessage') {
+      if (item.text !== undefined) t.buffer.setText(item.text);
+      this.flush(t);
+      return;
+    }
+    const call = toolCall(item);
+    if (!call) return;
+    t.sink.tool({
+      type: 'tool_result',
+      toolUseId: item.id,
+      content: call.result,
+      ...(item.status === 'failed' || item.status === 'declined' || (item.exitCode ?? 0) !== 0 ? { isError: true } : {}),
+    });
+  }
+
+  private onTurnCompleted(t: Turn, turn: CodexTurn | undefined): void {
+    this.flush(t);
+    if (t.usage) {
+      t.sink.usage({
+        inputTokens: t.usage.input,
+        outputTokens: t.usage.output,
+        cacheReadTokens: t.usage.cacheRead,
+        cacheWriteTokens: t.usage.cacheWrite,
+        ...(t.usage.context ? { context: t.usage.context } : {}),
+      });
+    }
+    if (turn?.status !== 'failed') {
+      t.done();
+      return;
+    }
+    const error: CodexError = turn.error ?? t.failure ?? {};
+    const code = typeof error.codexErrorInfo === 'string' ? error.codexErrorInfo : '';
+    const message = error.message ?? 'the turn failed';
+    if (LIMIT_ERRORS.has(code)) {
+      t.sink.limit(message);
+      t.done();
+      return;
+    }
+    t.done(
+      new ProtoErr(
+        'unavailable',
+        error.codexErrorInfo === 'unauthorized' ? 'ChatGPT login expired: sign in again under Accounts' : message,
+      ),
+    );
+  }
+
+  private async onRequest(method: string, params: unknown): Promise<unknown> {
+    const p = isRecord(params) ? params : {};
+    const t = this.cur;
+    const command = method === 'item/commandExecution/requestApproval';
+    if (!command && method !== 'item/fileChange/requestApproval') throw new RpcError(-32601, `ezAI does not support ${method}`);
+    if (!t) return { decision: 'decline' };
+    const item = this.items.get(str(p.itemId) ?? '');
+    if (!command && t.mode === 'accept-edits' && filesInside({ changes: item?.changes }, t.cwd)) return { decision: 'accept' };
+    const cwd = str(p.cwd);
+    const reason = str(p.reason);
+    const request = command
+      ? {
+          tool: 'Bash',
+          input: {
+            command: str(p.command) ?? item?.command ?? '',
+            ...(cwd ? { cwd } : {}),
+            ...(reason ? { description: reason } : {}),
+          },
+        }
+      : { tool: 'Edit', input: { changes: item?.changes ?? [], ...(reason ? { description: reason } : {}) } };
+    const decision = await t.sink.approval(request);
+    // "for this session" is a rule ezAI keeps itself: Codex would remember more than that rule covers
+    return { decision: decision.allow ? 'accept' : 'decline' };
+  }
+}
+
+function toolCall(item: CodexItem | undefined): { name: string; input: unknown; result: string } | null {
+  switch (item?.type) {
+    case 'commandExecution':
+      return { name: 'Bash', input: { command: item.command, cwd: item.cwd }, result: item.aggregatedOutput ?? '' };
+    case 'fileChange':
+      return { name: 'Edit', input: { changes: item.changes }, result: (item.changes ?? []).map((c) => str(c.path) ?? '').join('\n') };
+    case 'mcpToolCall':
+      return {
+        name: `mcp__${item.server}__${item.tool}`,
+        input: item.arguments,
+        result: item.error ? JSON.stringify(item.error) : JSON.stringify(item.result ?? ''),
+      };
+    case 'webSearch':
+      return { name: 'WebSearch', input: { query: item.query }, result: '' };
+    default:
+      return null;
+  }
+}
+
+export function createCodexRuntime(): AgentRuntime {
+  return new AgentRuntime(async (input, sink) => {
+    const conn = new CodexConnection();
+    await conn.open(input, sink);
+    return conn;
+  });
+}

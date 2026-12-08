@@ -1,0 +1,329 @@
+import type {
+  Effort,
+  MessagePart,
+  PermissionMode,
+  SessionInfo,
+  SessionKind,
+  SessionMessage,
+  SessionStatus,
+} from '../../../protocol/index.ts';
+import type { DB } from '../core/db.ts';
+import { migrate, row, rows } from '../core/db.ts';
+
+export interface SessionRow extends SessionInfo {
+  sdkSessionId: string | null;
+}
+
+const COLS =
+  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived';
+
+interface DbRow {
+  id: string;
+  kind: string;
+  profile_id: string;
+  model: string;
+  cwd: string | null;
+  title: string;
+  status: string;
+  permission_mode: string;
+  created_at: string;
+  updated_at: string;
+  parent_id: string | null;
+  transferred_from: string | null;
+  background: number;
+  sdk_session_id: string | null;
+  effort: string | null;
+  browser: number;
+  context_used: number | null;
+  context_window: number | null;
+  archived: number;
+}
+
+const KINDS: Record<SessionKind, true> = { code: true, chat: true };
+const STATUSES: Record<SessionStatus, true> = {
+  idle: true,
+  running: true,
+  waiting_approval: true,
+  limit_reached: true,
+  error: true,
+  done: true,
+};
+const MODES: Record<PermissionMode, true> = { ask: true, 'accept-edits': true, plan: true, bypass: true };
+const EFFORTS: Record<Effort, true> = { default: true, low: true, medium: true, high: true, xhigh: true, max: true };
+
+/** The stored value when it is one this version knows, else `fallback`: a newer version may have written another one. */
+function known<T extends string>(values: Record<T, true>, v: string | null, fallback: T): T {
+  const is = (x: string): x is T => Object.hasOwn(values, x);
+  return v !== null && is(v) ? v : fallback;
+}
+
+function fromDb(r: DbRow): SessionRow {
+  return {
+    id: r.id,
+    kind: known(KINDS, r.kind, 'code'),
+    profileId: r.profile_id,
+    model: r.model,
+    cwd: r.cwd,
+    title: r.title,
+    status: known(STATUSES, r.status, 'idle'),
+    // the careful one when in doubt
+    permissionMode: known(MODES, r.permission_mode, 'ask'),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    parentId: r.parent_id,
+    transferredFrom: r.transferred_from,
+    background: !!r.background,
+    sdkSessionId: r.sdk_session_id,
+    effort: known(EFFORTS, r.effort, 'default'),
+    browser: !!r.browser,
+    archived: !!r.archived,
+    context: r.context_used != null && r.context_window != null ? { used: r.context_used, window: r.context_window } : null,
+  };
+}
+
+export function toInfo(r: SessionRow): SessionInfo {
+  const { sdkSessionId: _omit, ...info } = r;
+  return info;
+}
+
+/** Stands in for the parts of a message whose stored JSON cannot be read, so the gap shows in the conversation. */
+const UNREADABLE: MessagePart = { type: 'text', text: '[this message could not be read from the database]' };
+
+export class SessionStore {
+  db: DB;
+  warn: (msg: string, extra?: object) => void;
+  private txDepth = 0;
+  constructor(db: DB, warn: (msg: string, extra?: object) => void = (m, e) => console.warn(`[ezai] ${m}`, e ?? '')) {
+    this.db = db;
+    this.warn = warn;
+    migrate(db, [
+      {
+        name: 'sessions_001',
+        sql: `
+        CREATE TABLE sessions (
+          id TEXT PRIMARY KEY, sdk_session_id TEXT, kind TEXT NOT NULL, profile_id TEXT NOT NULL, model TEXT NOT NULL, cwd TEXT,
+          title TEXT NOT NULL, status TEXT NOT NULL, permission_mode TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL, parent_id TEXT, transferred_from TEXT, background INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE session_messages (
+          id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+          role TEXT NOT NULL, parts TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL
+        );
+        CREATE INDEX session_messages_sid ON session_messages(session_id);`,
+      },
+      {
+        name: 'sessions_002',
+        sql: `
+        ALTER TABLE sessions ADD COLUMN effort TEXT NOT NULL DEFAULT 'default';
+        ALTER TABLE sessions ADD COLUMN browser INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sessions ADD COLUMN context_used INTEGER;
+        ALTER TABLE sessions ADD COLUMN context_window INTEGER;`,
+      },
+      { name: 'sessions_003', sql: "UPDATE sessions SET browser = 1 WHERE kind = 'code';" },
+      { name: 'sessions_004', sql: 'ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;' },
+      {
+        name: 'session_allow_rules_001',
+        sql: `
+        CREATE TABLE session_allow_rules (
+          session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, tool TEXT NOT NULL, scope TEXT NOT NULL,
+          PRIMARY KEY (session_id, tool, scope)
+        );`,
+      },
+      {
+        // `seq` is the last event of the host that was applied; sessions.recovery marks a turn that continues one that was cut off
+        name: 'session_hosts_001',
+        sql: `
+        CREATE TABLE session_hosts (
+          session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+          host_id TEXT NOT NULL, pid INTEGER NOT NULL, socket TEXT NOT NULL, proto INTEGER NOT NULL, rev TEXT NOT NULL,
+          engine TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, turn_open INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL
+        );
+        ALTER TABLE sessions ADD COLUMN recovery INTEGER NOT NULL DEFAULT 0;`,
+      },
+    ]);
+  }
+
+  /** BEGIN IMMEDIATE; a call inside another joins the outer transaction. `fn` must be synchronous: a transaction cannot stay open across an await. */
+  tx<T>(fn: () => T): T {
+    if (this.txDepth > 0) return this.txBody(fn);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = this.txBody(fn);
+      this.db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  private txBody<T>(fn: () => T): T {
+    this.txDepth++;
+    try {
+      const out = fn();
+      if (out instanceof Promise) {
+        out.catch(() => {}); // its own failure, if any, is not what went wrong here
+        throw new Error('SessionStore.tx: the callback must be synchronous');
+      }
+      return out;
+    } finally {
+      this.txDepth--;
+    }
+  }
+
+  insert(r: SessionRow): void {
+    this.db
+      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(
+        r.id,
+        r.kind,
+        r.profileId,
+        r.model,
+        r.cwd,
+        r.title,
+        r.status,
+        r.permissionMode,
+        r.createdAt,
+        r.updatedAt,
+        r.parentId ?? null,
+        r.transferredFrom ?? null,
+        r.background ? 1 : 0,
+        r.sdkSessionId,
+        r.effort ?? 'default',
+        r.browser ? 1 : 0,
+        r.context?.used ?? null,
+        r.context?.window ?? null,
+        r.archived ? 1 : 0,
+      );
+  }
+
+  get(id: string): SessionRow | null {
+    const r = row<DbRow>(this.db, `SELECT ${COLS} FROM sessions WHERE id = ?`, id);
+    return r ? fromDb(r) : null;
+  }
+
+  list(): SessionRow[] {
+    return rows<DbRow>(this.db, `SELECT ${COLS} FROM sessions ORDER BY updated_at DESC, rowid DESC`).map(fromDb);
+  }
+
+  /** Always bumps updated_at. */
+  patch(
+    id: string,
+    p: Partial<
+      Pick<
+        SessionRow,
+        'title' | 'status' | 'permissionMode' | 'model' | 'sdkSessionId' | 'effort' | 'browser' | 'context' | 'profileId' | 'archived'
+      >
+    >,
+  ): void {
+    const { context, browser, archived, ...rest } = p;
+    const map: Record<string, string> = {
+      title: 'title',
+      status: 'status',
+      permissionMode: 'permission_mode',
+      model: 'model',
+      sdkSessionId: 'sdk_session_id',
+      effort: 'effort',
+      profileId: 'profile_id',
+    };
+    const sets: string[] = ['updated_at = ?'];
+    const vals: (string | number | null)[] = [new Date().toISOString()];
+    if (browser !== undefined) {
+      sets.push('browser = ?');
+      vals.push(browser ? 1 : 0);
+    }
+    if (archived !== undefined) {
+      sets.push('archived = ?');
+      vals.push(archived ? 1 : 0);
+    }
+    if (context !== undefined) {
+      sets.push('context_used = ?', 'context_window = ?');
+      vals.push(context?.used ?? null, context?.window ?? null);
+    }
+    for (const [k, v] of Object.entries(rest)) {
+      if (v !== undefined) {
+        sets.push(`${map[k]} = ?`);
+        vals.push(v);
+      }
+    }
+    this.db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+  }
+
+  delete(id: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  }
+
+  addMessage(sid: string, m: SessionMessage): void {
+    this.db
+      .prepare('INSERT INTO session_messages (id, session_id, role, parts, model, created_at) VALUES (?,?,?,?,?,?)')
+      .run(m.id, sid, m.role, JSON.stringify(m.parts), m.model ?? null, m.createdAt);
+  }
+
+  appendParts(messageId: string, parts: MessagePart[]): void {
+    const found = row<{ parts: string }>(this.db, 'SELECT parts FROM session_messages WHERE id = ?', messageId);
+    if (!found) return;
+    this.db
+      .prepare('UPDATE session_messages SET parts = ? WHERE id = ?')
+      .run(JSON.stringify([...this.parseParts(messageId, found.parts), ...parts]), messageId);
+  }
+
+  /** One corrupt row must not make its whole session unloadable: it becomes a placeholder part, with a warning in the log. */
+  private parseParts(messageId: string, json: string): MessagePart[] {
+    try {
+      const parts: unknown = JSON.parse(json);
+      if (Array.isArray(parts)) return parts;
+    } catch {
+      /* reported below */
+    }
+    this.warn('stored message has unreadable parts', { messageId });
+    return [UNREADABLE];
+  }
+
+  messages(sid: string): SessionMessage[] {
+    type MsgRow = { id: string; role: SessionMessage['role']; parts: string; model: string | null; created_at: string };
+    return rows<MsgRow>(
+      this.db,
+      'SELECT id, role, parts, model, created_at FROM session_messages WHERE session_id = ? ORDER BY rowid',
+      sid,
+    ).map((r) => ({
+      id: r.id,
+      role: r.role,
+      parts: this.parseParts(r.id, r.parts),
+      createdAt: r.created_at,
+      ...(r.model ? { model: r.model } : {}),
+    }));
+  }
+
+  unfinished(): string[] {
+    return rows<{ id: string }>(this.db, "SELECT id FROM sessions WHERE status IN ('running', 'waiting_approval')").map((r) => r.id);
+  }
+
+  /** Marks the turn that starts now as the automatic continuation of one that was cut off, or as an ordinary one. */
+  setRecovery(id: string, on: boolean): void {
+    this.db.prepare('UPDATE sessions SET recovery = ? WHERE id = ?').run(on ? 1 : 0, id);
+  }
+
+  isRecovery(id: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM sessions WHERE id = ? AND recovery = 1').get(id);
+  }
+
+  /** Id and role of the session's newest message, or null when it has none. */
+  lastMessage(sid: string): Pick<SessionMessage, 'id' | 'role'> | null {
+    type Last = { id: string; role: SessionMessage['role'] };
+    return row<Last>(this.db, 'SELECT id, role FROM session_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 1', sid) ?? null;
+  }
+
+  /** Remembers "allow for this session" for a tool, as far as `scope` reaches (modules/sessions/allow-rules.ts). */
+  allowRule(sid: string, tool: string, scope: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO session_allow_rules (session_id, tool, scope) VALUES (?, ?, ?)').run(sid, tool, scope);
+  }
+
+  allowRules(sid: string, tool: string): string[] {
+    type Rule = { scope: string };
+    return rows<Rule>(this.db, 'SELECT scope FROM session_allow_rules WHERE session_id = ? AND tool = ?', sid, tool).map((r) => r.scope);
+  }
+
+  hasMessage(id: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM session_messages WHERE id = ?').get(id);
+  }
+}

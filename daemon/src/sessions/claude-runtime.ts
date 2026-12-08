@@ -1,0 +1,705 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  CanUseTool,
+  McpSdkServerConfigWithInstance,
+  NonNullableUsage,
+  Options,
+  Query,
+  SDKActiveGoalMessage,
+  SDKAssistantMessage,
+  SDKMessage,
+  SDKResultMessage,
+  SDKTaskUpdatedMessage,
+  SDKUserMessage,
+  PermissionMode as SdkPermissionMode,
+} from '@anthropic-ai/claude-agent-sdk';
+import type { AgentTask, ImageData, MessagePart, PermissionMode } from '../../../protocol/index.ts';
+import { findOnPath } from '../lib/bin-path.ts';
+import { errText as thrownText } from '../lib/errors.ts';
+import {
+  contextOf,
+  looksLikeLimit,
+  MODE_MAP,
+  sdkExtras,
+  subagentParts,
+  TASK_STATUS,
+  toolResultPart,
+  userContent,
+} from './claude-sdk-mapping.ts';
+import type { Runtime, SessionHost, TurnInput, TurnSink } from './runtime.ts';
+
+type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
+
+/** The user's installed `claude` binary is preferred over the SDK's bundled build. */
+export function resolveClaudeBinary(path: string | undefined): string | undefined {
+  if (process.env.EZAI_CLAUDE_BIN) return process.env.EZAI_CLAUDE_BIN;
+  return findOnPath('claude', path) ?? undefined;
+}
+
+/** How long an idle process (no turn, no running task) stays alive. */
+export function processIdleMs(): number {
+  const v = Number(process.env.EZAI_PROCESS_IDLE_MS);
+  return Number.isFinite(v) && v > 0 ? v : 15 * 60_000;
+}
+
+/** What this runtime uses of the SDK's Query. `active_goal` arrives on the stream but is not part of the SDK's SDKMessage union. */
+type SdkQuery = AsyncIterable<SDKMessage | SDKActiveGoalMessage> &
+  Pick<
+    Query,
+    | 'interrupt'
+    | 'setModel'
+    | 'setPermissionMode'
+    | 'stopTask'
+    | 'close'
+    | 'rewindFiles'
+    | 'mcpServerStatus'
+    | 'supportedCommands'
+    | 'toggleMcpServer'
+  >;
+/** The SDK's `query()`; a parameter of the runtime so tests can run it without Claude Code. */
+export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => SdkQuery;
+const sdkQuery = async (): Promise<QueryFn> => (await import('@anthropic-ai/claude-agent-sdk')).query;
+
+/** Prompt stream for the SDK's streaming-input mode. */
+class InputQueue implements AsyncIterable<SDKUserMessage> {
+  private items: SDKUserMessage[] = [];
+  private waiters: Array<(r: IteratorResult<SDKUserMessage, undefined>) => void> = [];
+  private ended = false;
+  push(m: SDKUserMessage): void {
+    const w = this.waiters.shift();
+    if (w) w({ value: m, done: false });
+    else this.items.push(m);
+  }
+  end(): void {
+    this.ended = true;
+    for (const w of this.waiters.splice(0)) w({ value: undefined, done: true });
+  }
+  [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage, undefined> {
+    return {
+      next: () => {
+        const m = this.items.shift();
+        return m
+          ? Promise.resolve({ value: m, done: false })
+          : this.ended
+            ? Promise.resolve<IteratorReturnResult<undefined>>({ value: undefined, done: true })
+            : new Promise<IteratorResult<SDKUserMessage, undefined>>((r) => this.waiters.push(r));
+      },
+    };
+  }
+}
+
+interface Turn {
+  sink: TurnSink;
+  signal: AbortSignal;
+  resolve(): void;
+  reject(e: unknown): void;
+  streamId: string | null;
+  limitMsg: string | null;
+  mainModel: string | null;
+  lastMainUsage: SDKAssistantMessage['message']['usage'] | null;
+  interrupted: boolean;
+}
+
+const noopHost: SessionHost = { task() {}, part() {}, autoTurn: () => null, process() {} };
+
+/** Process key: anything that needs a restart when it changes (model and permission mode are switched live). */
+function processKey(i: TurnInput): string {
+  return JSON.stringify([i.profileId, i.kind, i.cwd, i.configDir, i.effort, i.browser, i.additionalDirectories, i.credentialVersion ?? 0]);
+}
+
+/** One long-lived Claude Code process for one ezAI session (streaming input). */
+class ClaudeProcess {
+  readonly key: string;
+  private q: SdkQuery;
+  private queue: InputQueue;
+  private cur: Turn | null = null;
+  private tasks = new Map<string, AgentTask>();
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  private stderrTail = '';
+  private model: string;
+  private mode: SdkPermissionMode;
+  closed = false;
+  sdkSessionId: string | null;
+
+  private host: SessionHost;
+  private onClosed: (p: ClaudeProcess) => void;
+
+  /** Rejects (and leaves nothing behind) when the account's environment cannot be built. */
+  static async launch(
+    input: TurnInput,
+    host: SessionHost,
+    onClosed: (p: ClaudeProcess) => void,
+    loadQuery: () => Promise<QueryFn>,
+  ): Promise<ClaudeProcess> {
+    const env = await input.env();
+    const browser = input.browser && input.browserServer ? await input.browserServer() : null;
+    const claudeBin = resolveClaudeBinary(env.PATH);
+    // the SDK's callbacks need the process and the process needs the SDK's query: they meet here
+    let proc: ClaudeProcess | null = null;
+    const options: Options = {
+      model: input.model,
+      env,
+      // this process's node flags (e.g. node --test) must never reach Claude Code
+      ...(claudeBin ? { pathToClaudeCodeExecutable: claudeBin } : {}),
+      executableArgs: [],
+      stderr: (d: string) => proc?.onStderr(d),
+      permissionMode: MODE_MAP[input.permissionMode] ?? 'default',
+      ...sdkExtras(input),
+      // browserServer() is typed unknown in TurnInput; it returns what createSdkMcpServer() built
+      ...(browser ? { mcpServers: { browser: browser as McpSdkServerConfigWithInstance }, allowedTools: input.autoAllowTools ?? [] } : {}),
+      // bypass must be allowed at launch so it can be switched to later without a restart
+      allowDangerouslySkipPermissions: true,
+      // CLAUDE.md, skills, commands, hooks and project MCP servers, as in Claude Code itself
+      settingSources: ['user', 'project', 'local'],
+      enableFileCheckpointing: true,
+      canUseTool: async (tool, toolInput, opts) =>
+        proc ? proc.approve(tool, toolInput, opts) : { behavior: 'deny', message: 'No active turn' },
+      includePartialMessages: true,
+      forwardSubagentText: true,
+      ...(input.cwd ? { cwd: input.cwd } : {}),
+      ...(input.sdkSessionId ? { resume: input.sdkSessionId } : {}),
+    };
+    const query = await loadQuery();
+    const queue = new InputQueue();
+    proc = new ClaudeProcess(input, host, onClosed, queue, query({ prompt: queue, options }));
+    return proc;
+  }
+
+  private constructor(input: TurnInput, host: SessionHost, onClosed: (p: ClaudeProcess) => void, queue: InputQueue, q: SdkQuery) {
+    this.host = host;
+    this.onClosed = onClosed;
+    this.queue = queue;
+    this.q = q;
+    this.key = processKey(input);
+    this.model = input.model;
+    this.mode = MODE_MAP[input.permissionMode] ?? 'default';
+    this.sdkSessionId = input.sdkSessionId;
+    this.host.process({ stopTask: (id) => this.q.stopTask(id), close: () => this.close() });
+    void this.pump();
+  }
+
+  private onStderr(d: string): void {
+    this.stderrTail = (this.stderrTail + d).slice(-2000);
+  }
+
+  private approve: CanUseTool = async (tool, toolInput, opts) => {
+    const t = this.cur;
+    if (!t) return { behavior: 'deny', message: 'No active turn' };
+    const d = await t.sink.approval({ tool, input: toolInput, suggestions: opts.suggestions });
+    // no updatedPermissions: a suggestion can write a settings file or change the mode, and what is remembered is ezAI's own rule
+    return d.allow ? { behavior: 'allow', updatedInput: d.updatedInput ?? toolInput } : { behavior: 'deny', message: 'Denied by the user' };
+  };
+
+  get busy(): boolean {
+    return !!this.cur;
+  }
+  get runningTasks(): number {
+    return [...this.tasks.values()].filter((t) => t.status === 'running' || t.status === 'pending').length;
+  }
+
+  /** Resolves at the turn's result. An abort interrupts; background tasks survive. */
+  async turn(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
+    if (this.cur) throw new Error('a turn is already running in this session');
+    if (this.idle) {
+      clearTimeout(this.idle);
+      this.idle = null;
+    }
+    await this.configure({ model: input.model, permissionMode: input.permissionMode });
+    // stopped while the process was starting or being configured: a prompt queued now would still run
+    if (signal.aborted) {
+      this.scheduleIdle();
+      return;
+    }
+    // the process may have ended before or while it was being configured: a prompt queued now would never be read
+    if (this.closed) {
+      throw new Error(`Claude Code is no longer running${this.stderrTail ? `: ${this.stderrTail.trim().slice(-500)}` : ''}`);
+    }
+    if (this.sdkSessionId) sink.sdkSession(this.sdkSessionId);
+    await new Promise<void>((resolve, reject) => {
+      let fallback: ReturnType<typeof setTimeout> | null = null;
+      const done = () => {
+        signal.removeEventListener('abort', onAbort);
+        if (fallback) clearTimeout(fallback);
+      };
+      const t: Turn = {
+        sink,
+        signal,
+        streamId: null,
+        limitMsg: null,
+        mainModel: null,
+        lastMainUsage: null,
+        interrupted: false,
+        resolve: () => {
+          done();
+          resolve();
+        },
+        reject: (e) => {
+          done();
+          reject(e);
+        },
+      };
+      const onAbort = () => {
+        t.interrupted = true;
+        this.q.interrupt().catch(() => {});
+        // the interrupted turn ends with a result; if it doesn't, give up on this process
+        fallback = setTimeout(() => {
+          if (this.cur === t) {
+            this.cur = null;
+            t.resolve();
+            this.close();
+          }
+        }, 5000);
+      };
+      this.cur = t;
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.queue.push({
+        type: 'user',
+        message: { role: 'user', content: userContent(input.prompt, input.images) },
+        parent_tool_use_id: null,
+        ...(input.messageId ? { uuid: input.messageId } : {}),
+      } as SDKUserMessage);
+    });
+  }
+
+  /** Mid-turn message: Claude Code picks it up at its next step, inside the running turn. */
+  inject(prompt: string, images?: ImageData[], messageId?: string): boolean {
+    if (this.closed || !this.cur) return false;
+    this.queue.push({
+      type: 'user',
+      message: { role: 'user', content: userContent(prompt, images) },
+      parent_tool_use_id: null,
+      ...(messageId ? { uuid: messageId } : {}),
+    } as SDKUserMessage);
+    return true;
+  }
+
+  /** Takes effect at Claude's next request. */
+  async configure(c: { model?: string; permissionMode?: PermissionMode }): Promise<void> {
+    if (this.closed) return;
+    if (c.model && c.model !== this.model) {
+      await this.q.setModel(c.model);
+      this.model = c.model;
+    }
+    const mode = c.permissionMode ? (MODE_MAP[c.permissionMode] ?? 'default') : null;
+    if (mode && mode !== this.mode) {
+      await this.q.setPermissionMode(mode);
+      this.mode = mode;
+    }
+  }
+
+  private lastCost = 0;
+  /** total_cost_usd is cumulative for the process; report what this turn added. */
+  private costDelta(total: unknown): { costUsd?: number } {
+    if (typeof total !== 'number') return {};
+    const d = Math.max(0, total - this.lastCost);
+    this.lastCost = total;
+    return d > 0 ? { costUsd: d } : {};
+  }
+
+  async rewind(messageId: string, dryRun: boolean) {
+    return this.q.rewindFiles(messageId, { dryRun });
+  }
+  async mcp() {
+    const list = await this.q.mcpServerStatus();
+    return list.map((x) => ({
+      name: x.name,
+      status: x.status,
+      ...(x.error ? { error: x.error } : {}),
+      ...(Array.isArray(x.tools) ? { tools: x.tools.length } : {}),
+    }));
+  }
+  async commands() {
+    return (await this.q.supportedCommands()).map((c) => ({
+      name: String(c.name),
+      description: String(c.description ?? ''),
+      ...(c.argumentHint ? { hint: String(c.argumentHint) } : {}),
+    }));
+  }
+  async mcpToggle(name: string, enabled: boolean) {
+    await this.q.toggleMcpServer(name, enabled);
+    return true;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.idle) clearTimeout(this.idle);
+    this.queue.end();
+    try {
+      this.q.close();
+    } catch {
+      /* already closed */
+    }
+  }
+
+  private scheduleIdle(): void {
+    if (this.closed || this.cur || this.runningTasks > 0) return;
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => {
+      if (!this.cur && this.runningTasks === 0) this.close();
+    }, processIdleMs());
+    this.idle.unref?.();
+  }
+
+  private upsertTask(id: string, patch: Partial<AgentTask>): void {
+    const prev = this.tasks.get(id);
+    const t: AgentTask = {
+      id,
+      type: 'task',
+      description: '',
+      status: 'running',
+      background: false,
+      startedAt: new Date().toISOString(),
+      ...prev,
+      ...patch,
+    };
+    if (t.status !== 'running' && t.status !== 'pending' && t.status !== 'paused' && !t.endedAt) t.endedAt = new Date().toISOString();
+    this.tasks.set(id, t);
+    this.host.task(t);
+    this.scheduleIdle();
+  }
+
+  private onSystem(m: SystemMessage): void {
+    switch (m.subtype) {
+      case 'model_refusal_fallback':
+        // the main thread fell back and Claude Code swapped the session model: follow it, so a later switch back really happens
+        if (m.scope !== 'local' && m.fallback_model) {
+          const from = String(m.original_model ?? this.model);
+          this.model = String(m.fallback_model);
+          this.host.modelSwitched?.({ from, to: this.model, reason: 'refusal', category: m.api_refusal_category ?? null });
+        }
+        break;
+      case 'task_started':
+        this.upsertTask(m.task_id, {
+          type: m.task_type ?? (m.subagent_type ? 'agent' : 'task'),
+          description: m.description ?? '',
+          status: 'running',
+          background: !!m.is_backgrounded,
+          ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}),
+          ...(m.subagent_type ? { subagentType: m.subagent_type } : {}),
+        });
+        break;
+      case 'task_progress':
+        this.upsertTask(m.task_id, {
+          ...(m.description ? { description: m.description } : {}),
+          ...(m.summary ? { summary: m.summary } : {}),
+          ...(m.last_tool_name ? { lastTool: m.last_tool_name } : {}),
+          ...(m.usage ? { tokens: m.usage.total_tokens, toolUses: m.usage.tool_uses, durationMs: m.usage.duration_ms } : {}),
+        });
+        break;
+      case 'task_updated': {
+        const p: SDKTaskUpdatedMessage['patch'] = m.patch ?? {};
+        this.upsertTask(m.task_id, {
+          ...(p.status ? { status: TASK_STATUS[p.status] ?? 'running' } : {}),
+          ...(p.description ? { description: p.description } : {}),
+          ...(p.is_backgrounded !== undefined ? { background: !!p.is_backgrounded } : {}),
+          ...(p.error ? { summary: p.error } : {}),
+          ...(p.end_time ? { endedAt: new Date(p.end_time).toISOString() } : {}),
+        });
+        break;
+      }
+      case 'task_notification':
+        this.upsertTask(m.task_id, {
+          status: TASK_STATUS[m.status] ?? 'completed',
+          ...(m.summary ? { summary: m.summary } : {}),
+          ...(m.usage ? { tokens: m.usage.total_tokens, toolUses: m.usage.tool_uses, durationMs: m.usage.duration_ms } : {}),
+        });
+        break;
+      case 'background_tasks_changed':
+        for (const t of m.tasks ?? [])
+          if (this.tasks.get(t.task_id)?.background === false) this.upsertTask(t.task_id, { background: true });
+        break;
+    }
+  }
+
+  private ensureTurn(): Turn | null {
+    if (this.cur) return this.cur;
+    const a = this.host.autoTurn();
+    if (!a) return null;
+    const t: Turn = {
+      sink: a.sink,
+      signal: a.signal,
+      streamId: null,
+      limitMsg: null,
+      mainModel: null,
+      lastMainUsage: null,
+      interrupted: false,
+      resolve: () => a.end(),
+      reject: (e) => a.end(e),
+    };
+    a.signal.addEventListener(
+      'abort',
+      () => {
+        t.interrupted = true;
+        this.q.interrupt().catch(() => {});
+      },
+      { once: true },
+    );
+    if (this.idle) {
+      clearTimeout(this.idle);
+      this.idle = null;
+    }
+    this.cur = t;
+    return t;
+  }
+
+  private async pump(): Promise<void> {
+    let err: unknown = null;
+    try {
+      for await (const m of this.q) {
+        if (typeof m.session_id === 'string' && m.session_id && m.session_id !== this.sdkSessionId) {
+          this.sdkSessionId = m.session_id;
+          this.cur?.sink.sdkSession(m.session_id);
+        }
+        if (m.type === 'active_goal') {
+          const v = m.value;
+          this.host.goal?.(
+            v
+              ? {
+                  condition: String(v.condition),
+                  iterations: Number(v.iterations ?? 0),
+                  ...(v.last_reason ? { lastReason: String(v.last_reason) } : {}),
+                }
+              : null,
+          );
+          continue;
+        }
+        if (m.type === 'system') {
+          this.onSystem(m);
+          continue;
+        }
+        const sub: string | null = ('parent_tool_use_id' in m ? m.parent_tool_use_id : null) ?? null;
+        const t = (m.type === 'assistant' || m.type === 'stream_event') && !sub ? this.ensureTurn() : this.cur;
+        if (!t) {
+          if (sub && (m.type === 'assistant' || m.type === 'user')) subagentParts(m, sub, (p) => this.host.part(p));
+          continue;
+        }
+        this.handle(t, m, sub);
+        if (m.type === 'result') {
+          this.cur = null;
+          try {
+            this.finish(t, m);
+          } catch (e) {
+            // the turn is not `cur` any more, so nothing else would settle it
+            t.reject(e);
+          }
+          this.scheduleIdle();
+        }
+      }
+    } catch (e) {
+      err = e;
+    }
+    // the stream ended or a handler threw: the child process has to go too
+    if (!this.closed) {
+      this.queue.end();
+      try {
+        this.q.close();
+      } catch {
+        /* already closed */
+      }
+    }
+    this.closed = true;
+    if (this.idle) clearTimeout(this.idle);
+    const t = this.cur;
+    this.cur = null;
+    // nobody awaits the pump, so what a callback of the session throws ends the turn instead of escaping
+    let failed: unknown = null;
+    try {
+      for (const task of this.tasks.values())
+        if (task.status === 'running' || task.status === 'pending' || task.status === 'paused')
+          this.upsertTask(task.id, { status: 'stopped' });
+      if (t?.limitMsg && !t.interrupted && !t.signal.aborted) t.sink.limit(t.limitMsg);
+    } catch (e) {
+      failed = e;
+    }
+    if (t) {
+      const why = err ?? failed;
+      if (t.interrupted || t.signal.aborted || (t.limitMsg && !failed)) t.resolve();
+      else
+        t.reject(
+          new Error(
+            `Claude Code exited without a result${why ? `: ${thrownText(why)}` : ''}${this.stderrTail ? `: ${this.stderrTail.trim().slice(-500)}` : ''}`,
+          ),
+        );
+    }
+    try {
+      this.host.process(null);
+    } catch {
+      /* the session could not record that the process ended; there is nobody left to tell */
+    }
+    this.onClosed(this);
+  }
+
+  private handle(t: Turn, m: SDKMessage, sub: string | null): void {
+    const { sink } = t;
+    switch (m.type) {
+      case 'stream_event': {
+        if (sub) break;
+        const ev = m.event;
+        if (ev?.type === 'message_start') t.streamId = randomUUID();
+        else if (ev?.type === 'content_block_delta' && t.streamId) {
+          if (ev.delta?.type === 'text_delta') sink.delta(t.streamId, 'text', ev.delta.text);
+          else if (ev.delta?.type === 'thinking_delta') sink.delta(t.streamId, 'thinking', ev.delta.thinking);
+        }
+        break;
+      }
+      case 'assistant': {
+        if (sub) {
+          subagentParts(m, sub, (p) => sink.tool(p));
+          break;
+        }
+        if (m.message?.model) t.mainModel = m.message.model;
+        if (m.message?.usage) t.lastMainUsage = m.message.usage;
+        const parts: MessagePart[] = [];
+        const tools: MessagePart[] = [];
+        let text = '';
+        for (const b of m.message?.content ?? []) {
+          if (b.type === 'text') {
+            parts.push({ type: 'text', text: b.text });
+            text += b.text;
+          } else if (b.type === 'thinking') parts.push({ type: 'thinking', text: b.thinking });
+          else if (b.type === 'tool_use') tools.push({ type: 'tool_use', toolUseId: b.id, name: b.name, input: b.input });
+        }
+        if (m.error === 'rate_limit' || (m.error && looksLikeLimit(text))) t.limitMsg = text || 'Usage limit reached';
+        else if (parts.length) sink.message(parts, m.message?.model ?? this.model, t.streamId ?? undefined);
+        t.streamId = null;
+        for (const p of tools) sink.tool(p);
+        break;
+      }
+      case 'user': {
+        if (sub) {
+          subagentParts(m, sub, (p) => sink.tool(p));
+          break;
+        }
+        const content = m.message?.content;
+        if (Array.isArray(content))
+          for (const b of content) {
+            if (b.type === 'tool_result') sink.tool(toolResultPart(b));
+          }
+        break;
+      }
+      case 'rate_limit_event': {
+        if (m.rate_limit_info) sink.rateLimit(m.rate_limit_info);
+        if (m.rate_limit_info?.status === 'rejected') {
+          const r = m.rate_limit_info.resetsAt;
+          t.limitMsg = `Usage limit reached${r ? ` (resets ${new Date(r * 1000).toISOString()})` : ''}`;
+        }
+        break;
+      }
+    }
+  }
+
+  private finish(t: Turn, m: SDKResultMessage): void {
+    const u: Partial<NonNullableUsage> = m.usage ?? {};
+    t.sink.usage({
+      ...this.costDelta(m.total_cost_usd),
+      inputTokens: u.input_tokens ?? 0,
+      outputTokens: u.output_tokens ?? 0,
+      cacheReadTokens: u.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+      ...contextOf(t.lastMainUsage ?? u, m.modelUsage, t.mainModel),
+    });
+    const errText: string = m.subtype === 'success' ? String(m.result ?? '') : (m.errors ?? []).join('; ') || m.subtype;
+    if (m.is_error || m.subtype !== 'success') {
+      if (t.limitMsg || looksLikeLimit(errText)) t.limitMsg = t.limitMsg ?? errText;
+      else if (!t.interrupted && !t.signal.aborted) {
+        t.reject(new Error(errText || 'Claude Code run failed'));
+        return;
+      }
+    }
+    if (t.limitMsg && !t.signal.aborted) t.sink.limit(t.limitMsg);
+    t.resolve();
+  }
+}
+
+/** Also runs 'code' sessions of ollama profiles. With `input.host` the session keeps one Claude Code process between turns; without it, one-shot. */
+type LiveSettings = { model?: string; permissionMode?: PermissionMode };
+
+export class ClaudeRuntime implements Runtime {
+  private procs = new Map<string, ClaudeProcess>();
+  /** Settings changed while a session's process was still starting; the turn applies them once it is up. */
+  private launching = new Map<string, LiveSettings>();
+  private loadQuery: () => Promise<QueryFn>;
+
+  constructor(loadQuery: () => Promise<QueryFn> = sdkQuery) {
+    this.loadQuery = loadQuery;
+  }
+
+  private async launch(input: TurnInput, host: SessionHost, onClosed: (p: ClaudeProcess) => void): Promise<[ClaudeProcess, TurnInput]> {
+    const late: LiveSettings = {};
+    this.launching.set(input.sid, late);
+    try {
+      const p = await ClaudeProcess.launch(input, host, onClosed, this.loadQuery);
+      return [p, { ...input, ...late }];
+    } finally {
+      if (this.launching.get(input.sid) === late) this.launching.delete(input.sid);
+    }
+  }
+
+  async run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    if (!input.host) {
+      const [p, current] = await this.launch(input, noopHost, () => {});
+      try {
+        await p.turn(current, sink, signal);
+      } finally {
+        p.close();
+      }
+      return;
+    }
+    let p = this.procs.get(input.sid);
+    if (p && (p.closed || p.key !== processKey(input))) {
+      p.close();
+      this.procs.delete(input.sid);
+      p = undefined;
+    }
+    let current = input;
+    if (!p) {
+      const onClosed = (x: ClaudeProcess) => {
+        if (this.procs.get(input.sid) === x) this.procs.delete(input.sid);
+      };
+      // registered only once it runs: a start that failed must not leave an entry whose prompt queue nobody reads
+      [p, current] = await this.launch(input, input.host, onClosed);
+      this.procs.set(input.sid, p);
+    }
+    await p.turn(current, sink, signal);
+  }
+
+  inject(sid: string, prompt: string, images?: ImageData[], messageId?: string): boolean {
+    return this.procs.get(sid)?.inject(prompt, images, messageId) ?? false;
+  }
+  async rewind(sid: string, messageId: string, dryRun: boolean) {
+    const p = this.procs.get(sid);
+    if (!p || p.closed) return { canRewind: false, error: 'Claude Code is not running for this session; send a message first' };
+    return p.rewind(messageId, dryRun);
+  }
+  async mcp(sid: string) {
+    const p = this.procs.get(sid);
+    return p && !p.closed ? p.mcp() : null;
+  }
+  async commands(sid: string) {
+    const p = this.procs.get(sid);
+    return p && !p.closed ? p.commands().catch(() => null) : null;
+  }
+  async mcpToggle(sid: string, name: string, enabled: boolean) {
+    const p = this.procs.get(sid);
+    if (!p || p.closed) return false;
+    return p.mcpToggle(name, enabled);
+  }
+  async configure(sid: string, c: LiveSettings): Promise<void> {
+    const late = this.launching.get(sid);
+    if (late) {
+      if (c.model) late.model = c.model;
+      if (c.permissionMode) late.permissionMode = c.permissionMode;
+      return;
+    }
+    const p = this.procs.get(sid);
+    if (p && !p.closed) await p.configure(c);
+  }
+  close(sid: string): void {
+    this.procs.get(sid)?.close();
+  }
+  closeAll(): void {
+    for (const p of this.procs.values()) p.close();
+  }
+}

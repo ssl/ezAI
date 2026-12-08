@@ -1,0 +1,129 @@
+import type {
+  AgentTask,
+  Effort,
+  ImageData,
+  MessagePart,
+  ModelOption,
+  PermissionMode,
+  SessionKind,
+  SessionMessage,
+} from '../../../protocol/index.ts';
+
+export interface TurnInput {
+  credentialVersion?: number; // changes when the account's token changes
+  sid: string;
+  kind: SessionKind;
+  profileId: string;
+  model: string;
+  cwd: string | null;
+  permissionMode: PermissionMode;
+  prompt: string;
+  /** Only for engines whose provider takes images (PROVIDERS[type].images). */
+  images?: ImageData[];
+  /** Also the Claude Code message uuid, the anchor for file rewind. */
+  messageId?: string;
+  /** SDK `effort` ('default' = leave unset). */
+  effort: Effort;
+  /** The side browser is exposed to Claude as mcp__browser__*. */
+  browser: boolean;
+  /** Builds the in-process browser MCP server. */
+  browserServer?: () => Promise<unknown>;
+  /** Tools Claude may use without asking. */
+  autoAllowTools?: string[];
+  additionalDirectories: string[];
+  sdkSessionId: string | null;
+  /** CLAUDE_CONFIG_DIR of the profile; transcripts live under <configDir>/projects. */
+  configDir: string;
+  /** Includes the new user prompt. Chat runtimes need it; Claude resumes via sdkSessionId. */
+  history: SessionMessage[];
+  /** Resolved lazily: the clean env for the Claude Code process. */
+  env: () => Promise<Record<string, string>>;
+  /** When present the runtime may keep its process alive between turns (background tasks); absent means one-shot. */
+  host?: SessionHost;
+}
+
+/** Session-level callbacks that outlive a single turn. */
+export interface SessionHost {
+  /** Upsert of a subagent/background task. */
+  task(t: AgentTask): void;
+  /** A subagent part that arrived outside a turn (background agent). */
+  part(p: MessagePart): void;
+  /** The process started a turn on its own (e.g. a background task finished and Claude reacts). Null when a turn is already active. */
+  autoTurn(): { sink: TurnSink; signal: AbortSignal; end(err?: unknown): void } | null;
+  /** /goal state changed (null = cleared or met). */
+  goal?(g: { condition: string; iterations: number; lastReason?: string } | null): void;
+  /** Claude Code switched the session model on its own (e.g. fallback after a refusal). Later turns run on `to`. */
+  modelSwitched?(sw: { from: string; to: string; reason: 'refusal'; category?: string | null }): void;
+  /** Controls of the live process (null when it ended). */
+  process(ctl: { stopTask(taskId: string): Promise<void>; close(): void } | null): void;
+}
+
+export interface UsageData {
+  costUsd?: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Context fill after the turn (used = input + cache read + cache write of the last main-thread call). */
+  context?: { used: number; window: number };
+}
+export interface ApprovalRequest {
+  tool: string;
+  input: unknown;
+  suggestions?: unknown[];
+}
+export interface ApprovalDecision {
+  allow: boolean;
+  remember?: 'session';
+  /** Answers to AskUserQuestion / an edited plan: becomes the tool's input. */
+  updatedInput?: Record<string, unknown>;
+}
+
+/** The sessions module turns these callbacks into stored rows and protocol events. */
+export interface TurnSink {
+  /** Streaming chunk of the assistant message `messageId`. */
+  delta(messageId: string, part: 'text' | 'thinking', text: string): void;
+  /** A complete assistant message (id should equal the streamed messageId, if any). */
+  message(parts: MessagePart[], model?: string, id?: string): void;
+  /** tool_use / tool_result part (attached to the current assistant message in history). */
+  tool(part: MessagePart): void;
+  approval(req: ApprovalRequest): Promise<ApprovalDecision>;
+  usage(u: UsageData): void;
+  /** Runtime learned the sdk session id (needed for resume). */
+  sdkSession(id: string): void;
+  /** Latest SDK rate_limit_info (subscription windows). */
+  rateLimit(info: unknown): void;
+  /** Subscription usage limit hit. */
+  limit(message: string): void;
+  /** The models the agent offers on this account, for engines that only tell per session (ACP). */
+  models(options: ModelOption[]): void;
+}
+
+export interface Runtime {
+  /** Resolves when the turn is complete; must stop quickly when `signal` aborts. */
+  run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void>;
+  /** Feeds a message into the running turn; false when that is not possible. A runtime in another process answers with a promise. */
+  inject?(sid: string, prompt: string, images?: ImageData[], messageId?: string): boolean | Promise<boolean>;
+  /** Claude Code only: put the files back as they were at a user message. */
+  rewind?(
+    sid: string,
+    messageId: string,
+    dryRun: boolean,
+  ): Promise<{ canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number }>;
+  /** Claude Code only: MCP servers of the live process. */
+  mcp?(sid: string): Promise<Array<{ name: string; status: string; error?: string; tools?: number }> | null>;
+  /** Claude Code only: every slash command the live process knows (built-ins like /goal, skills, custom). */
+  commands?(sid: string): Promise<Array<{ name: string; description: string; hint?: string }> | null>;
+  mcpToggle?(sid: string, name: string, enabled: boolean): Promise<boolean>;
+  /** Applies to the live process as soon as its engine can, for Claude and a Google permission mode also mid-turn. */
+  configure?(sid: string, c: { model?: string; permissionMode?: PermissionMode }): Promise<void>;
+  /** Ends a session's persistent process, if any. */
+  close?(sid: string): void;
+  closeAll?(): void;
+}
+
+/** Deadline for a run no user can stop, so a client that hangs does not hang the op forever. EZAI_ONE_OFF_TIMEOUT_MS overrides `ms` (tests). */
+export function oneOffDeadline(ms: number): AbortSignal {
+  const v = Number(process.env.EZAI_ONE_OFF_TIMEOUT_MS);
+  return AbortSignal.timeout(Number.isFinite(v) && v > 0 ? v : ms);
+}
