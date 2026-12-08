@@ -1,0 +1,454 @@
+// The WebSocket protocol: frames, scopes and the shapes of each namespace.
+
+export type { EventFrameOf, EventName, EventPayloads } from './events.ts';
+export type { OpName, OpResults } from './ops.ts';
+
+export const PROTOCOL_VERSION = 1;
+
+// frames
+/** Client → server request. Params are always nested under `params` (so ops can take an `id` param). */
+export interface RequestFrame {
+  id: number;
+  op: string;
+  params?: Record<string, unknown>;
+}
+export interface OkFrame {
+  id: number;
+  ok: true;
+  result: unknown;
+}
+export interface ErrFrame {
+  id: number;
+  ok: false;
+  error: ProtoError;
+}
+export interface EventFrame {
+  ev: string;
+  [data: string]: unknown;
+}
+
+export interface ProtoError {
+  code: ErrorCode;
+  message: string;
+  details?: unknown;
+}
+export type ErrorCode =
+  | 'bad_request' // malformed frame / schema violation
+  | 'unauthorized' // not authenticated
+  | 'forbidden' // missing scope / outside fileRoots
+  | 'not_found'
+  | 'conflict'
+  | 'unavailable' // dependency down (ollama, claude binary)
+  | 'limit_reached' // subscription usage limit hit
+  | 'internal';
+
+// WS close codes
+export const CLOSE_AUTH_TIMEOUT_OR_FAILED = 4001;
+export const CLOSE_PROTOCOL_ERROR = 4002;
+
+// auth & scopes
+export const SCOPES = ['admin', 'sessions', 'files', 'models'] as const;
+export type Scope = (typeof SCOPES)[number];
+// First frame from client: { op: 'auth', token }  (no id needed; server replies { ev: 'auth.ok', scopes } or closes 4001)
+
+export interface HelloResult {
+  protocol: number;
+  version: string;
+  /** The git commit the daemon serves, null outside a git checkout. A client that sees it change after a reconnect reloads. */
+  rev: string | null;
+  capabilities: string[];
+}
+
+/** `{}`: the result of an op that only does something. */
+export type Empty = Record<string, never>;
+
+// update (ezAI updating itself from its git checkout)
+/** Everything but 'ok' is a reason ezAI will not update itself, and none of them is an error. */
+export type UpdateState = 'ok' | 'not_git' | 'no_origin' | 'dirty' | 'diverged';
+export interface UpdateCommit {
+  sha: string;
+  subject: string;
+}
+/** How the last update ended: anything but 'updated' means ezAI went back to `from`, or with 'rollback_failed' could not. */
+export type UpdateResult = 'updated' | 'rolled_back' | 'preflight_failed' | 'install_failed' | 'rollback_failed';
+export interface UpdateStatus {
+  state: UpdateState;
+  /** HEAD of the checkout; null when `state` is 'not_git'. */
+  rev: string | null;
+  /** Commits on origin/main that the checkout does not have yet, as of `checkedAt`. */
+  behind: number;
+  /** Those commits, newest first (at most 50). */
+  commits: UpdateCommit[];
+  /** When origin was last asked (ISO); null before the first `update.check`. */
+  checkedAt: string | null;
+  /** True when the daemon runs under the supervisor of `ezai start`, which can restart it and roll back. */
+  supervised: boolean;
+  /** True when an applied update is not fully running yet: restart ezAI by hand. */
+  manualRestart: boolean;
+  /** True while an `update.apply` runs. */
+  applying: boolean;
+  last?: { at: string; from: string; to: string; result: UpdateResult; error?: string };
+}
+/** The steps of `update.apply`, in order; 'rollback' only after a failed 'install' or 'preflight', 'restart' only when the daemon has to restart. */
+export type UpdatePhase = 'fetch' | 'merge' | 'install' | 'preflight' | 'rollback' | 'restart';
+
+// profiles
+export type ProfileType = 'claude' | 'chatgpt' | 'google' | 'ollama';
+export interface Profile {
+  id: string;
+  label: string;
+  type: ProfileType;
+  color: number;
+  isolated?: boolean;
+  hasSecret: boolean; // signed in and usable; never the secret itself
+  images: boolean; // this account's engine takes images attached to a message (false: sessions.create/send refuse them)
+  env?: Record<string, string>; // non-secret env vars added to every Claude Code process of this profile
+  additionalDirectories?: string[]; // extra dirs (inside fileRoots) Claude Code may access
+}
+
+/** Result of `profiles.test`: `detail` says what answered (client version, signed-in account) when ok. */
+export interface ProfileTestResult {
+  ok: boolean;
+  detail?: string;
+  error?: string;
+}
+
+export interface ProviderStatus {
+  type: ProfileType;
+  name: string;
+  installed: boolean;
+  version: string | null;
+  install: string | null; // command the user can run to install the client
+  docs: string;
+  images: boolean; // accounts of this provider take images attached to a message
+}
+
+/** `group` separates the live list of supportedModels() from the fixed catalogue. */
+export interface ModelOption {
+  id: string;
+  label: string;
+  profileType: ProfileType;
+  local?: boolean;
+  group?: string;
+  description?: string;
+  contextWindow?: number;
+}
+
+/** One subscription window of a profile, from the latest rate_limit_event. */
+export interface LimitWindow {
+  key: string; // five_hour | seven_day | seven_day_opus | seven_day_sonnet | overage | …
+  utilization: number | null; // 0..1
+  resetsAt: string | null; // ISO
+  status: 'allowed' | 'allowed_warning' | 'rejected' | string;
+  updatedAt: string; // ISO
+  overageStatus?: string | null;
+  overageResetsAt?: string | null;
+  isUsingOverage?: boolean | null;
+}
+export interface ProfileLimits {
+  profileId: string;
+  windows: LimitWindow[];
+}
+export interface McpServerInfo {
+  name: string;
+  status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | string;
+  error?: string;
+  serverInfo?: { name: string; version: string };
+  toolCount?: number;
+}
+
+// sessions
+export type SessionKind = 'code' | 'chat'; // code = Claude Code (tools); chat = direct Ollama chat
+export type PermissionMode = 'ask' | 'accept-edits' | 'plan' | 'bypass';
+export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'accept-edits', 'plan', 'bypass'];
+export type Effort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const EFFORTS: readonly Effort[] = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+export type SessionStatus = 'idle' | 'running' | 'waiting_approval' | 'limit_reached' | 'error' | 'done';
+
+export interface SessionInfo {
+  id: string;
+  kind: SessionKind;
+  profileId: string;
+  model: string;
+  cwd: string | null;
+  title: string;
+  status: SessionStatus;
+  permissionMode: PermissionMode;
+  turnPermissionMode?: PermissionMode; // the running turn keeps this mode to its end: ChatGPT takes a new mode with the next message
+  createdAt: string;
+  updatedAt: string;
+  parentId?: string | null;
+  transferredFrom?: string | null;
+  background?: boolean;
+  effort: Effort; // SDK option `effort` ('default' = not set)
+  archived?: boolean; // hidden from the sidebar's main list
+  browser: boolean; // side browser available to Claude: always true for code sessions
+  context?: ContextFill | null; // context fill after the last turn
+}
+export interface ContextFill {
+  used: number;
+  window: number;
+}
+
+/** parentToolUseId: set on parts produced inside a subagent (the Task/Agent tool_use that started it). */
+export type MessagePart =
+  | { type: 'text'; text: string; parentToolUseId?: string }
+  | { type: 'thinking'; text: string; parentToolUseId?: string }
+  | { type: 'tool_use'; toolUseId: string; name: string; input: unknown; parentToolUseId?: string }
+  | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean; images?: ImageData[]; parentToolUseId?: string }
+  | ({ type: 'image'; parentToolUseId?: string } & ImageData);
+
+/** An image as base64 (pasted by the user, or returned by a tool such as a screenshot). */
+export interface ImageData {
+  mediaType: string;
+  data: string;
+}
+
+/** A subagent or background task of a Claude Code session; it lives as long as the session's Claude Code process. */
+export type AgentTaskStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped' | 'paused';
+export interface AgentTask {
+  id: string;
+  /** SDK task_type, e.g. 'local_bash', 'local_agent', 'monitor'; 'agent' when only a subagent_type is known. */
+  type: string;
+  description: string;
+  status: AgentTaskStatus;
+  background: boolean;
+  toolUseId?: string;
+  subagentType?: string;
+  summary?: string;
+  lastTool?: string;
+  tokens?: number;
+  toolUses?: number;
+  durationMs?: number;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface SessionMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  parts: MessagePart[];
+  createdAt: string;
+  model?: string;
+}
+
+/**
+ * What "allow for this session" would remember for a request: that exact `command`, a read-only `program` with any
+ * arguments, the `path` of the working folder (file tools), a site's `origin`, or the whole `tool` by name.
+ */
+export interface ApprovalRule {
+  kind: 'command' | 'program' | 'origin' | 'tool' | 'path';
+  label: string;
+}
+/** A tool call waiting for the user's answer (sessions.get → pendingApprovals, event session.approval). */
+export interface PendingApproval {
+  aid: string;
+  tool: string;
+  /** The tool's arguments; their shape depends on the tool (an object for every Claude Code tool). */
+  input: unknown;
+  /** Permission updates the engine proposes; opaque to clients, and the daemon never applies them. */
+  suggestions?: unknown[];
+  /** Null when "allow for this session" would remember nothing, so only a one-off answer is offered. */
+  remember: ApprovalRule | null;
+  /** The page a browser tool that loads a URL opens, as the daemon reads its input (a search becomes a search URL). */
+  url?: string;
+}
+/** The /goal a Claude Code session works towards. */
+export interface SessionGoal {
+  condition: string;
+  iterations: number;
+  lastReason?: string;
+}
+export interface SessionDetail {
+  session: SessionInfo;
+  messages: SessionMessage[];
+  pendingApprovals: PendingApproval[];
+  tasks: AgentTask[];
+  /** True while the session's Claude Code process is alive. */
+  process: boolean;
+  goal: SessionGoal | null;
+}
+/** A slash command or skill of a session (`sessions.commands`). */
+export interface CommandInfo {
+  name: string;
+  description: string;
+  kind: 'command' | 'skill';
+  hint?: string;
+}
+/** Result of `sessions.rewind`; the counts are only there when Claude Code reports them. */
+export interface RewindResult {
+  canRewind: boolean;
+  error?: string;
+  filesChanged?: string[];
+  insertions?: number;
+  deletions?: number;
+}
+/** An MCP server of a session's live Claude Code process (`sessions.mcp`); `tools` is how many tools it offers. */
+export interface SessionMcpServer {
+  name: string;
+  status: string;
+  error?: string;
+  tools?: number;
+}
+export interface SessionUsage {
+  sid: string;
+  profileId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd?: number;
+  context?: ContextFill;
+}
+
+// files
+export interface FileEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'dir' | 'symlink';
+  size: number;
+  mtime: string;
+  /** Symlinks only: whether the link points at a directory (false when the target is gone or outside the roots). */
+  isDir?: boolean;
+}
+/** Result of `files.read`: `content` is absent for binaries that are not images (and for truncated images). */
+export interface FileReadResult {
+  content?: string;
+  encoding: 'utf8' | 'base64';
+  size: number;
+  mime: string;
+  truncated: boolean;
+}
+
+// models (ollama)
+export interface LocalModel {
+  name: string;
+  size: number;
+  family?: string;
+  parameterSize?: string;
+  quantization?: string;
+  modifiedAt?: string;
+  loaded?: boolean;
+  capabilities?: string[];
+}
+/** Result of `models.ollamaStatus`; `setting` is true while models.ollamaSetup is still at work. */
+export interface OllamaStatusResult {
+  installed: boolean;
+  brew: boolean;
+  running: boolean;
+  setting: boolean;
+}
+/** Payload of `models.pull`: progress of one download; the last one has `done: true` (and `error` when it failed). */
+export interface ModelPullProgress {
+  name: string;
+  status: string;
+  completed?: number;
+  total?: number;
+  done: boolean;
+  error?: string;
+}
+
+// usage
+export interface SystemStats {
+  at: string;
+  cpu: number;
+  cores: number;
+  load: number;
+  memTotal: number;
+  memUsed: number;
+  daemonRss: number;
+  host: string;
+  platform: string;
+}
+export interface UsageRow {
+  key: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  turns: number;
+}
+
+// routines & tasks
+export interface Routine {
+  id: string;
+  name: string;
+  cron: string;
+  enabled: boolean;
+  profileId: string;
+  model?: string;
+  cwd?: string;
+  prompt: string;
+  permissionMode: PermissionMode;
+  concurrency: 'skip' | 'queue';
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+}
+export interface TaskInfo {
+  id: string;
+  sessionId: string;
+  routineId?: string | null;
+  agentId?: string;
+  status: 'queued' | 'running' | 'done' | 'error';
+  startedAt?: string;
+  endedAt?: string;
+  summary?: string;
+}
+
+// audit
+export interface AuditEntry {
+  id: number;
+  at: string;
+  clientId: string;
+  op: string;
+  profileId?: string | null;
+  summary: string;
+}
+
+// agents
+// An agent is a standing worker that runs its jobs one at a time as background sessions; a finished job waits for review.
+export interface Agent {
+  id: string;
+  name: string;
+  role: string;
+  instructions: string;
+  profileId: string;
+  model?: string;
+  cwd?: string;
+  permissionMode: PermissionMode;
+  paused: boolean;
+  status: 'idle' | 'working' | 'paused';
+  open: number;
+  createdAt: string;
+}
+export interface AgentJob {
+  id: string;
+  agentId: string;
+  title: string;
+  description: string;
+  status: 'todo' | 'running' | 'review' | 'done' | 'error';
+  feedback?: string;
+  sessionId?: string;
+  result?: string;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+}
+
+// themes, store, settings
+export interface ThemeMeta {
+  id: string;
+  name: string;
+  mode: 'dark' | 'light';
+  extends?: string;
+}
+export interface Theme extends ThemeMeta {
+  tokens: Record<string, string>;
+  css?: string;
+}
+export interface Settings {
+  language: 'nl' | 'en';
+  theme: string;
+  approvalTimeoutSec?: number | null;
+}

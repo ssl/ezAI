@@ -1,0 +1,84 @@
+// Every event the daemon sends and what it carries besides `ev`.
+import type {
+  Agent,
+  AgentJob,
+  AgentTask,
+  ErrorCode,
+  MessagePart,
+  ModelPullProgress,
+  PendingApproval,
+  Profile,
+  ProfileLimits,
+  Routine,
+  Scope,
+  SessionGoal,
+  SessionInfo,
+  SessionMessage,
+  SessionUsage,
+  Settings,
+  TaskInfo,
+  UpdatePhase,
+  UpdateStatus,
+} from './index.ts';
+
+export interface EventPayloads {
+  // connection (sent to one client, by the server itself)
+  /** The answer to the auth frame. */
+  'auth.ok': { scopes: Scope[]; clientId: string };
+  /** A frame after auth that is not a request (no numeric id or no op). */
+  error: { message: string };
+
+  // profiles
+  'profile.limits': ProfileLimits;
+  'profile.updated': { profile: Profile };
+  'profiles.changed': { profiles: Profile[] };
+  /** End of a `profiles.login` sign-in; only the client that started it gets this. */
+  'profiles.login': { id: string; ok: boolean; error?: string };
+
+  // sessions
+  'session.updated': { session: SessionInfo };
+  'session.deleted': { id: string };
+  'session.message': { sid: string; message: SessionMessage };
+  'session.delta': { sid: string; messageId: string; part: 'text' | 'thinking'; text: string };
+  'session.tool': { sid: string; part: MessagePart };
+  'session.task': { sid: string; task: AgentTask };
+  'session.goal': { sid: string; goal: SessionGoal | null };
+  'session.model': { sid: string; from: string; to: string; reason: 'refusal'; category: string | null };
+  'session.process': { sid: string; alive: boolean };
+  'session.approval': { sid: string } & PendingApproval;
+  'session.usage': SessionUsage;
+  'session.error': { sid: string; code: ErrorCode; message: string };
+
+  // side browser (the desktop app owns the views)
+  'browser.wantPane': { sid: string };
+  'browser.wantTab': { sid: string; tabId: string };
+  'browser.wantClose': { sid: string; tabId: string };
+  'browser.active': { sid: string; tabId: string };
+
+  // models (scope models)
+  'models.pull': ModelPullProgress;
+  'models.setup': { line: string; done: boolean; error?: string };
+
+  // routines, tasks, agents
+  'routine.updated': { routine: Routine };
+  'routine.deleted': { id: string };
+  'task.updated': { task: TaskInfo };
+  'task.done': { task: TaskInfo };
+  'agent.updated': { agent: Agent };
+  'agent.deleted': { id: string };
+  'agent.job': { job: AgentJob };
+  'agent.jobDeleted': { id: string; agentId: string };
+
+  // settings
+  'settings.updated': { settings: Settings };
+
+  // update
+  /** A step of a running `update.apply` begins; `message` is detail for a log line (e.g. why a rollback started). */
+  'update.progress': { phase: UpdatePhase; message?: string };
+  /** With `daemon` true the daemon restarts and the client waits for its reconnect before it reloads. */
+  'update.applied': { rev: string; web: boolean; desktop: boolean; daemon: boolean };
+  /** A check the daemon ran on its own found something else than before (an update came in, or the checkout changed). */
+  'update.status': UpdateStatus;
+}
+export type EventName = keyof EventPayloads;
+export type EventFrameOf<K extends EventName> = { ev: K } & EventPayloads[K];

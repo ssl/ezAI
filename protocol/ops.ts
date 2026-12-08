@@ -1,0 +1,149 @@
+// What every op of the daemon answers with; params are validated at runtime by the schema next to each handler.
+import type {
+  Agent,
+  AgentJob,
+  AuditEntry,
+  CommandInfo,
+  Empty,
+  FileEntry,
+  FileReadResult,
+  HelloResult,
+  LocalModel,
+  McpServerInfo,
+  ModelOption,
+  OllamaStatusResult,
+  Profile,
+  ProfileLimits,
+  ProfileTestResult,
+  ProviderStatus,
+  RewindResult,
+  Routine,
+  SessionDetail,
+  SessionInfo,
+  SessionMcpServer,
+  Settings,
+  SystemStats,
+  TaskInfo,
+  Theme,
+  ThemeMeta,
+  UpdateStatus,
+  UsageRow,
+} from './index.ts';
+
+export interface OpResults {
+  /** Answered by the server itself, not a registered op. */
+  hello: HelloResult;
+
+  'agents.create': Agent;
+  'agents.delete': Empty;
+  'agents.jobCreate': AgentJob;
+  'agents.jobDecide': AgentJob;
+  'agents.jobDelete': Empty;
+  'agents.jobRetry': AgentJob;
+  'agents.jobs': AgentJob[];
+  'agents.list': Agent[];
+  'agents.update': Agent;
+
+  'audit.list': AuditEntry[];
+
+  'browser.activate': Empty;
+  'browser.bind': { url: string; tabId: string };
+  'browser.close': Empty;
+  'browser.hello': Empty;
+  'browser.unbind': Empty;
+
+  'files.delete': { trashedTo: string };
+  'files.list': FileEntry[];
+  'files.mkdir': Empty;
+  'files.preview': { url: string };
+  /** `mtime` is the version read (pass it to `files.write` as `expectedMtime`); `writable` is false for a file the daemon may not write. */
+  'files.read': FileReadResult & { mtime: string; writable: boolean };
+  'files.rename': Empty;
+  /** The real file behind a path from a chat, and how to show it: `text` is edited, `html`, `image` and `pdf` are previewed. */
+  'files.resolve': { path: string; kind: 'text' | 'html' | 'image' | 'pdf' | 'binary'; size: number; mtime: string };
+  'files.roots': string[];
+  'files.stat': FileEntry;
+  /** `size` is the number of bytes written, `mtime` the new version of the file. */
+  'files.write': { size: number; mtime: string };
+
+  'models.claude': ModelOption[];
+  'models.delete': Empty;
+  'models.list': LocalModel[];
+  'models.ollamaSetup': Empty;
+  'models.ollamaStatus': OllamaStatusResult;
+  'models.ps': LocalModel[];
+  'models.pull': Empty;
+  'models.unload': Empty;
+
+  'profiles.add': Profile;
+  'profiles.get': Profile;
+  'profiles.limits': ProfileLimits[];
+  'profiles.linkCancel': Empty;
+  'profiles.linkFinish': Profile;
+  'profiles.linkStart': { flowId: string; url: string };
+  'profiles.list': Profile[];
+  /** `url` is the sign-in link when the client hands one out (ChatGPT); Google opens the browser itself. */
+  'profiles.login': { url?: string };
+  'profiles.loginCancel': Empty;
+  'profiles.mcp': McpServerInfo[];
+  'profiles.models': ModelOption[];
+  'profiles.providers': ProviderStatus[];
+  'profiles.refreshLimits': ProfileLimits;
+  'profiles.remove': Empty;
+  'profiles.setToken': Profile;
+  'profiles.test': ProfileTestResult;
+  'profiles.update': Profile;
+
+  'routines.create': Routine;
+  'routines.delete': Empty;
+  'routines.list': Routine[];
+  /** `skipped`: the routine is already running and its concurrency is 'skip'. */
+  'routines.run': TaskInfo | { skipped: true };
+  'routines.update': Routine;
+
+  'sessions.approve': Empty;
+  'sessions.close': Empty;
+  'sessions.commands': { commands: CommandInfo[] };
+  'sessions.create': SessionInfo;
+  'sessions.delete': Empty;
+  'sessions.files': { files: string[] };
+  'sessions.get': SessionDetail;
+  'sessions.handover': SessionInfo;
+  'sessions.interrupt': Empty;
+  'sessions.list': SessionInfo[];
+  /** `alive` is false (and `servers` empty) when the session has no live Claude Code process. */
+  'sessions.mcp': { alive: boolean; servers: SessionMcpServer[] };
+  'sessions.mcpToggle': Empty;
+  'sessions.rewind': RewindResult;
+  'sessions.send': Empty;
+  'sessions.stopTask': Empty;
+  'sessions.transfer': SessionInfo;
+  'sessions.update': SessionInfo;
+
+  'settings.get': Settings;
+  'settings.update': Settings;
+
+  'store.delete': Empty;
+  /** `value` is whatever JSON was stored under the key; null when there is none. */
+  'store.get': { value: unknown };
+  'store.list': string[];
+  'store.set': Empty;
+
+  'system.stats': SystemStats;
+
+  'tasks.get': TaskInfo;
+  'tasks.list': TaskInfo[];
+  'tasks.start': TaskInfo;
+
+  'themes.get': Theme;
+  'themes.list': ThemeMeta[];
+
+  /** Resolves when the update is done, or right before the daemon restarts (then `update.applied` has `daemon: true`). */
+  'update.apply': UpdateStatus;
+  /** Asks origin first (`git fetch origin main`). */
+  'update.check': UpdateStatus;
+  'update.status': UpdateStatus;
+
+  'usage.summary': UsageRow[];
+}
+export type OpName = keyof OpResults;
