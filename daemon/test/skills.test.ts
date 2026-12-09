@@ -353,6 +353,19 @@ test('a removed account leaves every scope; Claude Code sessions see their skill
   await clear();
 });
 
+test('sessions.commands lists the skills of an account added after them', async () => {
+  await clear();
+  await c.request('skills.create', { name: 'before-account', description: 'x' });
+  const p = await c.request('profiles.add', { type: 'chatgpt', label: 'later' });
+  try {
+    const { commands } = await c.request('sessions.commands', { profileId: p.id });
+    assert.ok(commands.some((x) => x.name === 'before-account' && x.kind === 'skill'));
+  } finally {
+    await c.request('profiles.remove', { id: p.id });
+    await clear();
+  }
+});
+
 test('codexSkillArgs: one -c override with a path selector per skill', () => {
   assert.deepEqual(codexSkillArgs(undefined), []);
   assert.deepEqual(codexSkillArgs([]), []);
@@ -366,12 +379,13 @@ test('Codex: CODEX_HOME/skills has the account skills, the others are switched o
   const t = await startTestDaemon();
   const cc = await connect(t);
   try {
+    const g = await cc.request('profiles.add', { type: 'google', label: 'google' });
+    await cc.request('skills.create', { name: 'not-mine', description: 'x', scope: [g.id] });
+    await cc.request('skills.create', { name: 'mine', description: 'x' });
+    // added after the skills: the turn links them
     const p = await cc.request('profiles.add', { type: 'chatgpt', label: 'chatgpt' });
     await cc.request('profiles.login', { id: p.id });
     await cc.waitEvent('profiles.login', (e) => e.id === p.id && e.ok);
-    const g = await cc.request('profiles.add', { type: 'google', label: 'google' });
-    await cc.request('skills.create', { name: 'mine', description: 'x' });
-    await cc.request('skills.create', { name: 'not-mine', description: 'x', scope: [g.id] });
     const s = await cc.request('sessions.create', { kind: 'code', profileId: p.id, prompt: '[skills]' });
     await done(t, s.id);
     const report = JSON.parse(lastText((await cc.request('sessions.get', { id: s.id })).messages));
