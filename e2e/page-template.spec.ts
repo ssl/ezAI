@@ -39,9 +39,9 @@ test('New sits on the template, no shell title above its own', async ({ page }) 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
 });
 
-test('Files keeps its own layout: the shell title, the tree and the editor pane side by side', async ({ page }) => {
+test('Files keeps its own layout: no title, the tree and the editor pane side by side', async ({ page }) => {
   await page.goto('/#/files');
-  await expect(page.locator('[data-part="header"]')).toContainText('Files');
+  await expect(page.locator('[data-part="header"]')).toBeHidden();
   await expect(page.locator('[data-part="page"]')).toHaveCount(0);
   await expect(page.locator('[data-part="file-editor"]')).toBeVisible();
   await expect(page.locator('[data-part="editor-placeholder"]')).toBeVisible();

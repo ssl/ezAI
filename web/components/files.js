@@ -20,7 +20,7 @@ const join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
 
 /** @type {View} */
 export function filesView(_params, outlet, ctx) {
-  ctx.setHeader(t('nav.files'));
+  ctx.setHeader('');
   const { client, store } = ctx;
   let alive = true;
   /** @type {string[]} */
