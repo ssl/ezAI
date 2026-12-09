@@ -952,9 +952,7 @@
   border-radius: 20px;
   padding: 4px;
   cursor: text;
-  background: var(--ez-glass);
-  -webkit-backdrop-filter: var(--ez-blur);
-  backdrop-filter: var(--ez-blur);
+  background: var(--ez-glass-solid);
   box-shadow: var(--ez-glass-shadow);
   transition: box-shadow var(--ez-dur) var(--ez-ease);
 }

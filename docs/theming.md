@@ -6,7 +6,7 @@ A theme is a JSON file. Components use only semantic tokens (CSS custom properti
 
 1. **Primitives** (`--ez-gray-*`, `--ez-violet-*`, ...): raw palette values. Optional; a theme may define its own.
 2. **Semantic tokens** (`--ez-bg`, `--ez-text`, `--ez-accent`, ...): what themes set and components use. Listed below.
-3. **Component tokens**: derived values inside `web/styles/*.css` (for example `--ez-fs-*`, `--ez-s*`, `--ez-rail-w`, `--ez-col-w`, `--ez-blur`, `--ez-glass-shadow`). They are computed from layer 2 and are not set by theme files.
+3. **Component tokens**: derived values inside `web/styles/*.css` (for example `--ez-fs-*`, `--ez-s*`, `--ez-rail-w`, `--ez-col-w`, `--ez-blur`, `--ez-glass-shadow`, `--ez-glass-solid`: the glass fill over `bg`, for glass that only lies on the page and so needs no blur). They are computed from layer 2 and are not set by theme files.
 
 Components may use only layer 2 (and the derived layer 3). `web/styles/base.css` declares dark fallbacks for every semantic token on `:root`; the active theme overrides them.
 

@@ -127,6 +127,67 @@ test('the line between chat and browser can be dragged, is remembered and resets
   expect((await boxOf(pane)).width).toBeGreaterThan(before + 20);
 });
 
+test('the rail, tabs and composer lie on the page without a backdrop pass and stay one flat colour after hovers and a pane drag', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await startSession(page, 'glass');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: glass');
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect(page.locator('[data-part="pane-resizer"]')).toBeVisible();
+  for (const link of await page.locator('[data-part="nav-link"]').all()) await link.hover();
+  await page.locator('[data-part="message"]').last().hover();
+  const g = await boxOf(page.locator('[data-part="pane-resizer"]'));
+  await page.mouse.move(g.x + 4, g.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(g.x - 120, g.y + 200, { steps: 6 });
+  await page.mouse.up();
+  await page.mouse.move(700, 300);
+
+  // a backdrop-filter over the flat page adds nothing to see, and Chromium can draw part of it from a stale frame
+  const filters = await page.evaluate(() =>
+    ['sidebar', 'tabs', 'topbar-end', 'composer-box'].map((part) => {
+      const el = document.querySelector(`[data-part="${part}"]`);
+      return `${part}: ${el ? getComputedStyle(el).backdropFilter : 'missing'}`;
+    }),
+  );
+  expect(filters).toEqual(['sidebar: none', 'tabs: none', 'topbar-end: none', 'composer-box: none']);
+
+  // the empty right part of the composer, between its last pill and the send button
+  const box = await boxOf(page.locator('[data-part="composer-box"]'));
+  const left = await page.evaluate(
+    (right) =>
+      Math.max(
+        ...[...document.querySelectorAll('[data-part="composer-row"] > *')]
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width && r.right < right - 60)
+          .map((r) => r.right),
+      ),
+    box.x + box.width,
+  );
+  const clip = { x: left + 12, y: box.y + 8, width: box.x + box.width - 56 - left - 12, height: box.height - 16 };
+  expect(clip.width).toBeGreaterThan(40);
+  const png = (await page.screenshot({ clip })).toString('base64');
+  const spread = await page.evaluate(async (data) => {
+    // the page's CSP does not allow data: URLs to be fetched
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    if (!ctx) throw new Error('no canvas');
+    ctx.drawImage(bitmap, 0, 0);
+    const { data: px, width, height } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    const cols: number[] = [];
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      for (let y = 0; y < height; y++)
+        sum += (px[(y * width + x) * 4] ?? 0) + (px[(y * width + x) * 4 + 1] ?? 0) + (px[(y * width + x) * 4 + 2] ?? 0);
+      cols.push(sum / height / 3);
+    }
+    return Math.max(...cols) - Math.min(...cols);
+  }, png);
+  expect(spread).toBeLessThan(2);
+});
+
 test('bypass: a new chat starts and the mode switches without any confirm dialog', async ({ page }) => {
   let dialogs = 0;
   page.on('dialog', (d) => {

@@ -86,6 +86,10 @@
     0 12px 28px -12px var(--ez-glass-drop);
   --ez-lens-shadow: inset 0 1px 0 var(--ez-glass-spec);
   --ez-blur: blur(20px) saturate(170%);
+  /* glass that only ever lies on the page: the blur of a flat backdrop is the backdrop, and without a
+     backdrop pass Chromium cannot draw part of it from a stale frame (light and dark bands on hover);
+     the chroma stands in for the saturate() of --ez-blur */
+  --ez-glass-solid: linear-gradient(var(--ez-glass), var(--ez-glass)), oklch(from var(--ez-bg) l calc(c * 1.7) h);
   color-scheme: dark;
 }
 :root[data-mode="light"] {
@@ -175,9 +179,7 @@ textarea {
 
 /* glass */
 .ez-glass {
-  background: var(--ez-glass);
-  -webkit-backdrop-filter: var(--ez-blur);
-  backdrop-filter: var(--ez-blur);
+  background: var(--ez-glass-solid);
   box-shadow: var(--ez-glass-shadow);
 }
 .ez-spin {
