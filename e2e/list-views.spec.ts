@@ -686,7 +686,7 @@ test.describe('skills and MCP servers', () => {
   for (const [name, file, view, row] of [
     ['memory', '/components/memory.js', 'memoryView', 'memory-item'],
     ['prompts', '/components/prompts.js', 'promptsView', 'prompt-item'],
-  ]) {
+  ] as const) {
     test(`${name}: a first list that answers after an update does not bring the older list back`, async ({ page }) => {
       const older = name === 'memory' ? { id: 'b1', title: 'Old', text: 'one', enabled: true, scope: 'all' } : PROMPT;
       const newer = { ...older, id: 'newer' };
