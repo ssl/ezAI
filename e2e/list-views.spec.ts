@@ -834,6 +834,42 @@ test.describe('edit sheet', () => {
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
+  test('Escape, the close button and a click beside the sheet wait for a save on its way', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [PROMPT] }], 'prompts.update': [{ hold: true }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    const sheet = page.locator('[data-part="sheet"]');
+    const dialog = page.locator('dialog[open]');
+    const editAndSave = async (n: number) => {
+      if (!(await sheet.count())) await part(page, 'prompt-edit').click();
+      await page.locator('[data-part="prompt-text-input"]').fill(`Review this ${n}`);
+      await page.locator('[data-part="prompt-save"]').click();
+      await expect.poll(() => calls(page, 'prompts.update')).toHaveLength(n);
+    };
+
+    await editAndSave(1);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await release(page, 'prompts.update', { error: 'disk full' });
+    await expect(page.locator('[data-part="sheet-msg"]')).toHaveText('disk full');
+    await expect(dialog).toHaveCount(1);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(sheet).toHaveCount(1);
+
+    await editAndSave(2);
+    await page.locator('[data-part="sheet-close"]').click();
+    await expect(dialog).toHaveCount(0);
+    await release(page, 'prompts.update', { value: { ...PROMPT, text: 'Review this 2' } });
+    await expect(sheet).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+
+    await editAndSave(3);
+    await page.locator('[data-part="sheet-scrim"]').click({ position: { x: 10, y: 10 } });
+    await expect(dialog).toHaveCount(0);
+    await release(page, 'prompts.update', { value: { ...PROMPT, text: 'Review this 3' } });
+    await expect(sheet).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+  });
+
   test('"Only these accounts" with none ticked asks for an account and sends nothing', async ({ page }) => {
     await lab(page, { 'prompts.list': [{ value: [] }] });
     await mount(page, '/components/prompts.js', 'promptsView');
