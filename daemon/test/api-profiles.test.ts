@@ -52,8 +52,13 @@ test('the preset list carries no internal fields', async () => {
     codeBaseUrl: 'https://openrouter.ai/api',
     needsKey: true,
     local: false,
+    thinkingSwitch: false,
     docs: 'https://openrouter.ai/docs',
   });
+  assert.deepEqual(
+    presets.filter((p) => p.thinkingSwitch).map((p) => p.id),
+    ['vllm', 'custom'],
+  );
   const api = (await c.request('profiles.providers')).find((p) => p.type === 'api');
   assert.deepEqual(api, { type: 'api', name: 'API', installed: true, version: null, install: null, docs: '', images: true });
 });
@@ -155,6 +160,41 @@ test('update: endpoints and models of API accounts only, a new URL counts as new
   await c.request('profiles.update', { id: 'studio', wireApi: 'responses' });
   assert.equal(td.app.service('profiles').defaultModel('studio', 'code'), 'qwen');
   await c.request('profiles.update', { id: 'studio', wireApi: 'chat' });
+});
+
+test('images and thinking: set at creation, changed and reset, thinking only where the server takes it', async () => {
+  const p = await c.request('profiles.addApi', {
+    preset: 'vllm',
+    label: 'Qwen',
+    images: true,
+    thinking: false,
+  });
+  assert.deepEqual([p.api?.images, p.api?.thinking, p.kinds.chat.images], [true, false, true]);
+  const profiles = td.app.service('profiles');
+  assert.equal((await profiles.apiTarget('qwen', 'any')).thinking, false);
+  assert.equal((await profiles.apiTarget('qwen', 'any')).images, true);
+
+  const back = await c.request('profiles.update', { id: 'qwen', images: null, thinking: true });
+  assert.deepEqual([back.api?.images, back.api?.thinking, back.kinds.chat.images], [undefined, undefined, false]);
+  assert.equal((await profiles.apiTarget('qwen', 'any')).thinking, undefined);
+  const cfg = JSON.parse(read('config.json')).profiles.find((x: { id: string }) => x.id === 'qwen');
+  assert.deepEqual([cfg.images, cfg.thinking], [undefined, undefined]);
+  // a field left out keeps its value
+  await c.request('profiles.update', { id: 'qwen', images: false });
+  assert.equal((await c.request('profiles.update', { id: 'qwen', models: ['m'] })).api?.images, false);
+
+  for (const params of [
+    { id: 'router', thinking: false },
+    { id: 'claude-api', thinking: false },
+    { id: 'local', images: true },
+  ])
+    assert.equal((await c.raw('profiles.update', params)).error?.code, 'bad_request', JSON.stringify(params));
+  assert.equal((await c.raw('profiles.addApi', { preset: 'openai', label: 'X', key: KEY, thinking: false })).error?.code, 'bad_request');
+  const custom = { preset: 'custom', label: 'Y', baseUrl: 'http://127.0.0.1:9/v1', thinking: false } as const;
+  assert.equal((await c.raw('profiles.addApi', { ...custom, protocol: 'anthropic' })).error?.code, 'bad_request');
+  assert.equal((await c.request('profiles.addApi', { ...custom, protocol: 'openai' })).api?.thinking, false);
+  await c.request('profiles.remove', { id: 'y' });
+  await c.request('profiles.remove', { id: 'qwen' });
 });
 
 test('probeApi checks its input before it asks the provider', async () => {

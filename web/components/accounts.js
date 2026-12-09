@@ -7,6 +7,7 @@ import { errText } from '../core/errors.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
+import { apiChoiceFields } from './profile-editor.js';
 
 /** @type {ProfileType[]} */
 const TYPES = ['claude', 'chatgpt', 'google', 'ollama', 'api'];
@@ -532,14 +533,16 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
           maxlength: '4096',
         });
     const models = h('p', { class: 'ez-faint', 'data-part': 'api-models', 'aria-live': 'polite' });
-    const advanced = codeBaseUrl
-      ? h(
-          'details',
-          { 'data-part': 'api-advanced' },
-          h('summary', {}, t('accounts.api.advanced')),
-          field(t('accounts.api.codeBaseUrl'), codeBaseUrl),
-        )
-      : null;
+    const choices = apiChoiceFields((k) => `acc-api-${k}`, {}, preset.thinkingSwitch);
+    // only Chat Completions carries the thinking switch
+    protocol?.addEventListener('change', () => choices.showThinking(protocol.value === 'openai'));
+    const advanced = h(
+      'details',
+      { 'data-part': 'api-advanced' },
+      h('summary', {}, t('accounts.api.advanced')),
+      codeBaseUrl ? field(t('accounts.api.codeBaseUrl'), codeBaseUrl) : null,
+      ...choices.nodes,
+    );
 
     /** The settings both the probe and the save send; throws when something required is missing. */
     const settings = () => {
@@ -554,12 +557,15 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         throw new Error(t('accounts.api.keyRequired'));
       }
       const code = codeBaseUrl?.value.trim();
+      const { images, thinking } = choices.value();
       return {
         preset: preset.id,
         baseUrl: url,
         ...(protocol ? { protocol: protocol.value } : {}),
         ...(code ? { codeBaseUrl: code } : {}),
         ...(k ? { key: k } : {}),
+        ...(images !== null ? { images } : {}),
+        ...(thinking === false ? { thinking } : {}),
       };
     };
     const probe = h(
@@ -571,7 +577,9 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         onclick: async () => {
           let body;
           try {
-            body = settings();
+            // the probe only lists models
+            const { images: _images, thinking: _thinking, ...rest } = settings();
+            body = rest;
           } catch (e) {
             return say(/** @type {Error} */ (e).message, true);
           }

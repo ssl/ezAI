@@ -37,6 +37,7 @@ const openai = (
     codeBaseUrl: baseUrl,
     needsKey: true,
     local: false,
+    thinkingSwitch: false,
     auth: 'bearer',
     maxTokens: MAX_TOKENS,
     ...o,
@@ -55,6 +56,7 @@ export const API_PRESETS: readonly ApiPresetDef[] = [
     codeBaseUrl: 'https://api.anthropic.com',
     needsKey: true,
     local: false,
+    thinkingSwitch: false,
     docs: 'https://docs.claude.com/en/api/overview',
     auth: 'x-api-key',
     images: true,
@@ -92,12 +94,18 @@ export const API_PRESETS: readonly ApiPresetDef[] = [
   openai('vllm', 'vLLM / llama.cpp', 'http://127.0.0.1:8000/v1', {
     needsKey: false,
     local: true,
+    thinkingSwitch: true,
     docs: 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html',
     images: false,
   }),
   // protocol, base URL and wire API come from the user; the key is optional
-  openai('custom', 'Custom', '', { needsKey: false, auth: 'x-api-key', docs: '', images: false }),
+  openai('custom', 'Custom', '', { needsKey: false, thinkingSwitch: true, auth: 'x-api-key', docs: '', images: false }),
 ];
+
+/** Whether thinking can be switched off for chat: the server takes `chat_template_kwargs`, which only Chat Completions carries. */
+export function hasThinkingSwitch(preset: ApiPresetId, protocol: ApiProtocol): boolean {
+  return presetOf(preset).thinkingSwitch && protocol === 'openai';
+}
 
 export function presetOf(id: ApiPresetId): ApiPresetDef {
   const def = API_PRESETS.find((p) => p.id === id);
@@ -157,6 +165,8 @@ export interface ApiTarget {
   auth: ApiAuth;
   images: boolean;
   maxTokens: number;
+  /** false: ask the server's chat template for no thinking. */
+  thinking?: boolean;
 }
 
 /** openai: `${base}/${path}`; anthropic: `${base}/v1/${path}` */

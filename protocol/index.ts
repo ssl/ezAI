@@ -123,6 +123,8 @@ export interface ApiPreset {
   wireApi?: CodexWireApi; // codeProtocol 'openai' only
   needsKey: boolean;
   local: boolean;
+  /** The server reads `chat_template_kwargs`, so chat can ask for no thinking (vLLM, llama.cpp; custom on OpenAI). */
+  thinkingSwitch: boolean;
   docs: string;
 }
 /** The non-secret settings of an api profile. */
@@ -134,6 +136,10 @@ export interface ApiSettings {
   codeBaseUrl: string;
   wireApi?: CodexWireApi;
   models: string[]; // added by hand
+  /** Set by the user: the account's models take images, or not, whatever the model list says. */
+  images?: boolean;
+  /** false: chat asks the server for no thinking (`chat_template_kwargs.enable_thinking`); only where the preset has a thinking switch. */
+  thinking?: boolean;
   /** Whether a key is stored, also for providers where it is optional. */
   keyStored: boolean;
 }
