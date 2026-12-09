@@ -150,10 +150,12 @@ export function emptyState(text, { key = null, actions = [] } = {}) {
 }
 
 /**
- * The switch that leads a row. It flips at once and flips back when the request fails.
+ * The switch that leads a row. It flips at once, and when the request fails it shows what the daemon last accepted.
  * @param {{ part: string, label: string, checked: boolean, toggle: (on: boolean) => Promise<unknown>, fail: (e: unknown) => void }} o
  */
 export function rowSwitch({ part, label, checked, toggle, fail }) {
+  let saved = checked;
+  let last = 0;
   const input = h('input', {
     class: 'ez-switch',
     type: 'checkbox',
@@ -162,10 +164,14 @@ export function rowSwitch({ part, label, checked, toggle, fail }) {
     'aria-label': label,
     checked,
     onchange: async () => {
+      const on = input.checked;
+      const n = ++last;
       try {
-        await toggle(input.checked);
+        await toggle(on);
+        saved = on;
       } catch (e) {
-        input.checked = !input.checked;
+        // a newer flip is still on its way and decides
+        if (n === last) input.checked = saved;
         fail(e);
       }
     },
