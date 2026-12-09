@@ -43,6 +43,7 @@ beforeEach(async () => {
   hub.search = { query: '', skills: [] };
   hub.searchStatus = 200;
   hub.redirect = null;
+  hub.dropped = [];
 });
 
 test('parseSource: GitHub URLs and owner/repo[/path]; anything else is a search', () => {
@@ -234,6 +235,21 @@ test('install: links are left out, a path out of the folder and too many files o
     readdirSync(stagedSkillsDir()).filter((n) => !lstatSync(join(stagedSkillsDir(), n)).isDirectory() || n.startsWith('.')),
     [],
   );
+});
+
+test('install: a failed download stops the running ones at once instead of after their time limit', async () => {
+  hub.repos['acme/stuck'] = {
+    'skills/stuck/SKILL.md': skillMd('stuck'),
+    'skills/stuck/a-slow.bin': { hang: true },
+    'skills/stuck/b-broken.bin': { status: 500 },
+  };
+  const t0 = Date.now();
+  const r = await c.raw('skills.install', { source: 'acme/stuck', skillId: 'stuck' });
+  assert.ok(r.error, 'the install failed');
+  assert.ok(Date.now() - t0 < 5000, `answered after ${Date.now() - t0} ms`);
+  for (const deadline = Date.now() + 2000; !hub.dropped.length && Date.now() < deadline; ) await new Promise((x) => setTimeout(x, 10));
+  assert.deepEqual(hub.dropped, ['skills/stuck/a-slow.bin']);
+  assert.ok(!existsSync(join(stagedSkillsDir(), 'stuck')));
 });
 
 test('no redirect is followed: search, preview and install fail as "could not be reached" and never reach the target', async () => {

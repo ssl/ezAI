@@ -4,8 +4,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { SkillHubUrls } from '../../src/lib/skill-hub.ts';
 
-/** A file's text, or a symbolic link to `link`; `size` overrides what the tree says. */
-export type FakeFile = string | { link: string } | { body: string; size: number };
+/**
+ * A file's text, or a symbolic link to `link`; `size` overrides what the tree says. `status` answers the raw file with that
+ * error, `hang` starts the answer and never ends it.
+ */
+export type FakeFile = string | { link: string } | { body: string; size: number } | { status: number } | { hang: true };
 export interface FakeSkillHub {
   urls: SkillHubUrls;
   /** `source` → path → file. */
@@ -16,6 +19,8 @@ export interface FakeSkillHub {
   /** When set, every request is answered with a 302 to this path of the stand-in. */
   redirect: string | null;
   paths: string[];
+  /** Paths of `hang` files whose request the client closed. */
+  dropped: string[];
   close(): Promise<void>;
 }
 
@@ -28,6 +33,7 @@ export async function startFakeSkillHub(): Promise<FakeSkillHub> {
     searchStatus: 200,
     redirect: null,
     paths: [],
+    dropped: [],
   };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -60,7 +66,7 @@ export async function startFakeSkillHub(): Promise<FakeSkillHub> {
           ? { path, mode: '100644', type: 'blob', size: Buffer.byteLength(f) }
           : 'link' in f
             ? { path, mode: '120000', type: 'blob', size: f.link.length }
-            : { path, mode: '100644', type: 'blob', size: f.size },
+            : { path, mode: '100644', type: 'blob', size: 'size' in f ? f.size : 1 },
       );
       return json(200, { sha: FAKE_REV, tree, truncated: false });
     }
@@ -69,7 +75,12 @@ export async function startFakeSkillHub(): Promise<FakeSkillHub> {
       const path = (m[3] ?? '').split('/').map(decodeURIComponent).join('/');
       const f = m[1] ? hub.repos[m[1]]?.[path] : undefined;
       if (f === undefined) return json(404, {});
+      if (typeof f !== 'string' && 'status' in f) return json(f.status, {});
       res.writeHead(200, { 'content-type': 'text/plain' });
+      if (typeof f !== 'string' && 'hang' in f) {
+        res.on('close', () => hub.dropped.push(path));
+        return res.write('x');
+      }
       return res.end(typeof f === 'string' ? f : 'link' in f ? f.link : f.body);
     }
     json(404, {});
