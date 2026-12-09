@@ -48,7 +48,7 @@ test('speculation rules load no page of another origin ahead, and the tab never 
 
 test('a page that shows another origin without a request the guard saw is taken off it', { timeout: 60_000 }, async (t) => {
   // the test moves the page on once the page ahead was asked for: a timer in the page could fire before its load event, which then never comes
-  const { site, other, hits } = await guardSetup(t, [], (o) => speculating(o));
+  const { site, other, hits } = await guardSetup(t, [], () => ({}));
   // a browser of its own, where preloading is on, to reach what a preloaded page does
   const { chromium } = await import('playwright-core');
   const browser = await chromium.launch({ headless: true });
@@ -57,34 +57,45 @@ test('a page that shows another origin without a request the guard saw is taken 
   const fakeApp = { services: { sessions: { pageAllowed: () => false } } } as unknown as typeof td.app;
   const guard = (await import('../src/modules/browser/guard.ts')).createNavigationGuard(fakeApp);
   const tab = { id: 'h1', desktop: false, page };
-  const goOn = async (p: typeof page, path: string) => {
+  // the rules go in once the page has loaded: Chromium now and then leaves a page ahead unused when the page's own rules come in while it commits
+  const goOn = async (p: typeof page, kind: string, path: string) => {
+    await p.waitForLoadState('load');
+    await p.evaluate(
+      ({ k, url }) => {
+        const rules = document.createElement('script');
+        rules.type = 'speculationrules';
+        rules.textContent = JSON.stringify({ [k]: [{ source: 'list', urls: [url] }] });
+        document.head.append(rules);
+      },
+      { k: kind, url: `${other}${path}` },
+    );
     await until(() => hits.length > 0, 10_000, `${path}: the page ahead asked for`);
     await p.evaluate((to) => {
       location.href = to;
     }, `${other}${path}`);
   };
-  for (const [path, ahead] of [
-    ['/prefetch', '/prefetched'],
-    ['/prerender', '/prerendered'],
+  for (const [kind, ahead] of [
+    ['prefetch', '/prefetched'],
+    ['prerender', '/prerendered'],
   ] as const) {
     hits.length = 0;
     await guard.hold('x', tab, async () => {
       guard.grant(page, site);
-      await page.goto(`${site}${path}`);
+      await page.goto(`${site}/ok`);
     });
-    await goOn(page, ahead);
-    await until(() => page.url() === 'about:blank', 10_000, `${path}: the tab taken off the page`);
-    assert.deepEqual(guard.takeStopped('x'), { held: [], left: [other] }, path);
+    await goOn(page, kind, ahead);
+    await until(() => page.url() === 'about:blank', 10_000, `${kind}: the tab taken off the page`);
+    assert.deepEqual(guard.takeStopped('x'), { held: [], left: [other] }, kind);
   }
   // a window the page opens is closed instead
   hits.length = 0;
   const popup = page.waitForEvent('popup');
   await guard.hold('x', tab, async () => {
     await page.goto(`${site}/ok`);
-    await page.evaluate(() => void window.open('/prefetch'));
+    await page.evaluate(() => void window.open('/ok'));
   });
   const win = await popup;
-  await goOn(win, '/prefetched');
+  await goOn(win, 'prefetch', '/prefetched');
   await until(() => win.isClosed(), 10_000, 'the window closed');
   assert.deepEqual(guard.takeStopped('x'), { held: [], left: [other] });
 });
