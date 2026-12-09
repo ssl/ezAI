@@ -245,7 +245,7 @@ test('an import copies into a hidden folder first, so no scan lists a half-copie
   await clear();
 });
 
-test('configDirFor links nothing; a skill change syncs the links; an unchanged SKILL.md is not read again', async () => {
+test('configDirFor links nothing; a sync with no change links nothing; a skill change syncs the links; an unchanged SKILL.md is not read again', async () => {
   await clear();
   await c.request('skills.create', { name: 'kept', description: 'x', scope: ['a'] });
   const profiles = td.app.service('profiles');
@@ -254,6 +254,8 @@ test('configDirFor links nothing; a skill change syncs the links; an unchanged S
   unlinkSync(link);
   profiles.configDirFor('a');
   assert.ok(!existsSync(link), 'the getter has no side effect');
+  profiles.syncSkills('a');
+  assert.ok(!existsSync(link), 'an unchanged set is not linked again');
   await c.request('skills.create', { name: 'other', description: 'x', scope: ['b'] });
   assert.ok(lstatSync(link).isSymbolicLink(), 'a change links every account again');
 
