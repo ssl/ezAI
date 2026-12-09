@@ -169,6 +169,12 @@ test('on a phone no text field is small enough for iOS to zoom in on it, and not
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX)).toBe('none');
   expect(await page.locator('[data-part="session-list"]').evaluate((el) => getComputedStyle(el).overscrollBehaviorX)).toBe('contain');
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /maximum-scale=1/);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX)).toBe('hidden');
+  const app = await page.locator('[data-part="app"]').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { position: getComputedStyle(el).position, width: r.width, height: r.height };
+  });
+  expect(app).toEqual({ position: 'fixed', width: 390, height: 844 });
 });
 
 test('on a phone the file editor text box and its coloured copy stay the same size, at 16px', async ({ page }) => {

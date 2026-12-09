@@ -880,6 +880,22 @@ kbd {
     font-size: var(--ez-fs-touch);
   }
 }
+/* on a touch screen the app is one fixed layer: nothing outside it, such as a panel past the edge, can pan the page sideways */
+@media (pointer: coarse) {
+  html,
+  body {
+    overflow: hidden;
+  }
+  [data-part="app"] {
+    position: fixed;
+    inset: 0;
+    height: auto;
+  }
+  [data-part="view"] {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+}
 /* a datalist input is a plain field: no native arrow */
 .ez-input::-webkit-calendar-picker-indicator {
   /* biome-ignore lint/complexity/noImportantStyles: the native picker icon cannot be hidden otherwise */
