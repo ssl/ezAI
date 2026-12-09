@@ -47,7 +47,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@playwright/test": "^1.65.2",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "electron": "^45.6.0",
     "typescript": "^7.0.2"
