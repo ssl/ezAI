@@ -658,6 +658,10 @@ input[type="radio"] {
 [data-part="login"] .ez-error {
   margin: 0;
 }
+[data-part="login"] .ez-faint {
+  margin: 0;
+  font-size: var(--ez-fs);
+}
 
 /* pages: one column with a head, rows and an empty state (web/core/page.js) */
 [data-part="page"] {

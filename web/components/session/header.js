@@ -60,7 +60,7 @@ function goalPill(goal) {
   const title = goal.lastReason ? `${goal.condition}\n${goal.lastReason}` : goal.condition;
   return h(
     'span',
-    { class: 'ez-pill', 'data-part': 'session-goal', style: { cursor: 'default' }, title },
+    { class: 'ez-pill', 'data-part': 'session-goal', title },
     icon('flag'),
     h('span', { 'data-part': 'goal-text' }, goal.condition),
     goal.iterations ? h('span', { class: 'ez-faint ez-mono' }, `×${goal.iterations}`) : null,
