@@ -358,7 +358,10 @@ test('after a first attach that failed, a reconnect attaches again at once', asy
   await expect(page.locator('[data-part="browser-link"]')).toBeVisible();
   // from here on only the reconnect's own timer runs, not the pane's next try
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
-  await page.evaluate(() => (window as unknown as { __e2eSockets: { sockets: WebSocket[] } }).__e2eSockets.sockets.at(-1)?.close());
+  type Hooked = { __e2eSockets: { sockets: WebSocket[] } };
+  await page.evaluate(() => (window as unknown as Hooked).__e2eSockets.sockets.at(-1)?.close());
+  // the app sets its timer for the next connection when it hears of the close
+  await expect.poll(() => page.evaluate(() => (window as unknown as Hooked).__e2eSockets.sockets.at(-1)?.readyState)).toBe(3);
   await page.clock.runFor(1_000);
   await expect.poll(starts).toBe(2);
   expect(await calls(page, 'tabs')).toEqual([]);
