@@ -165,6 +165,7 @@ export function createApiAccounts(app: App, profiles: Profiles): ApiAccounts {
         baseUrl,
         key,
         auth: protocol === 'openai' ? 'bearer' : def.auth,
+        // the preset's defaults: for a turn, apiTarget puts in the model's own and the account's images override
         images: def.images,
         maxTokens: def.maxTokens,
         ...(p.thinking === false && hasThinkingSwitch(def.id, protocol) ? { thinking: false } : {}),
