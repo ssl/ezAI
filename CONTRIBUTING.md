@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports, fixes and small features are welcome. For a larger change, open an issue first so the approach can be agreed on. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+Bug reports, fixes and small features are welcome. For a larger change, open an issue first so the approach can be agreed on. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Setup
 
