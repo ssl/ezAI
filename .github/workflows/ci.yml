@@ -19,10 +19,14 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      # push and pull requests run one Linux job; the full matrix with macOS runs on demand
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
-        node: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["24.11.0","24"]' || '["24"]') }}
+        os: [ubuntu-latest]
+        # the oldest Node that package.json allows, and the newest 24
+        node: ["24.11.0", "24"]
+        # macOS is the main platform: the Keychain, launchd and lsof are only tested there
+        include:
+          - os: macos-latest
+            node: "24"
     name: check (${{ matrix.os }}, Node ${{ matrix.node }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
