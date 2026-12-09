@@ -196,7 +196,8 @@ test('models.ollamaSetup starts Ollama with the programs it finds and tells ever
   script('ollama', 'exit 0');
   script(
     'brew',
-    `[ "$1" = list ] && exit 0\n[ -e "${join(bin, 'broken')}" ] && { echo "no such service" >&2; exit 1; }\necho "started for $NONINTERACTIVE"`,
+    // holds the start until the test has seen the setup running
+    `[ "$1" = list ] && exit 0\n[ -e "${join(bin, 'broken')}" ] && { echo "no such service" >&2; exit 1; }\nwhile [ ! -e "${join(bin, 'go')}" ]; do sleep 0.02; done\necho "started for $NONINTERACTIVE"`,
   );
   const path = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${path}`;
@@ -208,6 +209,7 @@ test('models.ollamaSetup starts Ollama with the programs it finds and tells ever
   assert.equal(first.ok, true);
   assert.equal(second.error?.code, 'conflict');
   assert.equal((await c.request('models.ollamaStatus')).setting, true);
+  writeFileSync(join(bin, 'go'), '');
   const lines: string[] = [];
   for (;;) {
     const e = await c.waitEvent('models.setup');

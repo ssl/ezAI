@@ -79,6 +79,9 @@ export function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
+/** A loopback port nothing listens on (1 is privileged), so a test reaches no local model server by accident. */
+export const NO_OLLAMA_URL = 'http://127.0.0.1:1';
+
 let fakes: { chat?: boolean } | undefined;
 
 /** Call at the top of a test file: every daemon startTestDaemon starts from then on runs on the stand-ins in ./fakes. With `chat`, chat sessions echo instead of calling Ollama. */
@@ -113,6 +116,8 @@ export async function startTestDaemon(
   if (!opts.home) {
     config.fileRoots = [home];
     config.claudeConfigDir = join(home, 'claude');
+    // never an Ollama that happens to run on this machine; tests that need one start a stub
+    config.ollamaUrl = NO_OLLAMA_URL;
   }
   configure?.(config);
   saveConfig(config);

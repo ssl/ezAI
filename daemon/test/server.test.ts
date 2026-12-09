@@ -393,8 +393,9 @@ test('ezai open passes the browser a private page that redirects with the token,
   const bin = mkdtempSync(join(tmpdir(), 'ezai-opener-'));
   after(() => rmSync(bin, { recursive: true, force: true }));
   const log = join(bin, 'log');
-  // records its arguments, the page's mode and the page as the browser would read it
-  const opener = `#!/bin/sh\n{ printf '%s\\n' "$*"; stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; cat "$1"; } > '${log}'\n`;
+  const copy = join(bin, 'page');
+  // records its arguments and keeps the page with its mode (cp -p, the same on BSD and GNU), as the browser would read it
+  const opener = `#!/bin/sh\nprintf '%s\\n' "$*" > '${log}'\ncp -p "$1" '${copy}'\n`;
   for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), opener, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
@@ -406,11 +407,11 @@ test('ezai open passes the browser a private page that redirects with the token,
     process.env.PATH = path;
     delete process.env.EZAI_OPEN_PAGE_MS;
   }
-  const [args = '', mode, ...page] = readFileSync(log, 'utf8').split('\n');
+  const args = readFileSync(log, 'utf8').trimEnd();
   assert.ok(!args.includes(td.token), 'the token is on the command line');
   assert.match(args, new RegExp(`^${td.home}/open-[0-9a-f]+\\.html$`));
-  assert.equal(mode, '600');
-  assert.match(page.join('\n'), new RegExp(`url=http://127\\.0\\.0\\.1:${td.port}/#token=${td.token}`));
+  assert.equal(statSync(copy).mode & 0o777, 0o600);
+  assert.match(readFileSync(copy, 'utf8'), new RegExp(`url=http://127\\.0\\.0\\.1:${td.port}/#token=${td.token}`));
   assert.equal(existsSync(args), false);
 });
 
