@@ -268,7 +268,7 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
         lives.set(e.messageId, live);
         append(live.wrap);
       }
-      live.push(e.part, e.text, () => scroll());
+      live.push(e.part, e.text, () => scroll(), e.catchUp);
     },
 
     /** @param {MessagePart} part */

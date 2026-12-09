@@ -43,7 +43,8 @@ export interface EventPayloads {
   'session.updated': { session: SessionInfo };
   'session.deleted': { id: string };
   'session.message': { sid: string; message: SessionMessage };
-  'session.delta': { sid: string; messageId: string; part: 'text' | 'thinking'; text: string };
+  /** `catchUp`: the text so far of a message, for a client that came in late. */
+  'session.delta': { sid: string; messageId: string; part: 'text' | 'thinking'; text: string; catchUp?: boolean };
   'session.tool': { sid: string; part: MessagePart };
   'session.task': { sid: string; task: AgentTask };
   'session.goal': { sid: string; goal: SessionGoal | null };

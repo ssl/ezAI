@@ -125,8 +125,9 @@ export function createLive(id) {
      * @param {'text' | 'thinking'} part
      * @param {string} chunk
      * @param {() => void} [onChange] runs whenever more text is shown
+     * @param {boolean} [atOnce] text that was written before this view came, shown without the pacing
      */
-    push(part, chunk, onChange) {
+    push(part, chunk, onChange, atOnce = false) {
       notify = onChange;
       if (part === 'thinking') {
         if (!chunk) return;
@@ -142,6 +143,11 @@ export function createLive(id) {
           bubble.append(textEl);
         }
         text += chunk;
+        if (atOnce) {
+          shown = text.length;
+          renderMarkdown(textEl, text);
+          onChange?.();
+        }
       }
       kick();
     },

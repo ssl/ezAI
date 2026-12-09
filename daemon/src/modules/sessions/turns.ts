@@ -18,7 +18,7 @@ export function catchUpStream(ctx: SessionsCtx, id: string, client: Client): voi
   if (!open || !hearsSessions(client)) return;
   open.seen.add(client);
   for (const part of ['thinking', 'text'] as const)
-    if (open[part]) ctx.app.emitTo(client, 'session.delta', { sid: id, messageId: open.id, part, text: open[part] });
+    if (open[part]) ctx.app.emitTo(client, 'session.delta', { sid: id, messageId: open.id, part, text: open[part], catchUp: true });
 }
 
 /** Codex gets the mode with turn/start, so a change during a turn waits for the next one. */
