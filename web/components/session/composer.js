@@ -4,6 +4,9 @@ import { elapsed } from '../../core/format.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
 
+/** The Stop the send button turns into ignores a tap this soon after a send. */
+const STOP_AFTER_SEND_MS = 1_000;
+
 /**
  * @typedef {object} ComposerOptions
  * @property {(text: string, images: ImagePayload[]) => boolean | void | Promise<boolean | void>} onSend false puts the text and images back in the field
@@ -146,6 +149,7 @@ export function createComposer({
   );
   const el = h('div', { 'data-part': 'composer' }, suggest, box);
   let running = false;
+  let sentAt = 0;
   /** @type {Profile | null} */
   let account = null;
   /** @type {ModelOption | null} */
@@ -190,6 +194,7 @@ export function createComposer({
   const submit = async () => {
     const text = ta.value.trim();
     if (!text && !extras.hasImages()) return;
+    sentAt = Date.now();
     const sent = extras.takeImages();
     if (text) pushPromptHistory(text);
     hpos = -1;
@@ -221,11 +226,6 @@ export function createComposer({
       onCycleMode?.();
       return;
     }
-    if (e.key === 'Escape' && running) {
-      e.preventDefault();
-      onStop();
-      return;
-    }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
       const hist = readPromptHistory();
       const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0,
@@ -253,8 +253,9 @@ export function createComposer({
     }
   });
   sendBtn.addEventListener('click', () => {
-    if (running && !ta.value.trim() && !extras.hasImages()) onStop();
-    else submit();
+    if (!running || ta.value.trim() || extras.hasImages()) return void submit();
+    // the button turns into Stop under the finger once a message is sent: a second tap right after is not a stop
+    if (Date.now() - sentAt >= STOP_AFTER_SEND_MS) onStop();
   });
   if (draftKey) {
     ta.value = readMessageDraft(draftKey);

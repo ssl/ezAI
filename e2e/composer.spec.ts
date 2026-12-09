@@ -229,3 +229,37 @@ test('unsent text stays in its field when you leave a session or the new-session
   await page.goto(session);
   await expect(ta).toHaveValue('');
 });
+
+test('a turn stops only on purpose: not by Escape, not by a second tap right after a send', async ({ page }) => {
+  await page.addInitScript(() => {
+    const ops: string[] = [];
+    Object.assign(window, { __ops: ops });
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      override send(data: Parameters<WebSocket['send']>[0]) {
+        if (typeof data === 'string') ops.push(JSON.parse(data).op);
+        super.send(data);
+      }
+    };
+  });
+  const interrupts = () =>
+    page.evaluate(() => (window as unknown as { __ops: string[] }).__ops.filter((op) => op === 'sessions.interrupt').length);
+  await page.reload();
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'personal');
+  await setFolder(page, e2eInfo().work);
+  await page.locator('[data-part="ns-prompt"]').fill('[long] keep going');
+  await page.locator('[data-part="ns-submit"]').click();
+  const ta = page.locator('[data-part="composer-input"]');
+  const send = page.locator('[data-part="composer-send"]');
+  await expect(send).toHaveAttribute('data-mode', 'stop');
+  await ta.press('Escape');
+  await ta.fill('and this');
+  await send.click();
+  await expect(send).toHaveAttribute('data-mode', 'stop');
+  await send.click();
+  expect(await interrupts()).toBe(0);
+  await page.waitForTimeout(1_100);
+  await send.click();
+  await expect.poll(interrupts).toBe(1);
+});
