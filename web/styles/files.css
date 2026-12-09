@@ -5,17 +5,6 @@
   height: 100%;
   min-height: 0;
 }
-/* no file open: the tree alone, in the column every page uses */
-[data-part="files-view"]:not([data-open]) {
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-  max-width: calc(var(--ez-page-w) + 2 * (var(--ez-s5) - var(--ez-s3)));
-  margin-inline: auto;
-  padding-inline: calc(var(--ez-s5) - var(--ez-s3));
-}
-[data-part="file-editor"][hidden] {
-  display: none;
-}
 [data-part="file-tree"],
 [data-part="file-editor"] {
   display: flex;
@@ -352,10 +341,6 @@
     grid-template-rows: auto minmax(320px, 1fr);
     height: auto;
     min-height: 100%;
-  }
-  [data-part="files-view"]:not([data-open]) {
-    grid-template-rows: auto;
-    min-height: 0;
   }
   [data-part="file-list"] {
     max-height: 40vh;

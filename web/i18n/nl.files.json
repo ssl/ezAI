@@ -10,6 +10,7 @@
   "dirty": "Niet-opgeslagen wijzigingen",
   "empty": "Deze map is leeg.",
   "noRoots": "Er zijn geen bestandsroots ingesteld.",
+  "selectFile": "Kies een bestand om te bekijken of te bewerken.",
   "promptNewFile": "Naam van het nieuwe bestand",
   "promptNewFolder": "Naam van de nieuwe map",
   "promptRename": "Nieuwe naam",

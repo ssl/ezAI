@@ -1,13 +1,12 @@
 // Every page outside a session follows web/core/page.js: a title without a lead line, the action once, the head in one place.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { login } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-const PAGES = ['files', 'models', 'agents', 'routines', 'usage', 'memory', 'mcp', 'skills', 'prompts', 'settings', 'accounts'];
-const h1Left = async (page: Page) => Math.round((await page.locator('[data-part="page-head"] h1').boundingBox())?.x ?? -1);
+const PAGES = ['models', 'agents', 'routines', 'usage', 'memory', 'mcp', 'skills', 'prompts', 'settings', 'accounts'];
 
 test('a page head holds the title and the actions, no line of prose', async ({ page }) => {
   for (const key of PAGES) {
@@ -34,28 +33,18 @@ test('an empty page shows its main action once: in the head, not again in the em
   }
 });
 
-test('Files and New sit on the template: the title where every page has it, no shell title above it', async ({ page }) => {
-  await page.goto('/#/memory');
-  const left = await h1Left(page);
-  await page.goto('/#/files');
-  expect(await h1Left(page)).toBe(left);
+test('New sits on the template, no shell title above its own', async ({ page }) => {
   await page.goto('/#/new');
   await expect(page.locator('[data-part="header"]')).toBeHidden();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
 });
 
-test('Files: an empty folder says so in the empty state, and the editor pane waits for a file', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('Files keeps its own layout: the shell title, the tree and the editor pane side by side', async ({ page }) => {
   await page.goto('/#/files');
-  await page.locator('[data-part="files-new-folder"]').click();
-  await page.locator('dialog[open] input').fill('template-empty');
-  await page.locator('dialog[open] input').press('Enter');
-  await page.locator('[data-part="file-row"][data-name="template-empty"] [data-part="file-open"]').click();
-  await expect(page.locator('[data-part="page-empty"][data-empty="files"]')).toBeVisible();
-  await expect(page.locator('[data-part="file-editor"]')).toBeHidden();
-  await page.locator('[data-part="files-up"]').click();
-  await page.locator('[data-part="file-row"][data-name="template-empty"] [data-part="file-delete"]').click();
-  await page.locator('dialog[open] [data-part="dialog-confirm"]').click();
+  await expect(page.locator('[data-part="header"]')).toContainText('Files');
+  await expect(page.locator('[data-part="page"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="file-editor"]')).toBeVisible();
+  await expect(page.locator('[data-part="editor-placeholder"]')).toBeVisible();
 });
 
 test('the Ollama-off state is a state line with its actions, no paragraphs', async ({ page }) => {
