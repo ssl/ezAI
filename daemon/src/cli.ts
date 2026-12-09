@@ -155,12 +155,12 @@ export const COMMANDS: Record<string, Command> = {
         }
       },
     });
-    const stop = () => {
-      desktop.forgetDesktopOpened(home);
-      sup.stop();
-    };
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    // passed on as they came: SIGINT (Ctrl-C, `ezai service uninstall`) stops the daemon for good, SIGTERM leaves its sessions for the next start
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.on(signal, () => {
+        desktop.forgetDesktopOpened(home);
+        sup.stop(signal);
+      });
     return sup.done;
   },
   /** Internal: the daemon as the supervisor of `start` runs it. */

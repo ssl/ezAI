@@ -262,6 +262,26 @@ test('a daemon that asks for a restart and then does not exit is killed after th
   assert.doesNotMatch(logs.join('\n'), /exited unexpectedly/);
 });
 
+test('stop passes on the signal it got: SIGINT (stop for good) stays SIGINT, SIGTERM (detach) stays SIGTERM', async () => {
+  const signals = () => readFileSync(join(dir, 'signals'), 'utf8').trim().split('\n');
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    rmSync(join(dir, 'starts'), { force: true });
+    rmSync(join(dir, 'signals'), { force: true });
+    const s = boot();
+    await hit(1, '/healthz');
+    s.stop(signal);
+    assert.equal(await s.done, 0);
+    assert.deepEqual(signals(), [signal]);
+    assert.deepEqual(starts(), ['ok']);
+    assert.doesNotMatch(logs.join('\n'), /exited unexpectedly/);
+  }
+  const s = boot();
+  await hit(2, '/healthz');
+  s.stop();
+  await s.done;
+  assert.deepEqual(signals(), ['SIGTERM', 'SIGTERM']);
+});
+
 test('stop kills a daemon that ignores SIGTERM after the grace', async () => {
   setMode('deaf');
   const s = boot({ killGraceMs: 100 });
