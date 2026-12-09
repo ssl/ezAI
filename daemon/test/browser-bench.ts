@@ -1,11 +1,13 @@
 // The side browser's test bench: a daemon with fake engines and a Chromium with --remote-debugging-port, which stands in
-// for the Electron app; shared by the browser*.test.ts files, each of which starts its own so they run side by side.
+// for the Electron app; shared by the browser*.test.ts files, each of which starts its own. npm test runs these files one at a
+// time after the rest: several Chromiums beside the other tests made single page loads take over 10 s on CI runners.
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type ServerResponse } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { headlessLaunch } from '../src/modules/browser/connections.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
 
 export interface BrowserBench {
@@ -17,6 +19,8 @@ export interface BrowserBench {
 }
 
 export async function startBrowserBench(): Promise<BrowserBench> {
+  // the Chromium of this checkout's Playwright, which preloads like Chrome does (the headless shell ignores the profile's preloading switch)
+  headlessLaunch.channel = 'chromium';
   const td = await startTestDaemon();
   const c = await connect(td);
   // the browser ops answer only for sessions that exist; these tests need no turn, so a row is enough
@@ -24,7 +28,11 @@ export async function startBrowserBench(): Promise<BrowserBench> {
   const insert = td.app.db.prepare(
     "INSERT INTO sessions (id, kind, profile_id, model, title, status, permission_mode, created_at, updated_at) VALUES (?, 'code', 'p', 'm', 't', 'idle', 'ask', ?, ?)",
   );
-  for (let n = 1; n <= 9; n++) insert.run(`s${n}`, at, at);
+  for (const id of [...Array.from({ length: 9 }, (_, n) => `s${n + 1}`), 'warm']) insert.run(id, at, at);
+  // the daemon's headless browser starts now, so no test's time budget pays for a cold start
+  const browser = td.app.service('browser');
+  await browser.currentPage('warm');
+  await browser.close('warm');
   const { chromium } = await import('playwright-core');
   // port 0: Chromium picks a free one itself and writes it to this file in its profile folder
   const profile = tempDir('chrome');

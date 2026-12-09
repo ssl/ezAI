@@ -2,13 +2,14 @@
 import { silentLogger } from '../../src/core/app.ts';
 import { defaultConfig, saveConfig } from '../../src/core/config.ts';
 import { startDaemon } from '../../src/daemon.ts';
-import { TEST_HOST_ENTRY } from '../helpers.ts';
+import { NO_OLLAMA_URL, TEST_HOST_ENTRY } from '../helpers.ts';
 import { fakeGit } from './fake-git.ts';
 import { fakeEngines } from './index.ts';
 
 const home = process.env.EZAI_HOME ?? '';
 const config = defaultConfig(0);
 config.fileRoots = [home];
+config.ollamaUrl = NO_OLLAMA_URL;
 config.profiles.push({ id: 'a', label: 'A', type: 'claude', color: 1, secretRef: 'keychain:ezai/test1' });
 saveConfig(config);
 const d = await startDaemon({

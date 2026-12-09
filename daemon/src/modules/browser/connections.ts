@@ -37,6 +37,9 @@ export function turnOffPreloading(dir: string): void {
   writeFileSync(file, JSON.stringify(prefs), { mode: 0o600 });
 }
 
+/** The installed Chrome first, Playwright's Chromium when there is none. Tests pick Playwright's full Chromium ('chromium'), never the machine's Chrome. */
+export const headlessLaunch = { channel: 'chrome' };
+
 /** `onGone` is told when the pages of one kind are gone: the headless browser closed, or the desktop app disconnected. */
 export function createConnections(onGone: (kind: 'headless' | 'desktop') => void): BrowserConnections {
   let ctxP: Promise<PWContext> | null = null;
@@ -51,9 +54,10 @@ export function createConnections(onGone: (kind: 'headless' | 'desktop') => void
           mkdirSync(dir, { recursive: true, mode: 0o700 });
           turnOffPreloading(dir);
           const opts = { headless: true, viewport: VIEWPORT, deviceScaleFactor: 1 };
+          const { channel } = headlessLaunch;
           let ctx: PWContext;
           try {
-            ctx = await chromium.launchPersistentContext(dir, { ...opts, channel: 'chrome' });
+            ctx = await chromium.launchPersistentContext(dir, { ...opts, channel });
           } catch {
             ctx = await chromium.launchPersistentContext(dir, opts);
           } // Playwright's own Chromium

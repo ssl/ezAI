@@ -12,3 +12,7 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # the types follow the Node major that engines and CI pin, not the newest Node
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

@@ -210,7 +210,8 @@ for (const protocol of ['anthropic', 'openai'] as const) {
     const run = rt.run(input([msg('user', text('wait for it [hang]'))]), sink, ctl.signal);
     while (!rec.deltas.length) await new Promise((r) => setTimeout(r, 10));
     ctl.abort();
-    await within(run, 1000, 'the stopped turn');
+    // a stop that is not seen hangs until TURN_TIMEOUT_MS; 1 s was too tight for a loaded CI runner
+    await within(run, 5000, 'the stopped turn');
     assert.deepEqual(rec.messages, [{ parts: [text(rec.deltas.map((d) => d.text).join(''))], model: 'model-x', id: rec.deltas[0]?.id }]);
     assert.deepEqual(rec.usage, []);
     const req = must(fp.requests[from]);

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { MODEL_CATALOG, mergeModels } from '../src/lib/claude-models.ts';
@@ -11,8 +13,13 @@ useFakeEngines();
 let td: TestDaemon;
 let c: TestClient;
 let cwd: string;
+// a listener of this user where the local profile looks for Ollama: envFor('local') checks who holds the port
+let ollama: Server;
 before(async () => {
+  ollama = createServer((_req, res) => res.end('{}'));
+  await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', r));
   td = await startTestDaemon((cfg) => {
+    cfg.ollamaUrl = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;
     cfg.profiles.push({ id: 'a', label: 'A', type: 'claude', color: 1, secretRef: 'keychain:ezai/settings-a' });
   });
   await td.app.secrets.set('keychain:ezai/settings-a', 'dummy');
@@ -23,6 +30,7 @@ before(async () => {
 after(async () => {
   c.close();
   await td.stop();
+  ollama.close();
 });
 const limitsOf = async (profileId: string) =>
   must(
