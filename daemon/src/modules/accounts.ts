@@ -12,7 +12,7 @@ import type { RpcPeer } from '../lib/jsonrpc.ts';
 import { CODE_RE, SetupTokenFlow, TOKEN_RE } from '../lib/setup-token.ts';
 import { openAcp } from '../sessions/acp-runtime.ts';
 import { openCodex } from '../sessions/codex-runtime.ts';
-import { API_FIELDS, apiSettingsOf, cleanModels, MODELS_SCHEMA } from './profiles/api.ts';
+import { API_FIELDS, apiChoices, apiSettingsOf, cleanModels, MODELS_SCHEMA } from './profiles/api.ts';
 import { baseEnv, toPublic } from './profiles.ts';
 
 const FLOW_TTL_MS = 10 * 60_000;
@@ -257,13 +257,18 @@ export const accountsModule: Module = {
         color: S.optInt({ minimum: 1, maximum: 8 }),
         key: S.optStr({ minLength: 1, maxLength: 4096 }),
         models: MODELS_SCHEMA,
+        images: S.optBool(),
+        thinking: S.optBool(),
       }),
       audit: (p: { preset: ApiPresetId; label: string }) => `add api account ${p.label.trim()} (${p.preset})`,
-      handler: async (p: ApiInput & { label: string; color?: number; key?: string; models?: string[] }) => {
+      handler: async (
+        p: ApiInput & { label: string; color?: number; key?: string; models?: string[]; images?: boolean; thinking?: boolean },
+      ) => {
         if (!p.label.trim()) throw new ProtoErr('bad_request', 'a name is required');
         const key = p.key?.trim() || null;
         if (presetOf(p.preset).needsKey && !key) throw new ProtoErr('bad_request', 'an API key is required');
         const settings = resolveApiSettings(p, key !== null);
+        const choices = apiChoices(settings, p);
         const id = slugId(p.label, new Set(app.config.profiles.map((x) => x.id)));
         const models = cleanModels(p.models ?? []);
         const profile: ProfileConfig = {
@@ -274,6 +279,7 @@ export const accountsModule: Module = {
           secretRef: `keychain:ezai/${id}`,
           ...settings,
           ...(models.length ? { models } : {}),
+          ...choices,
         };
         if (key) await storeKey(`keychain:ezai/${id}`, key);
         app.config.profiles.push(profile);

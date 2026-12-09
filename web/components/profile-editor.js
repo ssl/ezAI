@@ -1,11 +1,71 @@
 // Per-account settings: name, extra directories, for Claude the env vars and MCP status, for an API account its address and key.
 import { loadApiPresets } from '../core/accounts-data.js';
 import { errText } from '../core/errors.js';
+import { selectField } from '../core/select.js';
 import { field } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { mcpStatusText } from './session/util.js';
 
-/** @typedef {{ baseUrl?: string, codeBaseUrl?: string, wireApi?: CodexWireApi, models?: string[] }} ApiUpdate */
+/**
+ * @typedef {{ baseUrl?: string, codeBaseUrl?: string, wireApi?: CodexWireApi, models?: string[], images?: boolean | null, thinking?: boolean }} ApiUpdate
+ */
+
+/**
+ * Images and thinking of an API account, in the add form and the editor. Thinking only shows where the server can switch it off
+ * (`showThinking`), and is only sent then.
+ * @param {(key: string) => string} fid
+ * @param {{ images?: boolean, thinking?: boolean }} cur
+ * @param {boolean} thinkingSwitch
+ */
+export function apiChoiceFields(fid, cur, thinkingSwitch) {
+  /**
+   * @param {string} key
+   * @param {string} title
+   * @param {Array<[string, string]>} options value and label
+   * @param {string} value
+   */
+  const pick = (key, title, options, value) =>
+    selectField({
+      id: fid(key),
+      'data-part': `api-${key}`,
+      'aria-label': title,
+      options: options.map(([v, label]) => ({ value: v, label })),
+      value,
+    });
+  const images = pick(
+    'images',
+    t('accounts.api.images'),
+    [
+      ['auto', t('accounts.api.imagesAuto')],
+      ['yes', t('accounts.api.imagesYes')],
+      ['no', t('accounts.api.imagesNo')],
+    ],
+    cur.images === undefined ? 'auto' : cur.images ? 'yes' : 'no',
+  );
+  const thinking = pick(
+    'thinking',
+    t('accounts.api.thinking'),
+    [
+      ['on', t('accounts.api.thinkingOn')],
+      ['off', t('accounts.api.thinkingOff')],
+    ],
+    cur.thinking === false ? 'off' : 'on',
+  );
+  const thinkingField = field(t('accounts.api.thinking'), thinking, { hint: t('accounts.api.thinkingHint') });
+  thinkingField.hidden = !thinkingSwitch;
+  return {
+    nodes: [field(t('accounts.api.images'), images, { hint: t('accounts.api.imagesHint') }), thinkingField],
+    /** @param {boolean} show */
+    showThinking: (show) => {
+      thinkingField.hidden = !show;
+    },
+    /** @returns {{ images: boolean | null, thinking?: boolean }} null: as the model list says */
+    value: () => ({
+      images: images.value === 'auto' ? null : images.value === 'yes',
+      ...(thinkingField.hidden ? {} : { thinking: thinking.value === 'on' }),
+    }),
+  };
+}
 
 /**
  * @param {ViewContext} ctx
@@ -167,6 +227,12 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
     manual.value = cur.models.join('\n');
     const keyBox = h('div', { 'data-part': 'api-key-replace' });
     fillKey(keyBox, fid, p.api?.keyStored ?? p.hasSecret);
+    const presets = loadApiPresets(client);
+    /** @param {ApiPreset[] | null} list */
+    const canSwitch = (list) => !!list?.find((x) => x.id === cur.preset)?.thinkingSwitch && cur.protocol === 'openai';
+    const choices = apiChoiceFields(fid, cur, canSwitch(presets.list));
+    // whether thinking can be switched comes with the presets
+    if (!presets.list) presets.ready.then((list) => choices.showThinking(canSwitch(list))).catch(() => {});
     return {
       /**
        * @param {(title: string, node: HTMLElement, hint?: string, wide?: boolean) => HTMLElement} fld
@@ -177,6 +243,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
           fld(t('accounts.api.baseUrl'), baseUrl, undefined, true),
           codeBaseUrl ? fld(t('accounts.api.codeBaseUrl'), codeBaseUrl, undefined, true) : null,
           fld(t('accounts.api.manual'), manual, t('accounts.api.manualHint'), true),
+          ...choices.nodes,
           group(t('accounts.api.key'), keyBox),
         ].filter((n) => n !== null),
       /** @returns {ApiUpdate} only what changed, so an untouched address is not checked again */
@@ -187,6 +254,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
             .split('\n')
             .map((x) => x.trim())
             .filter(Boolean),
+          ...choices.value(),
         };
         if (baseUrl.value.trim() !== cur.baseUrl) out.baseUrl = baseUrl.value.trim();
         if (codeBaseUrl && codeBaseUrl.value.trim() !== cur.codeBaseUrl) out.codeBaseUrl = codeBaseUrl.value.trim();

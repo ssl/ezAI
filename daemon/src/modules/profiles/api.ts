@@ -10,6 +10,7 @@ import {
   API_PRESETS,
   type ApiInput,
   type ApiTarget,
+  hasThinkingSwitch,
   normalizeBaseUrl,
   presetOf,
   publicPreset,
@@ -49,6 +50,21 @@ export function apiSettingsOf(p: ProfileConfig): Omit<ApiSettings, 'keyStored'> 
     codeBaseUrl: p.codeBaseUrl ?? def.codeBaseUrl,
     ...((p.codeProtocol ?? def.codeProtocol) === 'openai' ? { wireApi: p.wireApi ?? def.wireApi ?? 'responses' } : {}),
     models: p.models ?? [],
+    ...(p.images !== undefined ? { images: p.images } : {}),
+    ...(p.thinking === false ? { thinking: false } : {}),
+  };
+}
+
+/** The images and thinking a user picks for an api profile; refuses a thinking switch the server would not understand. */
+export function apiChoices(
+  settings: Pick<ApiSettings, 'preset' | 'protocol'>,
+  p: { images?: boolean | null; thinking?: boolean },
+): Pick<ProfileConfig, 'images' | 'thinking'> {
+  if (p.thinking !== undefined && !hasThinkingSwitch(settings.preset, settings.protocol))
+    throw new ProtoErr('bad_request', 'thinking can only be switched off for vLLM, llama.cpp or a custom OpenAI-compatible server');
+  return {
+    ...(typeof p.images === 'boolean' ? { images: p.images } : {}),
+    ...(p.thinking === false ? { thinking: false } : {}),
   };
 }
 
@@ -58,7 +74,7 @@ export function envNamesModel(p: ProfileConfig): boolean {
 }
 
 /** A model from the provider's list, with what each kind can do with it. */
-export function apiOption(p: Pick<ProfileConfig, 'preset' | 'codeProtocol' | 'wireApi'>, m: ApiModelInfo): ModelOption {
+export function apiOption(p: Pick<ProfileConfig, 'preset' | 'codeProtocol' | 'wireApi' | 'images'>, m: ApiModelInfo): ModelOption {
   return {
     id: m.id,
     label: m.label,
@@ -144,7 +160,15 @@ export function createApiAccounts(app: App, profiles: Profiles): ApiAccounts {
       const key = await apiKey(p);
       if (def.needsKey && !key) throw new ProtoErr('unavailable', `no API key stored for profile ${p.id}`);
       const { protocol, baseUrl } = apiSettingsOf(p);
-      return { protocol, baseUrl, key, auth: protocol === 'openai' ? 'bearer' : def.auth, images: def.images, maxTokens: def.maxTokens };
+      return {
+        protocol,
+        baseUrl,
+        key,
+        auth: protocol === 'openai' ? 'bearer' : def.auth,
+        images: def.images,
+        maxTokens: def.maxTokens,
+        ...(p.thinking === false && hasThinkingSwitch(def.id, protocol) ? { thinking: false } : {}),
+      };
     },
     fetchModels(id) {
       const running = fetching.get(id);
@@ -223,6 +247,9 @@ export interface ApiUpdate {
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
   models?: string[];
+  /** null: back to what the model list and the preset say. */
+  images?: boolean | null;
+  thinking?: boolean;
 }
 
 /** The api fields an update would set on `cur`, checked; `changed` when where or how the engine connects changes. */
@@ -230,7 +257,11 @@ export async function apiUpdate(
   app: App,
   cur: ProfileConfig,
   p: ApiUpdate,
-): Promise<{ fields: Pick<ProfileConfig, 'baseUrl' | 'codeBaseUrl' | 'wireApi'>; models?: string[]; changed: boolean }> {
+): Promise<{
+  fields: Pick<ProfileConfig, 'baseUrl' | 'codeBaseUrl' | 'wireApi' | 'images' | 'thinking'>;
+  models?: string[];
+  changed: boolean;
+}> {
   const now = apiSettingsOf(cur);
   const withKey = !!(cur.secretRef && (await app.secrets.has(cur.secretRef)));
   if (p.wireApi !== undefined && now.codeProtocol !== 'openai')
@@ -243,8 +274,12 @@ export async function apiUpdate(
         ? normalizeBaseUrl(now.codeProtocol, baseUrl, withKey)
         : now.codeBaseUrl;
   const wireApi = p.wireApi ?? now.wireApi;
+  // a field left out keeps its value; undefined in fields takes it away
+  const choices = apiChoices(now, p);
+  const images = p.images === undefined ? now.images : choices.images;
+  const thinking = p.thinking === undefined ? now.thinking : choices.thinking;
   return {
-    fields: { baseUrl, codeBaseUrl, ...(wireApi ? { wireApi } : {}) },
+    fields: { baseUrl, codeBaseUrl, ...(wireApi ? { wireApi } : {}), images, thinking },
     ...(p.models !== undefined ? { models: cleanModels(p.models) } : {}),
     changed: baseUrl !== now.baseUrl || codeBaseUrl !== now.codeBaseUrl || wireApi !== now.wireApi,
   };

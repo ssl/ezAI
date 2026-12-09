@@ -310,6 +310,15 @@ test('openai: a server that refuses stream_options gets the request again withou
   assert.deepEqual(rec.usage, [{ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
 });
 
+test('openai: thinking switched off asks the chat template for none, otherwise nothing is added', async () => {
+  const off = await turn(target('openai', { thinking: false }), [msg('user', text('hi'))]);
+  assert.deepEqual(bodyOf(off.requests[0]).chat_template_kwargs, { enable_thinking: false });
+  const on = await turn(target('openai'), [msg('user', text('hi'))]);
+  assert.equal(bodyOf(on.requests[0]).chat_template_kwargs, undefined);
+  const anthropic = await turn(target('anthropic', { thinking: false }), [msg('user', text('hi'))]);
+  assert.equal(bodyOf(anthropic.requests[0]).chat_template_kwargs, undefined);
+});
+
 test('a continued turn without a new user message still ends with the prompt', async () => {
   const { sink } = recorder();
   const rt = new ApiChatRuntime(async () => target('anthropic'));
