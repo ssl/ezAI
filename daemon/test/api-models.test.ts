@@ -171,6 +171,6 @@ test('a redirect is refused, so the key never reaches the other host', async () 
 test('an unreachable provider is unavailable, not a crash', async () => {
   await assert.rejects(fetchApiModels({ ...target('openai'), baseUrl: 'http://127.0.0.1:1/v1' }), {
     code: 'unavailable',
-    message: /could not reach 127\.0\.0\.1:1/,
+    message: /not reachable at 127\.0\.0\.1:1\b/,
   });
 });

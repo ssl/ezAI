@@ -40,6 +40,7 @@ import { TtlCache } from '../lib/claude-control.ts';
 import { CODEX_KEY_ENV, codexLabel, writeCodexConfig } from '../lib/codex-config.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
+import { assertModelServer } from '../lib/model-server.ts';
 import { Ollama, type OllamaModelFacts } from '../lib/ollama.ts';
 import { isWithin } from '../lib/paths.ts';
 import { agentCommand, engineOf, PROVIDERS } from '../lib/providers.ts';
@@ -494,6 +495,7 @@ function createProfilesService(app: App): ProfilesService & ModelLists {
         if (!token) throw new ProtoErr('unavailable', `no token stored for profile ${id} (run: ezai profile add ${id} --type claude)`);
         env.CLAUDE_CODE_OAUTH_TOKEN = token;
       } else {
+        await assertModelServer(app.config.ollamaUrl, 'Ollama');
         env.ANTHROPIC_BASE_URL = app.config.ollamaUrl;
         env.ANTHROPIC_AUTH_TOKEN = 'ollama';
         env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
@@ -510,6 +512,7 @@ function createProfilesService(app: App): ProfilesService & ModelLists {
     const key = await apiKey(p);
     if (def.needsKey && !key) throw new ProtoErr('unavailable', `no API key stored for profile ${p.id}`);
     const api = apiSettingsOf(p);
+    await assertModelServer(api.codeBaseUrl, 'the model server');
     if (api.codeProtocol === 'openai') {
       const dir = svc.configDirFor(p.id);
       writeCodexConfig(dir, { label: codexLabel(p.label), baseUrl: api.codeBaseUrl, wireApi: api.wireApi ?? 'responses', withKey: !!key });

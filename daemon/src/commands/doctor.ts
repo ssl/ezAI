@@ -5,6 +5,7 @@ import { loadConfig, localUrl } from '../core/config.ts';
 import { createSecrets } from '../core/secrets.ts';
 import { searchPath } from '../lib/bin-path.ts';
 import { errText } from '../lib/errors.ts';
+import { modelServerRefusal } from '../lib/model-server.ts';
 import { agentCommand, PROVIDERS } from '../lib/providers.ts';
 import { resolveClaudeBinary } from '../sessions/claude-runtime.ts';
 
@@ -48,13 +49,16 @@ async function runChecks(): Promise<Check[]> {
     add('claude binary', false, 'claude not found or not runnable (install Claude Code)');
   }
 
-  try {
-    const r = await fetch(`${config.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(3000) });
-    const j = (await r.json()) as { models?: unknown[] };
-    add('ollama', true, `${config.ollamaUrl}, ${j.models?.length ?? 0} models`, false);
-  } catch {
-    add('ollama', false, `not reachable at ${config.ollamaUrl} (local models unavailable)`, false);
-  }
+  const ollamaRefused = await modelServerRefusal(config.ollamaUrl, 'Ollama');
+  if (ollamaRefused) add('ollama', false, `${ollamaRefused} (local models unavailable)`, false);
+  else
+    try {
+      const r = await fetch(`${config.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(3000) });
+      const j = (await r.json()) as { models?: unknown[] };
+      add('ollama', true, `${config.ollamaUrl}, ${j.models?.length ?? 0} models`, false);
+    } catch {
+      add('ollama', false, `not reachable at ${config.ollamaUrl} (local models unavailable)`, false);
+    }
 
   for (const type of ['chatgpt', 'google'] as const) {
     const def = PROVIDERS[type];

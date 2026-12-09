@@ -271,6 +271,7 @@
       "alwaysCommand": "Always allow “{command}” this session",
       "alwaysCommandIn": "Always allow “{command}” in {folder} this session",
       "alwaysProgram": "Always allow “{program} …” this session",
+      "alwaysProgramIn": "Always allow “{program} …” in {folder} this session",
       "alwaysPath": "Always allow {tool} in {path} this session",
       "browserNavigate": "Open a web page",
       "browserNewTab": "Open a new tab",

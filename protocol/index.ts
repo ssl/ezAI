@@ -297,12 +297,14 @@ export interface SessionMessage {
 }
 
 /**
- * What "allow for this session" would remember for a request: that exact `command`, a read-only `program` with any
- * arguments, the `path` of the working folder (file tools), a site's `origin`, or the whole `tool` by name.
+ * What "allow for this session" would remember for a request: that exact `command`, a read-only `program` (on files inside
+ * `folder` when it has one), the `path` of the working folder (file tools), a site's `origin`, or the whole `tool` by name.
  */
 export interface ApprovalRule {
   kind: 'command' | 'program' | 'origin' | 'tool' | 'path';
   label: string;
+  /** For `program`: the folder its file arguments must lie in, outside its dot-paths. */
+  folder?: string;
 }
 /** A tool call waiting for the user's answer (sessions.get → pendingApprovals, event session.approval). */
 export interface PendingApproval {

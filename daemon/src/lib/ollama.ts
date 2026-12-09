@@ -3,6 +3,7 @@
 import type { LocalModel } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
 import { isRecord } from './guards.ts';
+import { assertModelServer } from './model-server.ts';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -29,6 +30,7 @@ export class Ollama {
   }
 
   private async req(path: string, init: RequestInit = {}, timeoutMs = 10_000): Promise<Response> {
+    await assertModelServer(this.base, 'Ollama');
     let res: Response;
     try {
       res = await fetch(this.base + path, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });

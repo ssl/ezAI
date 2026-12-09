@@ -83,6 +83,8 @@ function safeDecode(p: string): string | null {
 const MAX_FRAME = 8 * 1024 * 1024;
 /** A loopback bind listens on the other loopback address as well, on the same port (no IPv6 is fine). */
 const LOOPBACK_TWIN: Record<string, string> = { '127.0.0.1': '::1', '::1': '127.0.0.1' };
+/** `localhost` would bind whichever address the resolver gives first, so it binds both, like `127.0.0.1`. */
+const listenHost = (host: string): string => (host.toLowerCase() === 'localhost' ? '127.0.0.1' : host);
 
 export function startServer(
   app: App,
@@ -411,7 +413,7 @@ export function startServer(
 
   return new Promise((resolveP, reject) => {
     server.once('error', reject);
-    server.listen(opts.port, opts.host, () => {
+    server.listen(opts.port, listenHost(opts.host), () => {
       const port = (server.address() as AddressInfo).port;
       const finish = (twin: Server | null) =>
         resolveP({
@@ -428,7 +430,7 @@ export function startServer(
               server.closeAllConnections();
             }),
         });
-      const other = LOOPBACK_TWIN[opts.host];
+      const other = LOOPBACK_TWIN[listenHost(opts.host)];
       if (!other) return finish(null);
       // `localhost` may reach either loopback address: one left free could be taken by another user, who then gets the token
       const twin = createServer(handle);

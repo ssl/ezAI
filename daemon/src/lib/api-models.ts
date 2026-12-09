@@ -4,6 +4,7 @@ import { ProtoErr } from '../core/app.ts';
 import { type ApiTarget, apiHeaders, apiUrl, redactKey } from './api-presets.ts';
 import { errText } from './errors.ts';
 import { isRecord, num, str } from './guards.ts';
+import { assertModelServer } from './model-server.ts';
 
 export interface ApiModelInfo {
   id: string;
@@ -125,6 +126,7 @@ export async function fetchApiModels(t: ApiTarget, signal?: AbortSignal): Promis
     const q = new URLSearchParams({ limit: '1000', ...(after ? { after_id: after } : {}) });
     return `${base}?${q}`;
   };
+  await assertModelServer(t.baseUrl, 'the model server');
   let res = await get(page(null));
   if (res.status === 404) {
     await res.body?.cancel();

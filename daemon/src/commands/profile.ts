@@ -6,6 +6,7 @@ import { presetOf } from '../lib/api-presets.ts';
 import { searchPath } from '../lib/bin-path.ts';
 import { errText } from '../lib/errors.ts';
 import { instanceLockHolder } from '../lib/instance-lock.ts';
+import { modelServerRefusal } from '../lib/model-server.ts';
 import { agentCommand, PROVIDERS } from '../lib/providers.ts';
 import { resolveClaudeBinary } from '../sessions/claude-runtime.ts';
 import { parseArgs } from './args.ts';
@@ -170,6 +171,11 @@ async function test(args: string[]): Promise<number> {
     return 1;
   }
   if (p.type === 'ollama') {
+    const refused = await modelServerRefusal(config.ollamaUrl, 'Ollama');
+    if (refused) {
+      console.log(`✗ ${refused}`);
+      return 1;
+    }
     try {
       const r = await fetch(`${config.ollamaUrl}/api/version`, { signal: AbortSignal.timeout(3000) });
       const v = (await r.json()) as { version?: string };

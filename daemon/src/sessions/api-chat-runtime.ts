@@ -4,6 +4,7 @@ import { ProtoErr } from '../core/app.ts';
 import { type ApiTarget, apiHeaders, apiUrl, redactKey } from '../lib/api-presets.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord } from '../lib/guards.ts';
+import { assertModelServer } from '../lib/model-server.ts';
 import { sse } from '../lib/sse.ts';
 import { looksLikeLimit } from './claude-sdk-mapping.ts';
 import { chatSystemPrompt, type Runtime, type TurnInput, type TurnSink, type UsageData, withMemory } from './runtime.ts';
@@ -122,6 +123,7 @@ export class ApiChatRuntime implements Runtime {
   async run(input: TurnInput, sink: TurnSink, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
     const t = await this.target(input.profileId, input.model);
+    await assertModelServer(t.baseUrl, 'the model server');
     const turns = chatTurns(input.history, t.images, input.prompt);
     const system = withMemory(chatSystemPrompt(), input.memory);
     const acc: Acc = {

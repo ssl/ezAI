@@ -271,6 +271,7 @@
       "alwaysCommand": "“{command}” altijd toestaan in deze sessie",
       "alwaysCommandIn": "“{command}” in {folder} altijd toestaan in deze sessie",
       "alwaysProgram": "“{program} …” altijd toestaan in deze sessie",
+      "alwaysProgramIn": "“{program} …” in {folder} altijd toestaan in deze sessie",
       "alwaysPath": "{tool} in {path} altijd toestaan in deze sessie",
       "browserNavigate": "Webpagina openen",
       "browserNewTab": "Nieuw tabblad openen",

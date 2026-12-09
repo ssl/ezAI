@@ -226,7 +226,8 @@ test('the lasting allow is worded from what the daemon would remember, and left 
   /** @type {[string, unknown, ApprovalRule | null, string | undefined][]} */
   const cases = [
     ['Bash', { command: 'rm -rf build' }, { kind: 'command', label: 'rm -rf build' }, 'Always allow “rm -rf build” this session'],
-    ['Bash', { command: 'ls -la' }, { kind: 'program', label: 'ls' }, 'Always allow “ls …” this session'],
+    ['Bash', { command: 'echo hi' }, { kind: 'program', label: 'echo' }, 'Always allow “echo …” this session'],
+    ['Bash', { command: 'cat a' }, { kind: 'program', label: 'cat', folder: '/proj' }, 'Always allow “cat …” in /proj this session'],
     ['Edit', { file_path: '/proj/a.ts' }, { kind: 'path', label: '/proj' }, 'Always allow Edit in /proj this session'],
     ['mcp__notes__add', { text: 'x' }, { kind: 'tool', label: 'mcp__notes__add' }, 'Always allow mcp__notes__add this session'],
     ['Write', { file_path: '/etc/hosts' }, null, undefined],
@@ -267,7 +268,11 @@ test('nl: the lasting allow is translated', async () => {
       lastingLabel('Bash', { kind: 'command', label: 'make' }, { cwd: '/proj' }),
       '“make” in /proj altijd toestaan in deze sessie',
     );
-    assert.equal(lastingLabel('Bash', { kind: 'program', label: 'ls' }), '“ls …” altijd toestaan in deze sessie');
+    assert.equal(lastingLabel('Bash', { kind: 'program', label: 'echo' }), '“echo …” altijd toestaan in deze sessie');
+    assert.equal(
+      lastingLabel('Bash', { kind: 'program', label: 'cat', folder: '/proj' }),
+      '“cat …” in /proj altijd toestaan in deze sessie',
+    );
     assert.equal(lastingLabel('Edit', { kind: 'path', label: '/proj' }), 'Edit in /proj altijd toestaan in deze sessie');
     assert.equal(lastingLabel('x', { kind: 'origin', label: 'https://example.com' }), 'https://example.com altijd toestaan in deze sessie');
   } finally {

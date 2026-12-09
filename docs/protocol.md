@@ -53,7 +53,7 @@ Maximum frame size is 8 MiB.
 | `forbidden` | Token lacks the op's scope, or path outside `fileRoots` |
 | `not_found` | Unknown op, session, profile, theme, ... |
 | `conflict` | State conflict (for example a routine already running) |
-| `unavailable` | Dependency down (Ollama, claude binary, API provider, missing token or API key) |
+| `unavailable` | Dependency down (Ollama, claude binary, API provider, missing token or API key), or a local model server's port held by another OS user ([security](security.md#network)) |
 | `limit_reached` | Subscription usage limit hit, or an API provider's rate limit or credit |
 | `internal` | Unexpected failure (details only in the daemon log) |
 
@@ -209,7 +209,7 @@ Message parts (`MessagePart`): `text`, `thinking`, `tool_use {toolUseId,name,inp
 
 Approval flow: the runtime emits `session.approval {sid, aid, tool, input, suggestions?, remember, url?}` and the session status becomes `waiting_approval`; the client answers with `sessions.approve {id, aid, allow, remember?, updatedInput?}`. With `remember: 'session'` the daemon stores a rule for the session and answers later requests that the rule covers itself (see [security.md](security.md#claude-subscriptions) for what a rule covers); `suggestions` are never applied.
 
-`PendingApproval` is `{aid, tool, input, suggestions?, remember, url?}`. `remember` says what `remember: 'session'` would store, so a client can word its lasting answer from it: `{kind, label}` with `kind` one of `command` (that exact command line, `label` is the command), `program` (a read-only program with any arguments, `label` is e.g. `ls` or `rg`), `path` (file tools inside the working folder, outside its dot-files and dot-folders, `label` is that folder), `origin` (a browser page load, `label` is e.g. `https://example.com`) or `tool` (the whole tool, `label` is its name). It is `null` when nothing would be stored (a browser search, a file outside the folder or a dot-path inside it, or a call ezAI cannot hold a rule to; a browser search is `navigate` or `new_tab` with text that is not a URL); a client then offers only a one-off answer. `url` is there for `mcp__browser__navigate` and `mcp__browser__new_tab`: the page the call loads, as the daemon reads the input (a bare host gets a scheme, other text becomes a search URL).
+`PendingApproval` is `{aid, tool, input, suggestions?, remember, url?}`. `remember` says what `remember: 'session'` would store, so a client can word its lasting answer from it: `{kind, label, folder?}` with `kind` one of `command` (that exact command line, `label` is the command), `program` (a read-only program, `label` is e.g. `ls` or `rg`; `folder` is set for the programs that read files, whose file arguments must then lie inside that working folder and outside its dot-paths, symlinks resolved), `path` (file tools inside the working folder, outside its dot-files and dot-folders, symlinks resolved, `label` is that folder), `origin` (a browser page load, `label` is e.g. `https://example.com`) or `tool` (the whole tool, `label` is its name). It is `null` when nothing would be stored (a browser search, a file outside the folder or a dot-path inside it, or a call ezAI cannot hold a rule to; a browser search is `navigate` or `new_tab` with text that is not a URL); a client then offers only a one-off answer. `url` is there for `mcp__browser__navigate` and `mcp__browser__new_tab`: the page the call loads, as the daemon reads the input (a bare host gets a scheme, other text becomes a search URL).
 
 ### 4.4 Files (scope `files`)
 

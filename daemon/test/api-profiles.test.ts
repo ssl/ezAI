@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { parseConfig } from '../src/core/config.ts';
 import { codexConfig, codexLabel } from '../src/lib/codex-config.ts';
+import { modelServerChecks } from '../src/lib/model-server.ts';
 import { type FakeProvider, startFakeProvider } from './fakes/fake-provider.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
 
@@ -184,12 +185,35 @@ test('a refused update changes nothing, not even the endpoint in memory', async 
 });
 
 test('a keyless Anthropic-compatible account still gives Claude Code a credential', async () => {
-  await c.request('profiles.addApi', { preset: 'custom', label: 'Keyless', protocol: 'anthropic', baseUrl: 'http://127.0.0.1:4999' });
+  await c.request('profiles.addApi', { preset: 'custom', label: 'Keyless', protocol: 'anthropic', baseUrl: fake.url });
   const env = await td.app.service('profiles').envFor('keyless', { model: 'm' });
-  assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:4999');
+  assert.equal(env.ANTHROPIC_BASE_URL, fake.url);
   assert.equal(env.ANTHROPIC_AUTH_TOKEN, 'ezai');
   assert.equal(env.ANTHROPIC_API_KEY, '');
   await c.request('profiles.remove', { id: 'keyless' });
+});
+
+test('a code session on a local model server another user holds does not start', async () => {
+  const port = Number(new URL(fake.url).port);
+  const hex = port.toString(16).toUpperCase().padStart(4, '0');
+  const tcp = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:${hex} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1001 0 1 1 0 100 0 0 10 0\n`;
+  await c.request('profiles.addApi', { preset: 'custom', label: 'Squatted', protocol: 'anthropic', baseUrl: fake.url });
+  const saved = td.app.config.ollamaUrl;
+  td.app.config.ollamaUrl = fake.url;
+  td.app.config.profiles.push({ id: 'squat-ollama', label: 'Local', type: 'ollama', color: 4 });
+  modelServerChecks.ok.clear();
+  modelServerChecks.io = { platform: 'linux', uid: 1000, read: async (f) => (f === '/proc/net/tcp' ? tcp : '') };
+  try {
+    const refused = { code: 'unavailable', message: new RegExp(`Port ${port} on 127\\.0\\.0\\.1 is held by another user`) };
+    await assert.rejects(td.app.service('profiles').envFor('squatted', { model: 'm' }), refused);
+    await assert.rejects(td.app.service('profiles').envFor('squat-ollama'), refused);
+  } finally {
+    modelServerChecks.io = undefined;
+    modelServerChecks.ok.clear();
+    td.app.config.ollamaUrl = saved;
+    td.app.config.profiles = td.app.config.profiles.filter((p) => p.id !== 'squat-ollama');
+    await c.request('profiles.remove', { id: 'squatted' });
+  }
 });
 
 test("env of an Anthropic-compatible code session: the key reaches only that profile, never the daemon's own", async () => {
@@ -384,6 +408,8 @@ test('env of an OpenAI-compatible code session: Codex config names the key varia
     );
     assert.ok(!readFileSync(file, 'utf8').includes(FAKE_KEY));
 
+    // nothing listens on 5555: count it as checked and mine
+    modelServerChecks.ok.set('127.0.0.1:5555', Date.now() + 60_000);
     const studio = await profiles.envFor('studio');
     const toml = readFileSync(join(studio.CODEX_HOME ?? '', 'config.toml'), 'utf8');
     assert.match(toml, /wire_api = "chat"/);

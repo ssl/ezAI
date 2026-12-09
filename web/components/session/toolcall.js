@@ -37,7 +37,9 @@ export function lastingLabel(tool, remember, input) {
         : t('session.approval.alwaysCommand', { command: label });
     }
     case 'program':
-      return t('session.approval.alwaysProgram', { program: label });
+      return remember.folder
+        ? t('session.approval.alwaysProgramIn', { program: label, folder: remember.folder })
+        : t('session.approval.alwaysProgram', { program: label });
     case 'path':
       return t('session.approval.alwaysPath', { tool, path: label });
     case 'origin':

@@ -218,7 +218,7 @@ test('an approval says what allowing for the session would remember, and the bro
   await idle(s.id);
   const cases: [string, object, object | null, string | undefined][] = [
     ['Bash', { command: 'rm -rf build' }, { kind: 'command', label: 'rm -rf build' }, undefined],
-    ['Bash', { command: 'ls -la' }, { kind: 'program', label: 'ls' }, undefined],
+    ['Bash', { command: 'ls -la' }, { kind: 'program', label: 'ls', folder: s.cwd }, undefined],
     ['Write', { file_path: '/etc/hosts', content: 'x' }, null, undefined],
     ['mcp__notes__add', { text: 'one' }, { kind: 'tool', label: 'mcp__notes__add' }, undefined],
     ['mcp__browser__navigate', { url: 'example.com/a' }, { kind: 'origin', label: 'https://example.com' }, 'https://example.com/a'],

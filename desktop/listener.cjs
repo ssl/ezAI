@@ -1,5 +1,6 @@
 // Whose process listens on the daemon's port: the CLI and the desktop app send the token only to one of the same OS user,
-// since another account can take the port while the daemon is down. Shared with the daemon's CLI, so no Electron here.
+// since another account can take the port while the daemon is down. Shared with the daemon (which checks local model servers
+// the same way), so no Electron here.
 const { execFile } = require('node:child_process');
 const { readFile } = require('node:fs/promises');
 
@@ -84,13 +85,26 @@ function lsofListeners(text) {
  * @param {string[]} addresses
  * @param {number} port
  * @param {number} uid
+ * @param {number[]} [trusted] other uids that count as one's own
  * @returns {Owner}
  */
-function ownerOf(listeners, addresses, port, uid) {
+function ownerOf(listeners, addresses, port, uid, trusted = []) {
   const wanted = new Set(addresses.map(canonical));
   const reached = listeners.filter((l) => l.port === port && (wanted.has(l.address) || WILDCARDS.has(l.address)));
   if (!reached.length) return 'none';
-  return reached.every((l) => l.uid === uid) ? 'mine' : 'foreign';
+  return reached.every((l) => l.uid === uid || trusted.includes(l.uid)) ? 'mine' : 'foreign';
+}
+
+/**
+ * The addresses a connection to `hostname` can reach: `localhost` tries both, and a wildcard as a destination means this machine.
+ * @param {string} hostname
+ */
+function addressesOf(hostname) {
+  if (hostname === 'localhost') return ['127.0.0.1', '::1'];
+  const c = canonical(hostname);
+  if (c === '0.0.0.0') return ['127.0.0.1'];
+  if (c === '::') return ['::1'];
+  return [hostname];
 }
 
 /**
@@ -111,13 +125,13 @@ function run(file, args) {
 /**
  * Who listens where `url` points. Null on a system where ezAI cannot tell (neither macOS nor Linux).
  * @param {string} url
- * @param {{ platform?: string, uid?: number, read?: (file: string) => Promise<string>, lsof?: (args: string[]) => Promise<string> }} [io]
+ * @param {{ platform?: string, uid?: number, trusted?: number[], read?: (file: string) => Promise<string>, lsof?: (args: string[]) => Promise<string> }} [io]
  * @returns {Promise<Owner | null>}
  */
 async function listenerOwner(url, io = {}) {
   const u = new URL(url);
   const port = Number(u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? 443 : 80));
-  const addresses = u.hostname === 'localhost' ? ['127.0.0.1', '::1'] : [u.hostname];
+  const addresses = addressesOf(u.hostname);
   const platform = io.platform ?? process.platform;
   const uid = io.uid ?? process.getuid?.() ?? -1;
   /** @type {Listener[]} */
@@ -130,7 +144,7 @@ async function listenerOwner(url, io = {}) {
     const lsof = io.lsof ?? ((/** @type {string[]} */ args) => run('lsof', args));
     listeners = lsofListeners(await lsof(['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpun']));
   } else return null;
-  return ownerOf(listeners, addresses, port, uid);
+  return ownerOf(listeners, addresses, port, uid, io.trusted);
 }
 
 /**

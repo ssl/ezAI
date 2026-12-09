@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { describeRule, IN_CWD, isAllowed, requestedPage, ruleFor, ruleTool, WHOLE_TOOL } from '../src/modules/sessions/allow-rules.ts';
 import { browserUrl } from '../src/sessions/browser-tools.ts';
-import { insideCwd } from '../src/sessions/tool-paths.ts';
-import { must } from './helpers.ts';
+import { editsInside, insideCwd } from '../src/sessions/tool-paths.ts';
+import { must, tempDir } from './helpers.ts';
 
 const bash = (command: string, suggestions?: unknown[]) => ({ tool: 'Bash', input: { command }, ...(suggestions ? { suggestions } : {}) });
 /** Whether allowing `first` for the session also allows `later`. */
@@ -13,15 +15,18 @@ const covers = (first: string, later: string): boolean => {
   return scope !== null && isAllowed([scope], bash(later), '/proj');
 };
 
-test('a read-only program is remembered with any arguments', () => {
-  assert.equal(ruleFor(bash('ls -la'), null), '^ls');
+test('a read-only program is remembered by name', () => {
+  assert.equal(ruleFor(bash('ls -la'), '/proj'), '^ls');
+  // without a folder its files could be anywhere, so only that command line is remembered
+  assert.equal(ruleFor(bash('ls -la'), null), '=ls -la');
+  assert.equal(ruleFor(bash('echo hi'), null), '^echo');
   assert.equal(covers('ls -la', 'ls'), true);
   assert.equal(covers('ls -la', 'ls src'), true);
   assert.equal(covers('ls -la', 'lsblk'), false);
   assert.equal(covers('ls -la', 'rm -rf ~'), false);
   assert.equal(covers('ls', '/tmp/ls'), false);
   for (const program of ['cat a', 'pwd', 'grep x a', 'rg x', 'head a', 'tail a', 'wc a', 'which ls', 'echo hi'])
-    assert.equal(ruleFor(bash(program), null)?.startsWith('^'), true, program);
+    assert.equal(ruleFor(bash(program), '/proj')?.startsWith('^'), true, program);
 });
 
 test('any other command is remembered as that exact command line', () => {
@@ -186,7 +191,111 @@ test('a file rule never covers a dot-file or dot-folder inside the working folde
   assert.equal(describeRule(write('/proj/.git/config'), '/proj'), null);
 });
 
-test('insideCwd is lexical and does not fall for a name that starts with two dots', () => {
+test('a read-only program rule covers files inside the working folder only, outside its dot-paths', () => {
+  const root = realpathSync(tempDir('readrule'));
+  const proj = join(root, 'proj');
+  mkdirSync(join(proj, 'src'), { recursive: true });
+  mkdirSync(join(root, 'secret'));
+  writeFileSync(join(proj, 'src/a.ts'), '');
+  symlinkSync('../secret', join(proj, 'out'));
+  symlinkSync(join(root, 'secret', 'key'), join(proj, 'key.txt'));
+  const rules = ['^cat', '^grep', '^rg', '^head', '^tail', '^ls', '^wc', '^echo', '^pwd', '^which'];
+  const allowed = (command: string, where?: string) =>
+    isAllowed(rules, { tool: 'Bash', input: { command, ...(where ? { cwd: where } : {}) } }, proj);
+  for (const command of [
+    'cat src/a.ts',
+    `cat ${proj}/src/a.ts`,
+    'cat "src/a.ts"',
+    'ls',
+    'ls -la src',
+    'grep -rn TODO src',
+    'grep --max-count=3 x src/a.ts',
+    'rg TODO',
+    'tail -n 20 src/a.ts',
+    'head -',
+    'wc -l src/a.ts missing/new.txt',
+    'echo /etc/passwd',
+    'which cat',
+    'pwd',
+  ])
+    assert.equal(allowed(command), true, command);
+  for (const command of [
+    'cat /Users/me/.ssh/id_rsa',
+    'cat /etc/passwd',
+    'head -c 100 /etc/hosts',
+    'cat ../../.ezai/token',
+    "cat '../secret/key'",
+    'cat src/../../secret/key',
+    'grep -r password /Users/me',
+    'ls /',
+    'ls ..',
+    'cat .env',
+    'cat .git/config',
+    'ls src/.hidden',
+    'cat out/key',
+    'ls out',
+    'cat key.txt',
+    'grep -f/etc/passwd x src',
+    'grep --file=/etc/passwd x src',
+    'grep --file=../secret/key x',
+    'grep -R x src',
+    'grep --dereference-recursive x src',
+    'rg -L x',
+    'rg --hidden x',
+    'rg -uu x',
+    'rg --no-ignore-vcs x',
+    'wc --files0-from=src/a.ts',
+  ])
+    assert.equal(allowed(command), false, command);
+  // the folder a request says it runs in counts too
+  assert.equal(allowed('ls', join(proj, 'src')), true);
+  assert.equal(allowed('cat a.ts', join(proj, 'src')), true);
+  assert.equal(allowed('cat ../../secret/key', join(proj, 'src')), false);
+  assert.equal(allowed('ls', root), false);
+  assert.equal(allowed('ls', join(proj, 'out')), false);
+  // no folder: a file rule covers nothing, the others still hold
+  assert.equal(isAllowed(['^cat'], bash('cat a'), null), false);
+  assert.equal(isAllowed(['^echo'], bash('echo a'), null), true);
+});
+
+test('a symlink cannot take a write past the dot-path rule or out of the folder', () => {
+  const root = realpathSync(tempDir('symlinks'));
+  const proj = join(root, 'proj');
+  mkdirSync(join(proj, '.git/hooks'), { recursive: true });
+  mkdirSync(join(proj, 'docs'));
+  mkdirSync(join(root, 'outside'));
+  writeFileSync(join(proj, '.git/config'), '');
+  symlinkSync('.git', join(proj, 'gitdata'));
+  symlinkSync('../.git/hooks', join(proj, 'docs/tools'));
+  symlinkSync('../outside', join(proj, 'elsewhere'));
+  symlinkSync('.git/new-file', join(proj, 'dangling'));
+  symlinkSync(proj, join(root, 'proj-link'));
+  const write = (file_path: string) => ({ tool: 'Write', input: { file_path, content: 'x' } });
+  for (const path of [
+    'gitdata/config',
+    `${proj}/gitdata/config`,
+    'gitdata/hooks/pre-commit',
+    'docs/tools/pre-commit',
+    'elsewhere/a.ts',
+    'elsewhere/new/b.ts',
+    'dangling',
+  ]) {
+    assert.equal(ruleFor(write(path), proj), null, path);
+    assert.equal(isAllowed([IN_CWD], write(path), proj), false, path);
+    assert.equal(editsInside({ changes: [{ path }] }, proj), false, path);
+    assert.equal(editsInside({ changes: [{ path: 'a.ts', kind: { move_path: path } }] }, proj), false, path);
+  }
+  assert.equal(insideCwd(proj, 'elsewhere/a.ts'), false);
+  assert.equal(insideCwd(proj, 'gitdata/config'), true);
+  // plain files, new ones too, still pass, also in a folder that is itself reached through a symlink
+  for (const path of ['src/new.ts', 'docs/readme.md']) {
+    assert.equal(isAllowed([IN_CWD], write(path), proj), true, path);
+    assert.equal(isAllowed([IN_CWD], write(path), join(root, 'proj-link')), true, path);
+  }
+  assert.equal(isAllowed([IN_CWD], write('gitdata/config'), join(root, 'proj-link')), false);
+});
+
+test('insideCwd does not fall for a name that starts with two dots', () => {
   assert.equal(insideCwd('/proj', '/proj'), true);
   assert.equal(insideCwd('/proj', '..hidden/a'), true);
   assert.equal(insideCwd('/proj', '..'), false);
@@ -212,8 +321,9 @@ test('an exact command from a request that names its folder holds in that folder
   assert.equal(isAllowed([scope], inDir('rm out.txt', '/proj/b'), '/proj'), false);
   assert.equal(isAllowed([scope], bash('rm out.txt'), '/proj'), false);
   assert.equal(isAllowed([must(ruleFor(bash('rm out.txt'), '/proj'))], inDir('rm out.txt', '/proj/b'), '/proj'), false);
-  // a read-only program reads anywhere
-  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -la', '/elsewhere'), '/proj'), true);
+  // a read-only program holds in the session's folder only
+  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -la', '/proj/b'), '/proj'), true);
+  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -la', '/elsewhere'), '/proj'), false);
 });
 
 test('a browser page load is remembered for its origin, shared by navigate and new_tab', () => {
@@ -256,7 +366,8 @@ test('describeRule words what ruleFor would store, and is null when nothing woul
     kind: 'command',
     label: 'rm out.txt',
   });
-  assert.deepEqual(describeRule(bash('ls -la src'), '/proj'), { kind: 'program', label: 'ls' });
+  assert.deepEqual(describeRule(bash('ls -la src'), '/proj'), { kind: 'program', label: 'ls', folder: '/proj' });
+  assert.deepEqual(describeRule(bash('echo hi'), '/proj'), { kind: 'program', label: 'echo' });
   assert.deepEqual(describeRule(bash('git status --short'), '/proj'), { kind: 'command', label: 'git status --short' });
   assert.deepEqual(describeRule({ tool: 'Edit', input: { file_path: '/proj/a.ts' } }, '/proj'), { kind: 'path', label: '/proj' });
   assert.equal(describeRule({ tool: 'Edit', input: { file_path: '/etc/hosts' } }, '/proj'), null);

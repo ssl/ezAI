@@ -39,7 +39,7 @@ after(async () => {
 });
 
 /** Like `startTestDaemon`, with what that leaves out: other tokens and a home that exists already. */
-async function boot(opts: { extraTokens?: TokenResolver; home?: string; allowedOrigins?: string[]; webRoot?: string } = {}) {
+async function boot(opts: { extraTokens?: TokenResolver; home?: string; allowedOrigins?: string[]; webRoot?: string; bind?: string } = {}) {
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'ezai-server-'));
   process.env.EZAI_HOME = home;
   process.env.EZAI_SECRETS = 'file';
@@ -47,6 +47,7 @@ async function boot(opts: { extraTokens?: TokenResolver; home?: string; allowedO
   config.fileRoots = [home];
   config.claudeConfigDir = join(home, 'claude');
   if (opts.allowedOrigins) config.allowedOrigins = opts.allowedOrigins;
+  if (opts.bind) config.bind = opts.bind;
   const d = await startDaemon({
     config,
     port: 0,
@@ -440,6 +441,20 @@ test('a loopback daemon holds the port on [::1] too, so nobody else can answer `
     ),
     200,
   );
+});
+
+test('bind "localhost" holds the port on both 127.0.0.1 and [::1]', async () => {
+  const { port } = await boot({ bind: 'localhost' });
+  for (const host of ['127.0.0.1', '::1']) {
+    const squatter = createTcpServer();
+    const err = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
+      squatter.once('error', resolve);
+      squatter.listen(port, host, () => resolve(null));
+    });
+    squatter.close();
+    assert.equal(err?.code, 'EADDRINUSE', host);
+  }
+  assert.equal(await statusFor(port, '/healthz', `localhost:${port}`), 200);
 });
 
 test('a daemon does not start when another process holds its port on [::1]', async () => {

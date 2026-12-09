@@ -1,15 +1,17 @@
 // What "allow for this session" remembers: a rule (tool + scope), never a bare shell or file tool.
+import { resolve } from 'node:path';
 import type { ApprovalRule } from '../../../../protocol/index.ts';
 import { isRecord, str } from '../../lib/guards.ts';
 import { browserOrigin, browserUrl, URL_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
 import type { ApprovalRequest } from '../../sessions/runtime.ts';
-import { editsInside } from '../../sessions/tool-paths.ts';
+import { editsInside, plainPathInside } from '../../sessions/tool-paths.ts';
 
 /** Scope of a tool that is remembered by name (MCP tools, WebFetch, ...). */
 export const WHOLE_TOOL = '';
 /** Scope of a file tool: only paths inside the session's working folder, outside its dot-files and dot-folders. */
 export const IN_CWD = 'cwd';
-// shell scopes: `=<command>` is that exact command, `@["<cwd>","<command>"]` that exact command in that folder, `^<program>` is a read-only program with any arguments
+// shell scopes: `=<command>` is that exact command, `@["<cwd>","<command>"]` that exact command in that folder, `^<program>` is a read-only program
+// whose file arguments all lie inside the session's working folder, outside its dot-paths
 const EXACT = '=';
 const EXACT_IN = '@';
 const PREFIX = '^';
@@ -20,19 +22,27 @@ const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Tools of ACP agents that a rule cannot be held to: file tools whose input shape is not known, and a call of a kind ezAI does not know. Always asked. */
 const NEVER_REMEMBERED = new Set(['Delete', 'Move', 'Tool']);
 
-/** Programs that only read, whatever their arguments. The pattern names the options that write a file or run a program. Not git: repo config (fsmonitor, diff drivers, pagers) decides what even `git status` runs. */
+/**
+ * Programs that only read. The pattern names the options that write a file, run a program, or reach files the arguments do not
+ * name (following symlinks, hidden files, a list of files in a file); GNU long options may be abbreviated. Not git: repo config
+ * (fsmonitor, diff drivers, pagers) decides what even `git status` runs.
+ */
 const READ_ONLY = new Map<string, RegExp | null>([
   ['ls', null],
   ['cat', null],
   ['pwd', null],
-  ['grep', null],
+  ['grep', /^--der|^-[^-]*R/],
   ['head', null],
   ['tail', null],
-  ['wc', null],
+  ['wc', /^--files0/],
   ['which', null],
   ['echo', null],
-  ['rg', /^--(pre|hostname-bin)/],
+  ['rg', /^--(pre|hostname-bin|follow|hidden|unrestricted|no-ignore)|^-[^-]*[Lu.]/],
 ]);
+/** Read-only programs whose arguments are not files, so their rule holds in any folder. */
+const NO_FILES = new Set(['pwd', 'which', 'echo']);
+/** An option as a rule can hold it: a name, maybe with `=value`; anything else may glue a file name to a short option. */
+const PLAIN_OPTION = /^--?[\w-]*(=.*)?$/;
 
 /**
  * Operators, substitutions, expansions and redirections: such a command is more than its first words say.
@@ -51,28 +61,57 @@ function commandCwd(input: unknown): string | null {
   return (isRecord(input) ? str(input.cwd) : undefined) ?? null;
 }
 
+/** A command's words, with the quotes and backslashes the shell removes. */
+const wordsOf = (command: string): string[] => command.split(/\s+/).map((w) => w.replace(/['"\\]/g, ''));
+
 /** The read-only program a command runs, or null when it is anything else. */
 function readOnlyProgram(command: string): string | null {
   if (SHELL_SYNTAX.test(command)) return null;
-  const [program = '', ...rest] = command.split(/\s+/);
+  const [program = '', ...rest] = wordsOf(command);
   const refused = READ_ONLY.get(program);
   if (refused === undefined) return null;
   // quotes and backslashes do not hide an option from the shell, so they must not hide it here
-  if (refused && rest.some((arg) => refused.test(arg.replace(/['"\\]/g, '')))) return null;
+  if (refused && rest.some((arg) => refused.test(arg))) return null;
   return program;
 }
 
-function shellScopeAllows(scope: string, command: string, cwd: string | null): boolean {
-  const body = scope.slice(1);
-  if (scope.startsWith(EXACT)) return cwd === null && command === body;
-  if (scope.startsWith(EXACT_IN)) return cwd !== null && body === JSON.stringify([cwd, command]);
-  return scope.startsWith(PREFIX) && readOnlyProgram(command) === body;
+/**
+ * Whether every file a read-only command can name lies inside the session's folder and outside its dot-paths, symlinks resolved:
+ * the folder it runs in, each argument, and each option value. Words that are not files (a grep pattern) count as file names,
+ * which only makes it ask more often.
+ */
+function readsInside(command: string, where: string | null, sessionCwd: string | null): boolean {
+  if (!sessionCwd) return false;
+  const base = resolve(sessionCwd, where ?? '.');
+  if (!plainPathInside(sessionCwd, base)) return false;
+  for (const word of wordsOf(command).slice(1)) {
+    if (!word) continue;
+    let path = word;
+    if (word.startsWith('-')) {
+      if (!PLAIN_OPTION.test(word)) return false;
+      const at = word.indexOf('=');
+      if (at < 0) continue;
+      path = word.slice(at + 1);
+      if (!path) continue;
+    }
+    if (!plainPathInside(sessionCwd, resolve(base, path))) return false;
+  }
+  return true;
 }
 
-function shellScope(command: string, cwd: string | null): string {
+function shellScopeAllows(scope: string, command: string, where: string | null, sessionCwd: string | null): boolean {
+  const body = scope.slice(1);
+  if (scope.startsWith(EXACT)) return where === null && command === body;
+  if (scope.startsWith(EXACT_IN)) return where !== null && body === JSON.stringify([where, command]);
+  if (!scope.startsWith(PREFIX) || readOnlyProgram(command) !== body) return false;
+  return NO_FILES.has(body) || readsInside(command, where, sessionCwd);
+}
+
+function shellScope(command: string, where: string | null, sessionCwd: string | null): string {
   const program = readOnlyProgram(command);
-  if (program) return `${PREFIX}${program}`;
-  return cwd === null ? `${EXACT}${command}` : `${EXACT_IN}${JSON.stringify([cwd, command])}`;
+  // without a folder, a program rule would cover nothing
+  if (program && (NO_FILES.has(program) || sessionCwd)) return `${PREFIX}${program}`;
+  return where === null ? `${EXACT}${command}` : `${EXACT_IN}${JSON.stringify([where, command])}`;
 }
 
 /** The URL a navigate or new_tab call loads; a new tab without a URL is blank. Null when the input names none. */
@@ -100,7 +139,7 @@ export function ruleFor(req: ApprovalRequest, cwd: string | null): string | null
   if (NEVER_REMEMBERED.has(req.tool)) return null;
   if (SHELL_TOOLS.has(req.tool)) {
     const command = commandOf(req.input);
-    return command ? shellScope(command, commandCwd(req.input)) : null;
+    return command ? shellScope(command, commandCwd(req.input), cwd) : null;
   }
   if (FILE_TOOLS.has(req.tool)) return editsInside(req.input, cwd) ? IN_CWD : null;
   if (URL_BROWSER_TOOLS.includes(req.tool)) return urlOrigin(req);
@@ -112,7 +151,7 @@ export function isAllowed(scopes: readonly string[], req: ApprovalRequest, cwd: 
   if (SHELL_TOOLS.has(req.tool)) {
     const command = commandOf(req.input);
     const where = commandCwd(req.input);
-    return !!command && scopes.some((s) => shellScopeAllows(s, command, where));
+    return !!command && scopes.some((s) => shellScopeAllows(s, command, where, cwd));
   }
   if (FILE_TOOLS.has(req.tool)) return scopes.includes(IN_CWD) && editsInside(req.input, cwd);
   if (URL_BROWSER_TOOLS.includes(req.tool)) {
@@ -127,7 +166,10 @@ export function describeRule(req: ApprovalRequest, cwd: string | null): Approval
   const scope = ruleFor(req, cwd);
   if (scope === null) return null;
   if (SHELL_TOOLS.has(req.tool)) {
-    if (scope.startsWith(PREFIX)) return { kind: 'program', label: scope.slice(1) };
+    if (scope.startsWith(PREFIX)) {
+      const program = scope.slice(1);
+      return NO_FILES.has(program) || !cwd ? { kind: 'program', label: program } : { kind: 'program', label: program, folder: cwd };
+    }
     return { kind: 'command', label: commandOf(req.input) ?? '' };
   }
   if (scope === IN_CWD && cwd) return { kind: 'path', label: cwd };
