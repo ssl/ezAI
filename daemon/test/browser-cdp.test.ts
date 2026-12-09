@@ -93,6 +93,19 @@ test('a connection that keeps stalling fails once the retries are used up', { ti
   assert.ok(ep.sockets() > before);
 });
 
+test('close ends the wait between tries at once, well inside the time the supervisor gives a stop', { timeout: 30_000 }, async (t) => {
+  const ep = await stallingEndpoint(t, 99);
+  const conns = createConnections(() => {}, { attemptMs: 300, firstDelayMs: 10_000, retryMs: 30_000 });
+  const connecting = conns.desktop(ep.port);
+  connecting.catch(() => {});
+  await until(() => ep.sockets() >= 1, 5_000, 'the first try');
+  // past the first try's 300 ms: waiting 10 s for the next
+  await sleep(600);
+  await inTime(conns.close(), 1_000, 'closing');
+  await assert.rejects(inTime(connecting, 1_000, 'giving up'), /Timeout/);
+  assert.equal(ep.sockets(), 1);
+});
+
 test('a port nothing listens on fails at once, without the retries', { timeout: 30_000 }, async (t) => {
   const conns = createConnections(() => {}, { attemptMs: 500, firstDelayMs: 100, retryMs: 20_000 });
   t.after(() => conns.close());
