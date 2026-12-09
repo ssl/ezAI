@@ -27,7 +27,7 @@ export function modelsView(_params, outlet, ctx) {
   const pullOpen = primaryAction('models-pull-open', t('models.pullTitle'), () => openPull());
   let alive = true;
 
-  // Ollama is not running: one button sets it up, the manual route sits below
+  // Ollama is not running: one button sets it up; the commands, the download and Retry are the way by hand
   const setupBtn = h('button', { class: 'ez-btn', 'data-variant': 'primary', type: 'button', 'data-part': 'ollama-setup' });
   const setupLog = h('pre', { 'data-part': 'ollama-setup-log', 'aria-live': 'polite', 'aria-label': t('models.setupLog'), hidden: true });
   const setupErr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'ollama-setup-error' });
@@ -37,49 +37,42 @@ export function modelsView(_params, outlet, ctx) {
     return h('div', { 'data-part': 'cmd-row' }, h('code', { 'data-part': 'models-down-cmd' }, cmd), b);
   };
   // Homebrew only for an Ollama that is not there yet: one installed with the Mac app has no brew service
-  const brewNote = h('p', { class: 'ez-muted' }, t('models.manualBrew'));
   const installRow = cmdRow('brew install ollama');
   const brewStartRow = cmdRow('brew services start ollama');
-  const serveNote = h('p', { class: 'ez-muted' }, t('models.manualServe'));
   const serveRow = cmdRow('ollama serve');
-  const downloadNote = h(
-    'p',
-    { class: 'ez-muted' },
-    t('models.manualDownload'),
-    ' ',
-    h('a', { href: 'https://ollama.com/download', target: '_blank', rel: 'noopener noreferrer' }, t('models.manualDownloadLink')),
-    '. ',
-    t('models.manualOpen'),
+  const download = h(
+    'a',
+    { class: 'ez-btn', href: 'https://ollama.com/download', target: '_blank', rel: 'noopener noreferrer' },
+    t('models.manualDownloadLink'),
   );
   const manual = h(
     'div',
     { 'data-part': 'ollama-manual' },
-    brewNote,
     installRow,
     brewStartRow,
-    serveNote,
     serveRow,
-    downloadNote,
-    h('div', {}, h('button', { class: 'ez-btn', type: 'button', onclick: () => refresh() }, t('common.retry'))),
+    h(
+      'div',
+      { 'data-part': 'ollama-manual-actions' },
+      download,
+      h('button', { class: 'ez-btn', type: 'button', onclick: () => refresh() }, t('common.retry')),
+    ),
   );
   const downBox = h(
     'section',
     { 'data-part': 'models-down', hidden: true },
-    h('div', { 'data-part': 'section-head' }, h('h2', {}, t('models.ollamaDown'))),
-    h('p', { class: 'ez-muted' }, t('models.ollamaHint')),
-    h('div', {}, setupBtn),
+    emptyState(t('models.ollamaDown'), { key: 'ollama', actions: [setupBtn, manual] }),
     setupErr,
     setupLog,
-    manual,
   );
   /** @type {OllamaStatusResult} */
   let status = { installed: false, brew: false, running: false, setting: false };
   let settingUp = false,
     starting = false; // the request to set up is on its way, the daemon does not say `setting` yet
   const paintSetup = () => {
-    for (const node of [brewNote, installRow, brewStartRow]) node.hidden = status.installed || !status.brew;
-    for (const node of [serveNote, serveRow]) node.hidden = !status.installed;
-    downloadNote.hidden = status.installed;
+    for (const node of [installRow, brewStartRow]) node.hidden = status.installed || !status.brew;
+    serveRow.hidden = !status.installed;
+    download.hidden = status.installed;
     setupBtn.hidden = !status.installed && !status.brew;
     setupBtn.disabled = settingUp;
     setupBtn.textContent = settingUp ? t('models.setupBusy') : t(status.installed ? 'models.setupStart' : 'models.setupInstall');
@@ -152,12 +145,7 @@ export function modelsView(_params, outlet, ctx) {
   const renderLocal = (models, ps) => {
     const mem = new Map(ps.map((m) => [m.name, m.size]));
     if (!models.length) {
-      localBody.replaceChildren(
-        emptyState(t('models.none'), {
-          key: 'models',
-          action: { part: 'models-empty-pull', label: t('models.pullTitle'), onclick: () => openPull() },
-        }),
-      );
+      localBody.replaceChildren(emptyState(t('models.none'), { key: 'models' }));
       return;
     }
     keepFocus(localBody, 'data-model', () => drawLocal(models, mem));
@@ -444,7 +432,7 @@ export function modelsView(_params, outlet, ctx) {
   setDown(false);
   refresh();
 
-  const page = pageShell(ctx, { key: 'models', title: t('nav.models'), lead: t('models.lead'), actions: [pullOpen] });
+  const page = pageShell(ctx, { key: 'models', title: t('nav.models'), actions: [pullOpen] });
   page.append(downBox, actionErr, pullsSec, localSec);
   outlet.append(page);
   return () => {

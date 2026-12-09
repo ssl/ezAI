@@ -190,3 +190,35 @@ test('a tool result shown before its call was loaded fills the card when the old
   const [card] = view.older([assistant('m1', [{ type: 'tool_use', toolUseId: 't1', name: 'Bash', input: { command: 'echo hi' } }])]);
   assert.equal(card?.dataset.state, 'done');
 });
+
+test('subagent steps on the newest page wait for their Task card from an older page, then fill it', () => {
+  const { rows, view } = transcript();
+  view.history(
+    assistant('m2', [
+      { type: 'tool_use', toolUseId: 's1', name: 'Read', input: { file_path: '/a.ts' }, parentToolUseId: 'task1' },
+      { type: 'text', text: 'found it', parentToolUseId: 'task1' },
+    ]),
+  );
+  view.history(user('m3', 'next'));
+  assert.deepEqual(
+    rows.map((row) => row.dataset.id),
+    ['m3'],
+    'no step shows as a row of its own',
+  );
+  const [card] = view.older([assistant('m1', [{ type: 'tool_use', toolUseId: 'task1', name: 'Task', input: { prompt: 'look' } }])]);
+  assert.ok(card);
+  assert.equal(fake(card).parts('tool-call').length, 2, 'the step is a card inside the Task card');
+  assert.equal(fake(card).parts('subagent-text')[0]?.textContent, 'found it');
+  assert.deepEqual(view.unpark(), []);
+});
+
+test('steps whose Task card never comes show as rows once no older page is left', () => {
+  const { view } = transcript();
+  view.history(assistant('m2', [{ type: 'text', text: 'lost step', parentToolUseId: 'gone' }]));
+  const rows = view.unpark();
+  assert.deepEqual(
+    rows.map((row) => row.textContent),
+    ['lost step'],
+  );
+  assert.deepEqual(view.unpark(), []);
+});

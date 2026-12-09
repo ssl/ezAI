@@ -4,7 +4,7 @@ import type { PWPage } from './connections.ts';
 type PWDialog = import('playwright-core').Dialog;
 
 /** How long an answer to a dialog may take; Playwright gets no answer when the dialog was closed meanwhile. */
-const ANSWER_TIMEOUT = 5_000;
+export const ANSWER_TIMEOUT_MS = 5_000;
 const MAX_MESSAGE = 500;
 
 interface Watched {
@@ -60,7 +60,8 @@ function noteOf(d: PWDialog, accept: boolean, text: string | undefined, armed: b
   }
 }
 
-export function createDialogs(): Dialogs {
+/** `answerTimeoutMs`: see ANSWER_TIMEOUT_MS. */
+export function createDialogs({ answerTimeoutMs = ANSWER_TIMEOUT_MS } = {}): Dialogs {
   const pages = new WeakMap<PWPage, Watched>();
   const notes = new Map<string, string[]>();
   const armed = new Map<string, Armed>();
@@ -83,7 +84,7 @@ export function createDialogs(): Dialogs {
     n.push(said);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('no answer')), ANSWER_TIMEOUT);
+      timer = setTimeout(() => reject(new Error('no answer')), answerTimeoutMs);
     });
     try {
       await Promise.race([accept ? d.accept(text) : d.dismiss(), late]);

@@ -81,9 +81,9 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     messages.setAttribute('aria-busy', 'true'); // a screen reader need not read out a page of history
     keep(() => {
       const rows = transcript.older(page.messages);
-      row.after(...rows);
       oldest = page.messages[0]?.id ?? oldest;
       more = page.hasMore && page.messages.length > 0;
+      row.after(...rows, ...(more ? [] : transcript.unpark()));
       if (!more) row.remove();
     }, row);
     messages.removeAttribute('aria-busy');
@@ -128,7 +128,10 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
       if (more) {
         paint();
         messages.prepend(row);
-      } else row.remove();
+      } else {
+        row.remove();
+        messages.prepend(...transcript.unpark());
+      }
     },
     oldest: () => oldest,
     fill,

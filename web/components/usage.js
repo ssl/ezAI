@@ -389,7 +389,7 @@ function systemSection(ctx) {
 export function usageView(_params, outlet, ctx) {
   const system = systemSection(ctx),
     tokens = tokensSection(ctx);
-  const page = pageShell(ctx, { key: 'usage', title: t('nav.usage'), lead: t('usage.lead'), actions: [tokens.rangeSel] });
+  const page = pageShell(ctx, { key: 'usage', title: t('nav.usage'), actions: [tokens.rangeSel] });
   page.append(tokens.node, system.node);
   outlet.append(page);
   return () => {

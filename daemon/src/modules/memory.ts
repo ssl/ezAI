@@ -1,7 +1,8 @@
-import type { MemoryBlock, MemoryScope } from '../../../protocol/index.ts';
-import { S, type Schema } from '../../../protocol/schema.ts';
+import type { AccountScope, MemoryBlock } from '../../../protocol/index.ts';
+import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
+import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } from './scope.ts';
 
 export interface MemoryService {
   /** What the sessions of this account are told, null when no enabled block applies. */
@@ -22,11 +23,6 @@ interface Row {
   updated_at: string;
 }
 
-function parseScope(json: string): MemoryScope {
-  const v: unknown = JSON.parse(json);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : 'all';
-}
-
 const toBlock = (r: Row): MemoryBlock => ({
   id: r.id,
   title: r.title,
@@ -38,7 +34,7 @@ const toBlock = (r: Row): MemoryBlock => ({
   updatedAt: r.updated_at,
 });
 
-export const appliesTo = (b: MemoryBlock, profileId: string): boolean => b.enabled && (b.scope === 'all' || b.scope.includes(profileId));
+export const appliesTo = (b: MemoryBlock, profileId: string): boolean => b.enabled && inScope(b.scope, profileId);
 
 /** The header, then each enabled block of the account in order. */
 export function memoryText(blocks: MemoryBlock[], profileId: string): string | null {
@@ -51,7 +47,7 @@ interface Fields {
   title: string;
   text: string;
   enabled?: boolean;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 
 export const memoryModule: Module = {
@@ -73,35 +69,8 @@ export const memoryModule: Module = {
     };
     const changed = () => app.emit('memory.updated', { blocks: all() }, 'sessions');
 
-    const setScope = app.db.prepare('UPDATE memory_blocks SET scope = ? WHERE id = ?');
-    /** Takes an account out of every list; 'all' stays 'all'. */
-    const forget = (keep: (profileId: string) => boolean): boolean => {
-      let any = false;
-      for (const b of all()) {
-        if (b.scope === 'all' || b.scope.every(keep)) continue;
-        setScope.run(JSON.stringify(b.scope.filter(keep)), b.id);
-        any = true;
-      }
-      return any;
-    };
-    // an account removed while the daemon was down (the CLI edits the config directly)
-    const known = () => new Set(app.config.profiles.map((p) => p.id));
-    const present = known();
-    forget((id) => present.has(id));
-    app.bus.on('profile.removed', (id: string) => {
-      if (forget((x) => x !== id)) changed();
-    });
+    forgetRemovedAccounts(app, 'memory_blocks', changed);
 
-    const checkScope = (scope: MemoryScope | undefined): string | undefined => {
-      if (scope === undefined) return undefined;
-      if (scope === 'all') return JSON.stringify('all');
-      const ids = [...new Set(scope)];
-      if (!ids.length) throw new ProtoErr('bad_request', 'scope: pick at least one account, or all');
-      const have = known();
-      const unknown = ids.find((id) => !have.has(id));
-      if (unknown) throw new ProtoErr('not_found', `unknown profile ${unknown}`);
-      return JSON.stringify(ids);
-    };
     /** Trims, refuses what is empty, and keeps the total within what a turn can carry. */
     const checkText = (title: string, text: string, without?: string) => {
       if (!title.trim()) throw new ProtoErr('bad_request', 'title: empty');
@@ -117,10 +86,7 @@ export const memoryModule: Module = {
       title: S.str({ minLength: 1, maxLength: MEMORY_LIMITS.title }),
       text: S.str({ minLength: 1, maxLength: MEMORY_LIMITS.text }),
       enabled: S.optBool(),
-      scope: {
-        anyOf: [S.str({ enum: ['all'] }), { type: 'array', items: S.str({ minLength: 1, maxLength: 64 }), maxItems: 200 }],
-        optional: true,
-      } satisfies Schema,
+      scope: scopeSchema,
     };
     const id = S.str({ minLength: 1, maxLength: 64 });
 
@@ -133,7 +99,7 @@ export const memoryModule: Module = {
       handler: (p: Fields) => {
         if (all().length >= MEMORY_LIMITS.blocks) throw new ProtoErr('bad_request', `at most ${MEMORY_LIMITS.blocks} memory blocks`);
         checkText(p.title, p.text);
-        const scope = checkScope(p.scope) ?? JSON.stringify('all');
+        const scope = checkScope(app, p.scope) ?? JSON.stringify('all');
         const bid = app.newId();
         const t = new Date().toISOString();
         const last = row<{ n: number | null }>(app.db, 'SELECT MAX(position) AS n FROM memory_blocks')?.n ?? -1;
@@ -156,7 +122,7 @@ export const memoryModule: Module = {
         const title = p.title ?? cur.title;
         const text = p.text ?? cur.text;
         checkText(title, text, cur.id);
-        const scope = checkScope(p.scope) ?? cur.scope;
+        const scope = checkScope(app, p.scope) ?? cur.scope;
         const enabled = p.enabled ?? !!cur.enabled;
         app.db
           .prepare('UPDATE memory_blocks SET title = ?, text = ?, enabled = ?, scope = ?, updated_at = ? WHERE id = ?')

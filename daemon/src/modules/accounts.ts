@@ -12,7 +12,8 @@ import type { RpcPeer } from '../lib/jsonrpc.ts';
 import { CODE_RE, SetupTokenFlow, TOKEN_RE } from '../lib/setup-token.ts';
 import { openAcp } from '../sessions/acp-runtime.ts';
 import { openCodex } from '../sessions/codex-runtime.ts';
-import { API_FIELDS, apiSettingsOf, baseEnv, cleanModels, MODELS_SCHEMA, toPublic } from './profiles.ts';
+import { API_FIELDS, apiSettingsOf, cleanModels, MODELS_SCHEMA } from './profiles/api.ts';
+import { baseEnv, toPublic } from './profiles.ts';
 
 const FLOW_TTL_MS = 10 * 60_000;
 const MAX_FLOWS = 3;

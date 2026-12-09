@@ -38,6 +38,8 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
   const cards = new Map();
   /** Results that arrived before their tool call. @type {Map<string, MessagePartOf<'tool_result'>>} */
   const orphans = new Map();
+  /** Subagent steps whose Task/Agent card is on an older page not loaded yet. @type {Map<string, HTMLElement[]>} */
+  const parked = new Map();
   /** Message id → the bubble that is being streamed. @type {Map<string, LiveBubble>} */
   const lives = new Map();
   /** Approval id → card. @type {Map<string, import('./toolcall.js').ApprovalCard>} */
@@ -66,6 +68,8 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
       card.setResult(early);
       orphans.delete(part.toolUseId);
     }
+    for (const step of parked.get(part.toolUseId) ?? []) card.addStep(step);
+    parked.delete(part.toolUseId);
     return card.el;
   }
   /** @param {MessagePartOf<'tool_result'>} part */
@@ -88,8 +92,10 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
     if (part.type === 'tool_use') node = ensureCard(part);
     else if (part.type === 'text' && part.text?.trim()) node = h('div', { 'data-part': 'subagent-text' }, part.text);
     if (!node) return;
-    const parent = part.parentToolUseId ? cards.get(part.parentToolUseId) : null;
+    const parentId = part.parentToolUseId;
+    const parent = parentId ? cards.get(parentId) : null;
     if (parent) parent.addStep(node);
+    else if (parentId) parked.set(parentId, [...(parked.get(parentId) ?? []), node]);
     else put(node);
   }
   const handlers = { toolUse: ensureCard, toolResult: attachResult, subPart };
@@ -221,6 +227,16 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
       return rows;
     },
 
+    /**
+     * Once no older page is left, steps whose card never came show as rows of their own; returns them, oldest first.
+     * @returns {HTMLElement[]}
+     */
+    unpark() {
+      const rows = [...parked.values()].flat();
+      parked.clear();
+      return rows;
+    },
+
     /** @param {SessionMessage} msg */
     message(msg) {
       if (seen.has(msg.id)) return;
@@ -328,6 +344,7 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
       seen.clear();
       cards.clear();
       orphans.clear();
+      parked.clear();
       lives.clear();
       approvals.clear();
     },

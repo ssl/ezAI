@@ -1,9 +1,22 @@
 // Skills: the folder and its settings, the links in each account's config dir, and what Claude Code and Codex are told.
 
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import type { SessionMessage } from '../../protocol/index.ts';
 import { skillsDir } from '../src/core/config.ts';
 import { parseFrontmatter, skillMarkdown } from '../src/lib/frontmatter.ts';
@@ -182,6 +195,103 @@ test('import: a folder inside the file roots is copied without links and git; ou
   mkdirSync(join(td.home, 'work', 'no-skill'));
   assert.equal((await c.raw('skills.import', { path: join(td.home, 'work', 'no-skill') })).error?.code, 'bad_request');
   assert.equal((await c.raw('skills.import', { path: join(skillsDir(), 'imported') })).error?.code, 'bad_request');
+  await clear();
+});
+
+test('import limits: more than 500 files or 20 MB is refused, and nothing is left in the skills folder', async () => {
+  await clear();
+  const many = join(td.home, 'work', 'many-files');
+  mkdirSync(many, { recursive: true });
+  writeFileSync(join(many, 'SKILL.md'), '---\nname: many-files\ndescription: x\n---\n');
+  for (let i = 0; i < 500; i++) writeFileSync(join(many, `f${i}.txt`), '');
+  const tooMany = await c.raw('skills.import', { path: many });
+  assert.equal(tooMany.error?.code, 'bad_request');
+  assert.match(tooMany.error?.message ?? '', /500 files and 20 MB/);
+  unlinkSync(join(many, 'f0.txt'));
+  assert.equal((await c.request('skills.import', { path: many })).id, 'many-files', '500 files is the limit, not over it');
+
+  const big = join(td.home, 'work', 'big-skill');
+  mkdirSync(big, { recursive: true });
+  writeFileSync(join(big, 'SKILL.md'), '---\nname: big-skill\ndescription: x\n---\n');
+  writeFileSync(join(big, 'data.bin'), '');
+  truncateSync(join(big, 'data.bin'), 20 * 1024 * 1024);
+  assert.equal((await c.raw('skills.import', { path: big })).error?.code, 'bad_request', 'SKILL.md plus 20 MB is over');
+  assert.ok(!readdirSync(skillsDir()).some((n) => n.includes('big-skill')));
+  rmSync(many, { recursive: true });
+  rmSync(big, { recursive: true });
+  await clear();
+});
+
+test('an import copies into a hidden folder first, so no scan lists a half-copied skill', async () => {
+  await clear();
+  const src = join(td.home, 'work', 'hidden-copy');
+  mkdirSync(src, { recursive: true });
+  writeFileSync(join(src, 'SKILL.md'), '---\nname: hidden-copy\ndescription: x\n---\n');
+  const written: string[] = [];
+  const original = fs.writeFileSync;
+  mock.method(fs, 'writeFileSync', (file: fs.PathOrFileDescriptor, ...rest: [never, never]) => {
+    if (typeof file === 'string' && file.startsWith(skillsDir())) written.push(file.slice(skillsDir().length + 1));
+    return original(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    await c.request('skills.import', { path: src });
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.ok(written.length > 0);
+  for (const w of written) assert.ok(w.startsWith('.hidden-copy.'), w);
+  await clear();
+});
+
+test('configDirFor links nothing; a skill change syncs the links; an unchanged SKILL.md is not read again', async () => {
+  await clear();
+  await c.request('skills.create', { name: 'kept', description: 'x', scope: ['a'] });
+  const profiles = td.app.service('profiles');
+  const link = join(profiles.configDirFor('a'), 'skills', 'kept');
+  assert.ok(lstatSync(link).isSymbolicLink(), 'skills.create syncs');
+  unlinkSync(link);
+  profiles.configDirFor('a');
+  assert.ok(!existsSync(link), 'the getter has no side effect');
+  await c.request('skills.create', { name: 'other', description: 'x', scope: ['b'] });
+  assert.ok(lstatSync(link).isSymbolicLink(), 'a change links every account again');
+
+  const skills = td.app.service('skills');
+  const before = skills.keyFor('a');
+  const file = join(skillsDir(), 'kept', 'SKILL.md');
+  const reads: string[] = [];
+  const original = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (path: fs.PathOrFileDescriptor, ...rest: [never]) => {
+    if (path === file) reads.push(String(path));
+    return original(path, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    skills.keyFor('a');
+    skills.offFor('a');
+    assert.equal(reads.length, 0, 'unchanged: read from the cache');
+    // edited outside ezAI: the key follows
+    writeFileSync(file, '---\nname: kept\ndescription: edited by hand\n---\n');
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    assert.notEqual(skills.keyFor('a'), before);
+    assert.equal(reads.length, 1);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  await clear();
+});
+
+test('skills.update checks the scope before it writes SKILL.md', async () => {
+  await clear();
+  await c.request('skills.create', { name: 'guarded', description: 'x' });
+  const file = join(skillsDir(), 'guarded', 'SKILL.md');
+  const was = readFileSync(file, 'utf8');
+  const err = await c.raw('skills.update', { id: 'guarded', text: '---\nname: guarded\n---\nNEW', scope: ['ghost'] });
+  assert.equal(err.error?.code, 'not_found');
+  assert.equal(readFileSync(file, 'utf8'), was);
+  assert.equal((await c.raw('skills.update', { id: 'x'.repeat(65) })).error?.code, 'bad_request', 'an id is as long as a name at most');
   await clear();
 });
 

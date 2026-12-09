@@ -1,9 +1,3 @@
-[data-part="mcp-error"]:empty {
-  display: none;
-}
-[data-part="mcp-error"] {
-  margin: 0;
-}
 [data-part="mcp-target"] {
   font-size: var(--ez-fs-xs);
 }
@@ -11,7 +5,7 @@
   display: grid;
   gap: var(--ez-s2);
   margin: 0;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
 [data-part="mcp-test"] p {
@@ -44,10 +38,14 @@
   display: grid;
   gap: var(--ez-s4);
 }
-[data-part="mcp-vars-field"] {
-  display: grid;
-  justify-items: start;
-  gap: var(--ez-s2);
+/* read by assistive technology only: the rows under it are rebuilt on every redraw */
+[data-part="mcp-test-status"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 [data-part="mcp-vars"] {
   display: grid;
@@ -62,8 +60,4 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
   gap: var(--ez-s2);
   align-items: center;
-}
-[data-part="mcp-enabled"] {
-  justify-self: start;
-  gap: var(--ez-s3);
 }

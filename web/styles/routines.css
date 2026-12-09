@@ -1,9 +1,3 @@
-[data-part="routine-error"]:empty {
-  display: none;
-}
-[data-part="routine-error"] {
-  margin: 0;
-}
 [data-part="task-items"] > :last-child,
 [data-part="review-list"] > :last-child {
   border-bottom: 0;
@@ -40,7 +34,7 @@ code[data-part="routine-cron"] {
   gap: var(--ez-s1) var(--ez-s3);
   padding: var(--ez-s2) 0;
   border-bottom: 1px solid var(--ez-border);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="task-item"] .ez-badge {
   justify-self: start;
@@ -78,7 +72,7 @@ code[data-part="routine-cron"] {
   font-family: var(--ez-font-mono);
 }
 [data-part="cron-words"] {
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text);
 }
 @media (max-width: 480px) {

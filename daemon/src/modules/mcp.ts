@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { McpServer, McpTestResult, McpTransport, MemoryScope } from '../../../protocol/index.ts';
+import type { AccountScope, McpServer, McpTestResult, McpTransport } from '../../../protocol/index.ts';
 import { S, type Schema } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
 import { errText } from '../lib/errors.ts';
 import { type McpLaunch, testMcpServer } from '../lib/mcp-client.ts';
+import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } from './scope.ts';
 
 export interface McpService {
   /** Part of a warm process's key: changes with every change to a server this account gets, secrets included. Null when it gets none. */
@@ -49,10 +50,6 @@ const strings = (json: string): string[] => {
   const v: unknown = JSON.parse(json);
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 };
-function parseScope(json: string): MemoryScope {
-  const v: unknown = JSON.parse(json);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : 'all';
-}
 const transportOf = (t: string): McpTransport => (t === 'http' || t === 'sse' ? t : 'stdio');
 
 const toServer = (r: Row): McpServer => {
@@ -71,7 +68,7 @@ const toServer = (r: Row): McpServer => {
   };
 };
 
-export const mcpAppliesTo = (s: McpServer, profileId: string): boolean => s.enabled && (s.scope === 'all' || s.scope.includes(profileId));
+export const mcpAppliesTo = (s: McpServer, profileId: string): boolean => s.enabled && inScope(s.scope, profileId);
 
 /** A secret's value as given: a string sets it, null keeps the one that is stored under that name. */
 type SecretInput = Record<string, string | null>;
@@ -84,7 +81,7 @@ interface Fields {
   url?: string;
   headers?: SecretInput;
   enabled?: boolean;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 
 // The secret store's keychain only takes a value without spaces or quotes: the JSON goes in as base64.
@@ -148,43 +145,17 @@ export const mcpModule: Module = {
             transport: 'stdio',
             command: s.command ?? '',
             args: s.args ?? [],
-            env: Object.fromEntries((s.env ?? []).flatMap((k) => (k in v.env ? [[k, v.env[k] ?? '']] : []))),
+            env: Object.fromEntries((s.env ?? []).flatMap((k) => (Object.hasOwn(v.env, k) ? [[k, v.env[k] ?? '']] : []))),
           }
         : {
             name: s.name,
             transport: s.transport,
             url: s.url ?? '',
-            headers: Object.fromEntries((s.headers ?? []).flatMap((k) => (k in v.headers ? [[k, v.headers[k] ?? '']] : []))),
+            headers: Object.fromEntries((s.headers ?? []).flatMap((k) => (Object.hasOwn(v.headers, k) ? [[k, v.headers[k] ?? '']] : []))),
           };
 
-    const setScope = app.db.prepare('UPDATE mcp_servers SET scope = ? WHERE id = ?');
-    /** Takes an account out of every list; 'all' stays 'all'. */
-    const forget = (keep: (profileId: string) => boolean): boolean => {
-      let any = false;
-      for (const s of all()) {
-        if (s.scope === 'all' || s.scope.every(keep)) continue;
-        setScope.run(JSON.stringify(s.scope.filter(keep)), s.id);
-        any = true;
-      }
-      return any;
-    };
-    const known = () => new Set(app.config.profiles.map((p) => p.id));
-    const present = known();
-    forget((id) => present.has(id));
-    app.bus.on('profile.removed', (id: string) => {
-      if (forget((x) => x !== id)) changed();
-    });
+    forgetRemovedAccounts(app, 'mcp_servers', changed);
 
-    const checkScope = (scope: MemoryScope | undefined): string | undefined => {
-      if (scope === undefined) return undefined;
-      if (scope === 'all') return JSON.stringify('all');
-      const ids = [...new Set(scope)];
-      if (!ids.length) throw new ProtoErr('bad_request', 'scope: pick at least one account, or all');
-      const have = known();
-      const unknown = ids.find((id) => !have.has(id));
-      if (unknown) throw new ProtoErr('not_found', `unknown profile ${unknown}`);
-      return JSON.stringify(ids);
-    };
     const checkName = (name: string, without?: string) => {
       if (!NAME.test(name)) throw new ProtoErr('bad_request', 'name: letters, digits, - and _ only');
       if (RESERVED_MCP_NAMES.includes(name.toLowerCase())) throw new ProtoErr('bad_request', `name: ${name} is used by ezAI itself`);
@@ -200,7 +171,7 @@ export const mcpModule: Module = {
       for (const [k, v] of Object.entries(given)) {
         if (!valid.test(k)) throw new ProtoErr('bad_request', `${what}: invalid name ${k}`);
         if (v === null) {
-          if (!(k in stored)) throw new ProtoErr('bad_request', `${what}: ${k} has no stored value`);
+          if (!Object.hasOwn(stored, k)) throw new ProtoErr('bad_request', `${what}: ${k} has no stored value`);
           out[k] = stored[k] ?? '';
         } else {
           checkText(`${what} ${k}`, v);
@@ -208,6 +179,14 @@ export const mcpModule: Module = {
         }
       }
       return out;
+    };
+
+    /** Whether build takes any value from the secret store: a null value, or names left as they are on the same transport. */
+    const keepsStored = (p: Partial<Fields>, cur: McpServer): boolean => {
+      if ((p.transport ?? cur.transport) !== cur.transport) return false;
+      const given = cur.transport === 'stdio' ? p.env : p.headers;
+      const names = cur.transport === 'stdio' ? cur.env : cur.headers;
+      return given === undefined ? !!names?.length : Object.values(given).includes(null);
     };
 
     interface Built {
@@ -271,10 +250,7 @@ export const mcpModule: Module = {
       url: S.optStr({ maxLength: MCP_LIMITS.url }),
       headers: secretMap,
       enabled: S.optBool(),
-      scope: {
-        anyOf: [S.str({ enum: ['all'] }), { type: 'array', items: S.str({ minLength: 1, maxLength: 64 }), maxItems: 200 }],
-        optional: true,
-      } satisfies Schema,
+      scope: scopeSchema,
     };
     const id = S.str({ minLength: 1, maxLength: 64 });
     const tooMany = (p: Partial<Fields>) => {
@@ -298,7 +274,7 @@ export const mcpModule: Module = {
         tooMany(p);
         checkName(p.name);
         const b = build(p, null, { env: {}, headers: {} });
-        const scope = checkScope(p.scope) ?? JSON.stringify('all');
+        const scope = checkScope(app, p.scope) ?? JSON.stringify('all');
         const sid = app.newId();
         await writeValues(sid, b.values);
         const t = new Date().toISOString();
@@ -336,9 +312,10 @@ export const mcpModule: Module = {
         const name = p.name ?? cur.name;
         checkName(name, cur.id);
         const touchesSecrets = p.env !== undefined || p.headers !== undefined || (p.transport && p.transport !== cur.transport);
-        const stored = touchesSecrets ? await readValues(cur) : { env: {}, headers: {} };
+        // new values replace lost ones: the stored entry is read only when a value is kept
+        const stored = touchesSecrets && keepsStored(p, cur) ? await readValues(cur) : { env: {}, headers: {} };
         const b = build(p, cur, stored);
-        const scope = checkScope(p.scope) ?? JSON.stringify(cur.scope);
+        const scope = checkScope(app, p.scope) ?? JSON.stringify(cur.scope);
         if (touchesSecrets) await writeValues(cur.id, b.values);
         const envNames = touchesSecrets ? Object.keys(b.values.env) : b.transport === 'stdio' ? (cur.env ?? []) : [];
         const headerNames = touchesSecrets ? Object.keys(b.values.headers) : b.transport === 'stdio' ? [] : (cur.headers ?? []);

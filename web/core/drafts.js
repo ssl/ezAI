@@ -1,9 +1,13 @@
-// Unsaved file text and open file tabs, kept in localStorage so a reload loses nothing.
+// What a reload must not lose, kept in localStorage: unsent message text, sent prompts for the arrow keys, unsaved file text,
+// open file tabs and the side pane of each session.
 
 const DRAFT_KEY = 'ez.draft.';
 const TABS_KEY = 'ez.files.';
 const PANE_KEY = 'ez.pane.';
 const MESSAGE_KEY = 'ez.message.';
+const HISTORY_KEY = 'ez.prompt-history';
+/** How many sent prompts the arrow keys go back through. */
+const HISTORY_MAX = 50;
 
 /**
  * Text typed into a message field and not sent yet; `key` is a session id, or 'new' for the new-session screen.
@@ -21,6 +25,23 @@ export function readMessageDraft(key) {
  */
 export function writeMessageDraft(key, text) {
   write(MESSAGE_KEY + key, text.trim() ? text : null);
+}
+
+/**
+ * Sent prompts, oldest first.
+ * @returns {string[]}
+ */
+export function readPromptHistory() {
+  const kept = read(HISTORY_KEY);
+  return Array.isArray(kept) ? kept.filter((x) => typeof x === 'string') : [];
+}
+
+/**
+ * Moves `text` to the end when it was sent before.
+ * @param {string} text
+ */
+export function pushPromptHistory(text) {
+  write(HISTORY_KEY, [...readPromptHistory().filter((x) => x !== text), text].slice(-HISTORY_MAX));
 }
 
 /** @param {string} sid */

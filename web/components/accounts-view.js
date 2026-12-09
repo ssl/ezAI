@@ -4,7 +4,7 @@ import { PROVIDER_NAMES, usable, watchLimits, windowsView } from '../core/accoun
 import { errText } from '../core/errors.js';
 import { emptyState, iconAction, listRow, pageShell, rowList } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { openSheet, sheetFoot, sheetSection } from '../core/sheet.js';
+import { dirtyGuard, openSheet, sheetFoot, sheetSection } from '../core/sheet.js';
 import { h, profileColorVar, t } from '../core/ui.js';
 import { accountsPanel } from './accounts.js';
 import { profileEditor } from './profile-editor.js';
@@ -24,7 +24,9 @@ export function accountsView(_params, outlet, ctx) {
 
   /** @param {Profile} p */
   function manage(p) {
-    const editor = profileEditor(ctx, p);
+    let guard = () => false;
+    // what was just saved is not "unsaved" any more
+    const editor = profileEditor(ctx, p, { onSaved: () => (guard = dirtyGuard(editor)) });
     const save = editor.querySelector('[data-part="profile-save"]');
     const result = h('p', { 'data-part': 'profile-test-result', 'aria-live': 'polite' });
     const test = h(
@@ -84,6 +86,7 @@ export function accountsView(_params, outlet, ctx) {
     const sheet = openSheet({
       title: p.label,
       part: 'account-edit',
+      guard: () => guard(),
       body: [
         h(
           'p',
@@ -99,6 +102,7 @@ export function accountsView(_params, outlet, ctx) {
       // the list may have been redrawn under the sheet, which replaced the button that opened it
       onClose: () => controlIn(list, 'data-profile', p.id, 'profile-edit')?.focus(),
     });
+    guard = dirtyGuard(editor);
   }
 
   /** @param {Profile} p */
@@ -128,16 +132,7 @@ export function accountsView(_params, outlet, ctx) {
   function render() {
     const profiles = state.get().profiles.filter((p) => p.type !== 'ollama'); // local models are managed under Models
     keepFocus(list, 'data-profile', () =>
-      list.replaceChildren(
-        ...(profiles.length
-          ? profiles.map(row)
-          : [
-              emptyState(t('accounts.empty'), {
-                key: 'accounts',
-                action: panel.admin ? { part: 'account-empty-add', label: t('settings.accounts.add'), onclick: () => panel.open() } : null,
-              }),
-            ]),
-      ),
+      list.replaceChildren(...(profiles.length ? profiles.map(row) : [emptyState(t('accounts.empty'), { key: 'accounts' })])),
     );
   }
   render();
@@ -146,7 +141,6 @@ export function accountsView(_params, outlet, ctx) {
   const page = pageShell(ctx, {
     key: 'accounts',
     title: t('nav.accounts'),
-    lead: t('accounts.lead'),
     actions: [panel.admin ? panel.addBtn : null],
   });
   page.append(h('section', { 'data-part': 'page-section', 'data-section': 'accounts' }, list, panel.root));

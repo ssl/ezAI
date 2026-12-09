@@ -19,7 +19,7 @@ div[data-part="new-session"] > * {
   gap: var(--ez-s3);
   padding: var(--ez-s5) var(--ez-s4) var(--ez-s2);
 }
-[data-part="ns-stage"] h2 {
+[data-part="ns-stage"] h1 {
   margin: 0;
   font-size: var(--ez-fs-2xl);
   font-weight: 600;
@@ -43,7 +43,7 @@ div[data-part="new-session"] > [data-part="composer"] {
   background: transparent;
   color: var(--ez-text);
   font: inherit;
-  font-size: var(--ez-fs-md);
+  font-size: var(--ez-fs-lg);
   line-height: 24px;
   padding: 8px 12px;
   min-height: 64px;
@@ -83,7 +83,7 @@ div[data-part="new-session"] > [data-part="composer"] {
 [data-part="ns-error"] {
   margin: 0;
   padding: 0 4px;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 
 /* choice menu and the select button that opens it */
@@ -134,7 +134,7 @@ button.ez-select[aria-expanded="true"] {
   background: transparent;
   color: var(--ez-text);
   font: inherit;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   text-align: left;
   cursor: pointer;
 }
@@ -246,7 +246,7 @@ button.ez-select[aria-expanded="true"] {
 [data-part="settings-row-text"] .ez-label {
   margin: 0;
   color: var(--ez-text);
-  font-size: var(--ez-fs-md);
+  font-size: var(--ez-fs-lg);
 }
 [data-part="settings-row"] > .ez-select {
   flex: none;
@@ -254,16 +254,13 @@ button.ez-select[aria-expanded="true"] {
 }
 [data-part="about-version"] {
   font-family: var(--ez-font-mono);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
-[data-part="settings-saved"]:empty,
-[data-part="settings-error"]:empty,
-[data-part="startup-error"]:empty {
+[data-part="settings-saved"]:empty {
   display: none;
 }
-[data-part="settings-error"],
-[data-part="startup-error"] {
+[data-page="settings"] [data-part="page-error"] {
   padding-top: var(--ez-s3);
 }
 [data-part="section-head"] [data-part="settings-saved"] {
@@ -396,18 +393,15 @@ button.ez-select[aria-expanded="true"] {
   grid-column: 1 / -1;
   min-width: 0;
 }
-[data-part="account-panel"] > [data-part="account-field"] {
+[data-part="account-panel"] > [data-part="field"] {
   grid-column: auto;
 }
-[data-part="account-panel"] > [data-part="account-field"][data-wide] {
+[data-part="account-panel"] > [data-part="field"][data-wide] {
   grid-column: 1 / -1;
 }
 [data-part="account-panel"] .ez-input,
 [data-part="account-panel"] .ez-select {
   width: 100%;
-}
-[data-part="account-color-row"] .ez-select {
-  flex: 1;
 }
 [data-part="account-panel"] p {
   margin: 0;
@@ -420,8 +414,8 @@ button.ez-select[aria-expanded="true"] {
   gap: var(--ez-s2);
   justify-items: start;
 }
-[data-part="account-code-form"] [data-part="account-field"],
-[data-part="account-paste"] [data-part="account-field"] {
+[data-part="account-code-form"] [data-part="field"],
+[data-part="account-paste"] [data-part="field"] {
   width: 100%;
 }
 [data-part="account-install"] code {
@@ -449,34 +443,23 @@ button.ez-select[aria-expanded="true"] {
 [data-part="account-paste"] summary {
   cursor: pointer;
   color: var(--ez-text-muted);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
-[data-part="account-field"] {
-  display: grid;
-  gap: var(--ez-s1);
-}
-[data-part="account-field"] .ez-label {
-  margin-bottom: 0;
-}
-[data-part="account-hint"] {
-  font-size: var(--ez-fs-sm);
-  max-width: 72ch;
-}
-[data-part="account-actions"],
-[data-part="account-color-row"] {
+[data-part="account-actions"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ez-s2);
 }
-[data-part="account-color-row"] {
-  flex-wrap: nowrap;
+/* the buttons of the step on screen take their place in the sheet's foot */
+[data-part="account-primary"] {
+  display: contents;
 }
 [data-part="account-link"] {
   text-decoration: none;
 }
 [data-part="account-check"] {
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
 [data-part="account-status"]:empty {
@@ -495,7 +478,7 @@ button.ez-select[aria-expanded="true"] {
   [data-part="profile-editor"] {
     grid-template-columns: minmax(0, 1fr);
   }
-  [data-part="account-panel"] > [data-part="account-field"] {
+  [data-part="account-panel"] > [data-part="field"] {
     grid-column: 1 / -1;
   }
 }
@@ -532,7 +515,7 @@ button.ez-select[aria-expanded="true"] {
 [data-part="cwd-empty"] {
   margin: 0;
   padding: var(--ez-s3);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-faint);
 }
 [data-part="cwd-foot"] {
@@ -569,7 +552,7 @@ button.ez-select[aria-expanded="true"] {
   background: transparent;
   color: var(--ez-text);
   font: inherit;
-  font-size: var(--ez-fs-md);
+  font-size: var(--ez-fs-lg);
   outline: none;
 }
 [data-part="palette-input"]::placeholder {
@@ -594,7 +577,7 @@ button.ez-select[aria-expanded="true"] {
   padding: var(--ez-s1) var(--ez-s3);
   border-radius: var(--ez-radius);
   cursor: pointer;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="palette-item"] span:nth-child(2) {
   flex: 1;
@@ -613,7 +596,7 @@ button.ez-select[aria-expanded="true"] {
 [data-part="palette-empty"] {
   padding: var(--ez-s3);
   color: var(--ez-text-muted);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 
 /* profile editor */
@@ -642,14 +625,9 @@ button.ez-select[aria-expanded="true"] {
 [data-part="profile-editor"][hidden] {
   display: none;
 }
-[data-part="profile-field"] {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-}
 [data-part="mcp-server"] {
   padding: 4px 0;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="ns-submit"] {
   flex: none;
@@ -671,7 +649,7 @@ button.ez-select[aria-expanded="true"] {
   display: flex;
   align-items: center;
   gap: var(--ez-s2);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
 [data-part="sheet-actions"] {
@@ -681,7 +659,7 @@ button.ez-select[aria-expanded="true"] {
 }
 [data-part="profile-test-result"] {
   justify-self: start;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="profile-test-result"]:empty,
 [data-part="profile-actions"]:empty {

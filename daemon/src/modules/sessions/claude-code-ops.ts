@@ -15,6 +15,9 @@ export function registerClaudeCodeOps(ctx: SessionsCtx): void {
     params: S.obj({ ...idProps, cwd: S.optStr({ maxLength: 4096 }), profileId: S.optStr({ minLength: 1, maxLength: 64 }) }),
     // for an existing session, or for a folder and account on the new-chat screen
     handler: async (p: IdP & { cwd?: string; profileId?: string }) => {
+      // the skills of the account are commands too
+      const profileId = p.id ? mustGet(ctx, refId(p)).profileId : p.profileId;
+      if (profileId) profiles.syncSkills(profileId);
       if (p.id) {
         const id = refId(p);
         const cur = mustGet(ctx, id);

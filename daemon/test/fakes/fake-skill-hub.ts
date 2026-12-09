@@ -13,6 +13,8 @@ export interface FakeSkillHub {
   /** What /api/search answers: a body (JSON-encoded) or a function of q. */
   search: unknown;
   searchStatus: number;
+  /** When set, every request is answered with a 302 to this path of the stand-in. */
+  redirect: string | null;
   paths: string[];
   close(): Promise<void>;
 }
@@ -20,7 +22,13 @@ export interface FakeSkillHub {
 export const FAKE_REV = 'f'.repeat(40);
 
 export async function startFakeSkillHub(): Promise<FakeSkillHub> {
-  const hub: Omit<FakeSkillHub, 'urls' | 'close'> = { repos: {}, search: { query: '', skills: [] }, searchStatus: 200, paths: [] };
+  const hub: Omit<FakeSkillHub, 'urls' | 'close'> = {
+    repos: {},
+    search: { query: '', skills: [] },
+    searchStatus: 200,
+    redirect: null,
+    paths: [],
+  };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     hub.paths.push(url.pathname);
@@ -28,6 +36,10 @@ export async function startFakeSkillHub(): Promise<FakeSkillHub> {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
+    if (hub.redirect && url.pathname !== hub.redirect) {
+      res.writeHead(302, { location: hub.redirect });
+      return res.end();
+    }
     if (url.pathname === '/api/search') {
       const q = url.searchParams.get('q') ?? '';
       const body = typeof hub.search === 'function' ? (hub.search as (q: string) => unknown)(q) : hub.search;

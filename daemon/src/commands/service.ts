@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ezaiHome, loadConfig, localUrl } from '../core/config.ts';
 import { errText } from '../lib/errors.ts';
-import { LABEL, launchdDryRun, launchdInstall, launchdJob, launchdUninstall, plistPath } from '../lib/startup.ts';
+import { defaultLaunchctl, LABEL, launchdDryRun, launchdInstall, launchdJob, launchdUninstall, plistPath } from '../lib/startup.ts';
 
 export { LABEL };
 
@@ -26,7 +26,7 @@ export async function serviceCommand(args: string[]): Promise<number> {
 
 async function install(): Promise<number> {
   try {
-    await launchdInstall({ load: true });
+    await launchdInstall({ load: true, launchctl: defaultLaunchctl() });
   } catch (e) {
     console.error(errText(e));
     return 1;
@@ -38,7 +38,7 @@ async function install(): Promise<number> {
 }
 
 async function uninstall(): Promise<number> {
-  const had = await launchdUninstall({ unload: true });
+  const had = await launchdUninstall({ unload: true, launchctl: defaultLaunchctl() });
   console.log(had ? `removed ${plistPath()}` : 'service was not installed');
   return 0;
 }

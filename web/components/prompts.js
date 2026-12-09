@@ -1,22 +1,31 @@
 // Route /prompts: saved prompts, called with /name in the composer of any session; the app sends their text.
 
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
-import { emptyState, iconAction, listRow, moreAction, pageShell, primaryAction, rowIcon, rowList } from '../core/page.js';
+import {
+  emptyState,
+  iconAction,
+  listRow,
+  moreAction,
+  pageError,
+  pageShell,
+  primaryAction,
+  removeItem,
+  rowIcon,
+  rowList,
+} from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { scopeField, scopeLine } from './scope-field.js';
 
 /** @type {View} */
 export function promptsView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'prompts-error' });
+  const err = pageError();
   const listBox = rowList('prompts-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'prompts',
     title: t('nav.prompts'),
-    lead: t('prompts.lead'),
     actions: [primaryAction('prompts-new', t('prompts.new'), () => openForm(null))],
   });
   page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'prompts' }, listBox));
@@ -26,19 +35,20 @@ export function promptsView(_params, outlet, ctx) {
   const fail = (e) => {
     err.textContent = errText(e);
   };
+  /**
+   * @param {string} id
+   * @param {string} part
+   */
+  const control = (id, part) => controlIn(listBox, 'data-prompt', id, part);
 
   /** @param {SavedPrompt} p */
-  async function remove(p) {
-    const sure = await confirmDialog({
+  const remove = (p) =>
+    confirmRemove({
       title: t('prompts.deleteTitle'),
       message: t('prompts.confirmDelete', { name: p.name }),
-      confirmLabel: t('prompts.delete'),
-      danger: true,
+      label: t('prompts.delete'),
+      request: () => client.request('prompts.delete', { id: p.id }),
     });
-    if (!sure) return false;
-    await client.request('prompts.delete', { id: p.id });
-    return true;
-  }
 
   /** @type {[SavedPrompt[] | null, Profile[]] | null} what is on screen: other state changes leave the list alone */
   let shown = null;
@@ -47,12 +57,7 @@ export function promptsView(_params, outlet, ctx) {
     if (!list || (shown && shown[0] === list && shown[1] === profiles)) return;
     shown = [list, profiles];
     if (!list.length) {
-      listBox.replaceChildren(
-        emptyState(t('prompts.empty'), {
-          key: 'prompts',
-          action: { part: 'prompts-empty-new', label: t('prompts.new'), onclick: () => openForm(null) },
-        }),
-      );
+      listBox.replaceChildren(emptyState(t('prompts.empty'), { key: 'prompts' }));
       return;
     }
     keepFocus(listBox, 'data-prompt', () => draw(list, profiles));
@@ -77,16 +82,12 @@ export function promptsView(_params, outlet, ctx) {
           actions: [
             iconAction('prompt-edit', 'edit', `${t('prompts.edit')}: /${p.name}`, () => openForm(p)),
             moreAction('prompt-menu', `${t('prompts.actions')}: /${p.name}`, () => [
-              {
-                label: t('prompts.delete'),
-                danger: true,
-                onSelect: () =>
-                  remove(p)
-                    .then((gone) => {
-                      if (!gone) controlIn(listBox, 'data-prompt', p.id, 'prompt-menu')?.focus();
-                    })
-                    .catch(fail),
-              },
+              removeItem(
+                t('prompts.delete'),
+                () => remove(p),
+                () => control(p.id, 'prompt-menu'),
+                fail,
+              ),
             ]),
           ],
         }),
@@ -129,67 +130,23 @@ export function promptsView(_params, outlet, ctx) {
       },
       p?.text ?? '',
     );
-    const scope = scopeField('prompt', state.get().profiles, p?.scope);
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
-    const save = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'prompt-save' },
-      t(p ? 'common.save' : 'prompts.create'),
-    );
-    const del = p
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'prompt-delete',
-            onclick: async () => {
-              try {
-                if (await remove(p)) sheet.close();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('prompts.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: p ? t('prompts.editTitle') : t('prompts.newTitle'),
+    editSheet({
       part: 'prompt',
-      formPart: 'prompt-form',
-      guard: () => guard(),
+      title: p ? t('prompts.editTitle') : t('prompts.newTitle'),
+      saveLabel: t(p ? 'common.save' : 'prompts.create'),
       body: [
         field(t('prompts.f.name'), name, { hint: t('prompts.f.nameHint') }),
         field(t('prompts.f.description'), description),
         field(t('prompts.f.text'), text, { hint: t('prompts.f.textHint') }),
-        scope.node,
-        ferr,
       ],
-      foot: sheetFoot({ remove: del, cancelPart: 'prompt-cancel', save, onCancel: () => sheet.close() }),
-      onClose: () => (p ? controlIn(listBox, 'data-prompt', p.id, 'prompt-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
-        const picked = scope.value();
-        if (!picked) {
-          ferr.textContent = t('memory.pickAccount');
-          return;
-        }
-        const body = { name: name.value.trim(), description: description.value.trim(), text: text.value, scope: picked };
-        save.disabled = true;
-        try {
-          if (p) await client.request('prompts.update', { id: p.id, ...body });
-          else await client.request('prompts.create', body);
-          sheet.close();
-        } catch (e) {
-          save.disabled = false;
-          ferr.textContent = errText(e);
-        }
+      scope: scopeField('prompt', state.get().profiles, p?.scope),
+      remove: p ? { label: t('prompts.delete'), run: () => remove(p) } : undefined,
+      refocus: () => (p ? control(p.id, 'prompt-edit') : null),
+      submit: ({ scope }) => {
+        const body = { name: name.value.trim(), description: description.value.trim(), text: text.value, scope };
+        return p ? client.request('prompts.update', { id: p.id, ...body }) : client.request('prompts.create', body);
       },
     });
-    guard = dirtyGuard(sheet.body);
   }
 
   const off = state.subscribe(render);

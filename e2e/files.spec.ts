@@ -32,20 +32,18 @@ test('files: create, edit, save, reload; traversal refused', async ({ page }) =>
 });
 
 test('files: opening a file shows no stray "null" and no open-here buttons', async ({ page }) => {
+  const { work } = e2eInfo();
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, 'stray-null-e2e.txt'), 'plain text\n');
   await page.goto('/#/files');
   await expect(page.locator('[data-part="file-tree"]')).toBeVisible();
   await expect(page.locator('[data-part="open-terminal-here"], [data-part="new-session-here"]')).toHaveCount(0);
-  const row = page.locator('[data-part="file-row"][data-type="file"]').first();
-  if (await row.count()) {
-    await row.locator('[data-part="file-open"]').click();
-    await expect(page.locator('[data-part="editor-textarea"]')).toBeVisible();
-    await expect(page.locator('[data-part="file-editor"]')).not.toContainText(/^\s*null/);
-    expect(
-      await page
-        .locator('[data-part="editor-body"]')
-        .evaluate((el) => el.firstChild?.nodeType === 3 && el.firstChild.textContent === 'null'),
-    ).toBe(false);
-  }
+  await page.locator('[data-part="file-row"][data-name="stray-null-e2e.txt"] [data-part="file-open"]').click();
+  await expect(page.locator('[data-part="editor-textarea"]')).toHaveValue('plain text\n');
+  await expect(page.locator('[data-part="file-editor"]')).not.toContainText(/^\s*null/);
+  expect(
+    await page.locator('[data-part="editor-body"]').evaluate((el) => el.firstChild?.nodeType === 3 && el.firstChild.textContent === 'null'),
+  ).toBe(false);
 });
 
 test('a file path in a reply is clickable and opens the file as a preview', async ({ page, context }) => {

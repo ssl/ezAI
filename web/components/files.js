@@ -2,7 +2,7 @@ import { confirmDialog, promptDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtBytes } from '../core/format.js';
 import { loadLast } from '../core/last-choices.js';
-import { pageShell } from '../core/page.js';
+import { emptyState, pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { h, icon, t } from '../core/ui.js';
 import { createFileEditor } from './file-editor.js';
@@ -73,10 +73,11 @@ export function filesView(_params, outlet, ctx) {
   const list = h('ul', { 'data-part': 'file-list' });
   const tree = h('section', { 'data-part': 'file-tree' }, toolbar, crumbs, list);
 
-  // right pane
-  const editor = h('section', { 'data-part': 'file-editor' });
+  // right pane: there only while a file is open, so a phone does not spend the screen on an empty one
+  const editor = h('section', { 'data-part': 'file-editor', hidden: true });
+  const view = h('div', { 'data-part': 'files-view' }, tree, editor);
   const page = pageShell(ctx, { key: 'files', title: t('nav.files'), wide: true });
-  page.append(h('div', { 'data-part': 'files-view' }, tree, editor));
+  page.append(view);
   outlet.append(page);
 
   const isDirty = () => !!current?.editor.isDirty();
@@ -93,11 +94,13 @@ export function filesView(_params, outlet, ctx) {
   };
   window.addEventListener('beforeunload', onBeforeUnload);
 
-  function placeholder() {
+  function closeEditor() {
     current?.editor.discard();
     current?.editor.dispose();
     current = null;
-    editor.replaceChildren(h('p', { 'data-part': 'editor-placeholder' }, t('files.selectFile')));
+    editor.replaceChildren();
+    editor.hidden = true;
+    delete view.dataset.open;
   }
 
   function renderCrumbs() {
@@ -156,7 +159,7 @@ export function filesView(_params, outlet, ctx) {
   /** @param {FileEntry[]} entries */
   function renderList(entries) {
     if (!entries.length) {
-      list.replaceChildren(h('li', { 'data-part': 'files-empty' }, t('files.empty')));
+      list.replaceChildren(h('li', {}, emptyState(t('files.empty'), { key: 'files' })));
       return;
     }
     list.replaceChildren(
@@ -246,7 +249,7 @@ export function filesView(_params, outlet, ctx) {
     if (current?.path === e.path && !(await confirmDiscard())) return;
     try {
       await client.request('files.rename', { from: e.path, to: join(parentOf(e.path), name.trim()) });
-      if (current?.path === e.path) placeholder();
+      if (current?.path === e.path) closeEditor();
       await load();
     } catch (err) {
       list.prepend(h('li', { 'data-part': 'files-error', role: 'alert' }, msg(err)));
@@ -266,7 +269,7 @@ export function filesView(_params, outlet, ctx) {
       return;
     try {
       await client.request('files.delete', { path: e.path });
-      if (current?.path === e.path) placeholder();
+      if (current?.path === e.path) closeEditor();
       await load();
     } catch (err) {
       list.prepend(h('li', { 'data-part': 'files-error', role: 'alert' }, msg(err)));
@@ -288,6 +291,8 @@ export function filesView(_params, outlet, ctx) {
     const opened = { path: entry.path, editor: createFileEditor({ client, path: entry.path, name: entry.name, onOpen: openLinked }) };
     current = opened;
     editor.replaceChildren(opened.editor.el);
+    editor.hidden = false;
+    view.dataset.open = '';
     markCurrent();
     await opened.editor.load();
   }
@@ -316,7 +321,7 @@ export function filesView(_params, outlet, ctx) {
     if (alive) await showEditor({ name: file.path.split('/').pop() ?? file.path, path: file.path });
   }
 
-  placeholder();
+  closeEditor();
   (async () => {
     try {
       roots = await client.request('files.roots');

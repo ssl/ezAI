@@ -46,8 +46,8 @@ const PARTS = {
  * `value()` is null while "only these" has none ticked.
  * @param {keyof typeof PARTS} prefix
  * @param {Profile[]} profiles
- * @param {MemoryScope | undefined} scope undefined for a new item
- * @returns {{ node: HTMLElement, value: () => MemoryScope | null }}
+ * @param {AccountScope | undefined} scope undefined for a new item
+ * @returns {{ node: HTMLElement, value: () => AccountScope | null }}
  */
 export function scopeField(prefix, profiles, scope) {
   const current = scope ? scopeIds(scope, profiles) : 'all';
@@ -70,7 +70,7 @@ export function scopeField(prefix, profiles, scope) {
   );
   const accounts = h(
     'div',
-    { 'data-part': parts.accounts, role: 'group', 'aria-label': t('memory.f.accounts') },
+    { 'data-part': parts.accounts, role: 'group', 'aria-label': t('common.scope.accounts') },
     profiles.map((p, i) =>
       h('label', { class: 'ez-check' }, boxes[i], h('span', { class: 'ez-dot', style: { background: profileColorVar(p.color) } }), p.label),
     ),
@@ -84,9 +84,9 @@ export function scopeField(prefix, profiles, scope) {
   const node = h(
     'fieldset',
     { 'data-part': 'field', 'data-field': 'scope' },
-    h('legend', { class: 'ez-label' }, t('memory.f.accounts')),
-    h('label', { class: 'ez-check' }, all, t('memory.allAccounts'), h('span', { class: 'ez-faint' }, t('memory.allHint'))),
-    h('label', { class: 'ez-check' }, some, t('memory.someAccounts')),
+    h('legend', { class: 'ez-label' }, t('common.scope.accounts')),
+    h('label', { class: 'ez-check' }, all, t('common.scope.all')),
+    h('label', { class: 'ez-check' }, some, t('common.scope.some')),
     accounts,
   );
   return {
@@ -102,14 +102,14 @@ export function scopeField(prefix, profiles, scope) {
 /**
  * The accounts of a row: `<prefix>-scope` (`data-scope` all, some or none) with a `<prefix>-scope-account` per account.
  * @param {keyof typeof PARTS} prefix
- * @param {MemoryScope} scope
+ * @param {AccountScope} scope
  * @param {Profile[]} profiles
  */
 export function scopeLine(prefix, scope, profiles) {
   const parts = PARTS[prefix];
-  if (scope === 'all') return h('span', { 'data-part': parts.line, 'data-scope': 'all' }, t('memory.allAccounts'));
+  if (scope === 'all') return h('span', { 'data-part': parts.line, 'data-scope': 'all' }, t('common.scope.all'));
   if (!scope.length)
-    return h('span', { class: 'ez-badge', 'data-tone': 'warning', 'data-part': parts.line, 'data-scope': 'none' }, t('memory.noAccounts'));
+    return h('span', { class: 'ez-badge', 'data-tone': 'warning', 'data-part': parts.line, 'data-scope': 'none' }, t('common.scope.none'));
   return h(
     'span',
     { 'data-part': parts.line, 'data-scope': 'some' },

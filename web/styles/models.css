@@ -18,17 +18,23 @@
 }
 [data-part="models-down-cmd"] {
   font-family: var(--ez-font-mono);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text);
 }
 [data-part="ollama-manual"] {
   display: grid;
+  justify-items: center;
   gap: var(--ez-s2);
-  padding-top: var(--ez-s3);
-  border-top: 1px solid var(--ez-border);
 }
-[data-part="ollama-manual"] p {
-  margin: 0;
+[data-part="ollama-manual-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ez-s2);
+}
+[data-part="models-down"] {
+  display: grid;
+  gap: var(--ez-s3);
 }
 [data-part="ollama-setup-log"] {
   margin: 0;
@@ -55,7 +61,7 @@
   align-items: baseline;
   gap: var(--ez-s1) var(--ez-s3);
   min-width: 0;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
 [data-part="pull-item-head"] strong {

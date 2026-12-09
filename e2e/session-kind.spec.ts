@@ -140,7 +140,9 @@ test('ChatGPT has no chat: Chat is off and the note says why', async ({ page }) 
   }
 });
 
-test('screenshots: the add-API sheet and New with the toggle, in both themes', async ({ page }) => {
+test('in both themes: New says why Chat is off for a model without tools, and the add-API sheet shows its code address', async ({
+  page,
+}) => {
   try {
     for (const theme of ['default-dark', 'default-light']) {
       await daemonRequest('settings.update', { theme });
@@ -150,14 +152,13 @@ test('screenshots: the add-API sheet and New with the toggle, in both themes', a
       await choose(page, 'ns-profile', 'router');
       await pickModel(page, 'stub/chatty');
       await expect(note(page)).toHaveText("This model can't use tools");
-      await page.screenshot({ path: test.info().outputPath(`new-session-kind-${theme}.png`), animations: 'disabled' });
       await page.goto('/#/accounts');
       await page.locator('[data-part="account-add"]').click();
       await page.locator('[data-part="provider-option"][data-type="api"]').click();
       await choose(page, 'api-preset', 'openrouter');
       await page.locator('[data-part="account-name"]').fill('Router 2');
       await page.locator('[data-part="api-advanced"] summary').click();
-      await page.screenshot({ path: test.info().outputPath(`add-api-${theme}.png`), animations: 'disabled' });
+      await expect(page.locator('[data-part="api-code-base-url"]')).toBeVisible();
       await page.locator('[data-part="account-cancel"]').click();
     }
   } finally {

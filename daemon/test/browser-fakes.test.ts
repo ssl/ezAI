@@ -11,6 +11,8 @@ import { tempDir } from './helpers.ts';
 
 const never = () => new Promise<never>(() => {});
 const app = { services: {} } as unknown as App;
+/** The guard's time limit for the browser, short so a test does not wait out the real one. */
+const fast = { cdpTimeoutMs: 100 };
 
 /** A CDP session that answers the methods in `answers` and leaves every other call pending. */
 function fakeSession(answers: Record<string, unknown>) {
@@ -30,11 +32,11 @@ function fakeSession(answers: Record<string, unknown>) {
   };
 }
 
-test('a desktop view whose browser does not answer fails the tool call instead of hanging it', { timeout: 20_000 }, async () => {
+test('a desktop view whose browser does not answer fails the tool call instead of hanging it', async () => {
   const page = { url: () => 'about:blank', on() {}, context: () => ({ newCDPSession: never }) };
   const tab = { id: 't1', desktop: true, page } as unknown as Tab;
   let ran = false;
-  const guard = createNavigationGuard(app);
+  const guard = createNavigationGuard(app, fast);
   await assert.rejects(
     guard.hold('s1', tab, async () => {
       ran = true;
@@ -44,9 +46,7 @@ test('a desktop view whose browser does not answer fails the tool call instead o
   assert.equal(ran, false);
 });
 
-test('a page load the headless browser cannot place in time is cancelled, not left paused or let through', {
-  timeout: 20_000,
-}, async () => {
+test('a page load the headless browser cannot place in time is cancelled, not left paused or let through', async () => {
   const browserSession = fakeSession({ 'Target.setDiscoverTargets': {}, 'Fetch.enable': {}, 'Fetch.failRequest': {} });
   const pageSession = fakeSession({ 'Target.getTargetInfo': { targetInfo: { targetId: 'T1' } } });
   const ctx = {
@@ -54,18 +54,18 @@ test('a page load the headless browser cannot place in time is cancelled, not le
     newCDPSession: () => Promise.resolve(pageSession),
   };
   const page = { url: () => 'about:blank', context: () => ctx };
-  const guard = createNavigationGuard(app);
+  const guard = createNavigationGuard(app, fast);
   await guard.hold('s1', { id: 'h1', desktop: false, page } as unknown as Tab, async () => {});
   browserSession.emit('Fetch.requestPaused', { requestId: 'r1', frameId: 'F9', request: { url: 'https://example.com/' } });
-  await new Promise((r) => setTimeout(r, 6_000));
+  await new Promise((r) => setTimeout(r, 300));
   const answers = browserSession.sent.filter((x) => x.method.startsWith('Fetch.') && x.method !== 'Fetch.enable');
   assert.deepEqual(answers, [{ method: 'Fetch.failRequest', params: { requestId: 'r1', errorReason: 'Aborted' } }]);
 });
 
-test('a headless browser that does not answer fails the tool call instead of hanging it', { timeout: 20_000 }, async () => {
+test('a headless browser that does not answer fails the tool call instead of hanging it', async () => {
   const ctx = { browser: () => ({ newBrowserCDPSession: never }) };
   const page = { url: () => 'about:blank', context: () => ctx };
-  const guard = createNavigationGuard(app);
+  const guard = createNavigationGuard(app, fast);
   await assert.rejects(
     guard.hold('s1', { id: 'h1', desktop: false, page } as unknown as Tab, async () => {}),
     /did not answer/,

@@ -12,11 +12,11 @@ import { createSession } from './lifecycle.ts';
 
 /**
  * Whether two Claude Code accounts talk to the same backend, so a transcript of one can be resumed on the other. A
- * transcript holds the provider's thinking signatures, which another provider would refuse.
+ * transcript holds the provider's thinking signatures, which another provider would refuse; Ollama is a backend of its own.
  */
-function sameBackend(a: ProfileConfig, b: ProfileConfig): boolean {
-  if (a.type !== 'api' && b.type !== 'api') return true;
-  return a.type === 'api' && b.type === 'api' && !!a.codeBaseUrl && a.codeBaseUrl === b.codeBaseUrl;
+export function sameBackend(a: ProfileConfig, b: ProfileConfig): boolean {
+  if (a.type !== b.type) return false;
+  return a.type !== 'api' || (!!a.codeBaseUrl && a.codeBaseUrl === b.codeBaseUrl);
 }
 
 /** The model ids of one account mean the same on the other. */

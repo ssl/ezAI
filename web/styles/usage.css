@@ -32,7 +32,7 @@
   grid-template-columns: 140px minmax(0, 1fr) 6ch;
   align-items: center;
   gap: var(--ez-space);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="usage-bar-label"] {
   overflow: hidden;
@@ -114,7 +114,7 @@
 }
 [data-part="sys-label"] {
   grid-column: 1 / -1;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-muted);
 }
 [data-part="sys-value"] {
@@ -139,7 +139,7 @@
   flex: 1;
   min-width: 1px;
   height: 100%;
-  border-radius: 1px;
+  border-radius: var(--ez-radius-hair);
   background: var(--ez-text-faint);
   transform-origin: bottom;
   transform: scaleY(0.02);
@@ -165,7 +165,7 @@
 }
 [data-part="sys-none"] {
   margin: 0;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   color: var(--ez-text-faint);
 }
 [data-part="sys-model-list"] {
@@ -180,7 +180,7 @@
   gap: var(--ez-s3);
   padding: var(--ez-s2) 0;
   border-top: 1px solid var(--ez-border);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="sys-model"] code {
   font-family: var(--ez-font-mono);

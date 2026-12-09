@@ -129,7 +129,13 @@ async function viaHttp(s: McpRemoteLaunch, signal: AbortSignal) {
     session = res.headers.get('mcp-session-id') ?? session;
     if ((res.headers.get('content-type') ?? '').includes('text/event-stream')) {
       for await (const ev of sse(res)) {
-        const r = rpcResult(JSON.parse(ev.data), my);
+        let m: unknown;
+        try {
+          m = JSON.parse(ev.data);
+        } catch {
+          continue; // a keep-alive or comment
+        }
+        const r = rpcResult(m, my);
         if (r.done) return r.value;
       }
       throw new Error('the server closed the stream without an answer');
@@ -217,7 +223,14 @@ async function viaSse(s: McpRemoteLaunch, signal: AbortSignal) {
       if (method === 'tools/list' && id === 1) await post({ method: 'notifications/initialized' });
       const my = ++id;
       const answer = new Promise<unknown>((resolve, reject) => waiting.set(my, { resolve, reject }));
-      await post({ id: my, method, params });
+      try {
+        await post({ id: my, method, params });
+      } catch (e) {
+        // nobody awaits the answer now: closing the stream must not reject it unhandled
+        waiting.delete(my);
+        answer.catch(() => {});
+        throw e;
+      }
       return answer;
     });
   } finally {

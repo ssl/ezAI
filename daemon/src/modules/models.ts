@@ -5,8 +5,8 @@ import { S } from '../../../protocol/schema.ts';
 import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
 import { findOnPath, searchPath } from '../lib/bin-path.ts';
+import { CLAUDE_MODELS } from '../lib/claude-models.ts';
 import { errText } from '../lib/errors.ts';
-import { CLAUDE_MODELS } from './profiles.ts';
 
 const name = S.str({ minLength: 1, maxLength: 200 });
 

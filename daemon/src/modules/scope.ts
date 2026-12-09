@@ -1,5 +1,5 @@
-// Account scopes ('all' or a list of profile ids) as skills and saved prompts store them; memory keeps its own copy.
-import type { MemoryScope } from '../../../protocol/index.ts';
+// Account scopes ('all' or a list of profile ids) as memory, MCP servers, skills and saved prompts store them.
+import type { AccountScope } from '../../../protocol/index.ts';
 import type { Schema } from '../../../protocol/schema.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, ProtoErr } from '../core/app.ts';
@@ -10,15 +10,15 @@ export const scopeSchema = {
   optional: true,
 } satisfies Schema;
 
-export function parseScope(json: string): MemoryScope {
+export function parseScope(json: string): AccountScope {
   const v: unknown = JSON.parse(json);
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : 'all';
 }
 
-export const inScope = (scope: MemoryScope, profileId: string): boolean => scope === 'all' || scope.includes(profileId);
+export const inScope = (scope: AccountScope, profileId: string): boolean => scope === 'all' || scope.includes(profileId);
 
 /** The stored form of a scope from a client; undefined when none was given. */
-export function checkScope(app: App, scope: MemoryScope | undefined): string | undefined {
+export function checkScope(app: App, scope: AccountScope | undefined): string | undefined {
   if (scope === undefined) return undefined;
   if (scope === 'all') return JSON.stringify('all');
   const ids = [...new Set(scope)];

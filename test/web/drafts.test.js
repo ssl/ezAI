@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
-import { clearDraft, forgetSession, paneKey, readDraft, readTabs, writeDraft, writeTabs } from '../../web/core/drafts.js';
+import {
+  clearDraft,
+  forgetSession,
+  paneKey,
+  pushPromptHistory,
+  readDraft,
+  readPromptHistory,
+  readTabs,
+  writeDraft,
+  writeMessageDraft,
+  writeTabs,
+} from '../../web/core/drafts.js';
 import { setGlobal } from './helpers.js';
 
 /** @type {Map<string, string>} */
@@ -64,14 +75,22 @@ test('the file tabs of a session are kept per session; the active one must be on
   assert.equal(kept.has('ez.files.s2'), false);
 });
 
-test('a deleted session takes its tabs, its pane and the drafts of its files along; a file open elsewhere keeps its draft', () => {
+test('a deleted session takes its tabs, its pane, its message and the drafts of its files along; a file open elsewhere keeps its draft', () => {
   writeTabs('gone', { paths: ['/w/own.txt', '/w/shared.txt'], active: '/w/own.txt' });
   writeTabs('stays', { paths: ['/w/shared.txt'], active: null });
   kept.set(paneKey('gone'), '1');
   kept.set(paneKey('stays'), '1');
+  writeMessageDraft('gone', 'unsent');
+  writeMessageDraft('stays', 'unsent too');
   for (const path of ['/w/own.txt', '/w/shared.txt', '/w/loose.txt']) writeDraft(path, { text: 'mine', mtime: 'm' });
   forgetSession('gone');
-  assert.deepEqual([...kept.keys()].sort(), ['ez.draft./w/loose.txt', 'ez.draft./w/shared.txt', 'ez.files.stays', 'ez.pane.stays']);
+  assert.deepEqual([...kept.keys()].sort(), [
+    'ez.draft./w/loose.txt',
+    'ez.draft./w/shared.txt',
+    'ez.files.stays',
+    'ez.message.stays',
+    'ez.pane.stays',
+  ]);
 });
 
 test('forgetting a session with localStorage shut does nothing and does not throw', () => {
@@ -82,4 +101,15 @@ test('forgetting a session with localStorage shut does nothing and does not thro
     },
   });
   forgetSession('gone');
+});
+
+test('sent prompts: a repeat moves to the end, the oldest fall off after 50, junk reads as nothing', () => {
+  assert.deepEqual(readPromptHistory(), []);
+  for (const text of ['a', 'b', 'a']) pushPromptHistory(text);
+  assert.deepEqual(readPromptHistory(), ['b', 'a']);
+  for (let i = 0; i < 60; i++) pushPromptHistory(`p${i}`);
+  assert.equal(readPromptHistory().length, 50);
+  assert.equal(readPromptHistory()[0], 'p10');
+  kept.set('ez.prompt-history', '{');
+  assert.deepEqual(readPromptHistory(), []);
 });

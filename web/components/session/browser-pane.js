@@ -3,6 +3,7 @@ import { h, icon, t } from '../../core/ui.js';
 
 /** The least width beside the stage, in px, that still holds a toast. */
 const TOAST_ROOM = 280;
+let dialogIds = 0;
 
 /** @returns {EzaiDesktopBrowser | null} null in a normal browser tab */
 export const desktop = () => (typeof window !== 'undefined' && window.ezaiDesktop?.browser) || null;
@@ -289,6 +290,12 @@ function desktopPane(d, client, sid, close) {
     try {
       from = new URL(dlg.origin).host || dlg.origin;
     } catch {}
+    const msgId = `ez-browser-dialog-${++dialogIds}`;
+    const ok = h(
+      'button',
+      { type: 'button', class: 'ez-btn', 'data-variant': 'primary', 'data-part': 'browser-dialog-ok', onclick: () => answer(true) },
+      t('browser.dialogOk'),
+    );
     stage.replaceChildren(
       h(
         'div',
@@ -297,6 +304,7 @@ function desktopPane(d, client, sid, close) {
           'data-type': dlg.type,
           role: 'alertdialog',
           'aria-label': from || t('browser.title'),
+          'aria-describedby': msgId,
           onkeydown: (/** @type {KeyboardEvent} */ e) => {
             if (e.key !== 'Escape') return;
             e.preventDefault();
@@ -304,7 +312,7 @@ function desktopPane(d, client, sid, close) {
           },
         },
         from ? h('strong', { 'data-part': 'browser-dialog-origin' }, from) : null,
-        h('p', { 'data-part': 'browser-dialog-message' }, dlg.message),
+        h('p', { id: msgId, 'data-part': 'browser-dialog-message' }, dlg.message),
         h(
           'div',
           { 'data-part': 'browser-dialog-actions' },
@@ -315,14 +323,12 @@ function desktopPane(d, client, sid, close) {
                 t('common.cancel'),
               )
             : null,
-          h(
-            'button',
-            { type: 'button', class: 'ez-btn', 'data-variant': 'primary', 'data-part': 'browser-dialog-ok', onclick: () => answer(true) },
-            t('browser.dialogOk'),
-          ),
+          ok,
         ),
       ),
     );
+    // an alertdialog takes focus, so Escape and Enter reach it without a Tab first
+    ok.focus();
   }
   /** @param {EzaiBrowserTabs} info */
   function setTabs(info) {

@@ -356,7 +356,7 @@ async function showLogin(config, errorKey) {
     h('div', { class: 'ez-brand' }, 'ez', h('b', {}, 'AI')),
     h('label', { class: 'ez-label', for: 'token' }, t('login.label')),
     input,
-    h('p', { class: 'ez-faint', id: 'login-help', style: { margin: 0, fontSize: 'var(--ez-fs-sm)' } }, t('login.help')),
+    h('p', { class: 'ez-faint', id: 'login-help', style: { margin: 0, fontSize: 'var(--ez-fs)' } }, t('login.help')),
     err,
     h('button', { class: 'ez-btn', 'data-variant': 'primary', type: 'submit' }, t('login.submit')),
   );

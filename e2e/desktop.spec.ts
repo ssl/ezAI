@@ -283,7 +283,10 @@ test('desktop app: a page alert or confirm shows in the panel instead of freezin
     await expect(dlg).toBeVisible({ timeout: 15_000 });
     await expect(dlg.locator('[data-part="browser-dialog-message"]')).toHaveText('Saved.\nAll good.');
     await expect(dlg.locator('[data-part="browser-dialog-cancel"]')).toHaveCount(0);
-    await dlg.locator('[data-part="browser-dialog-ok"]').click();
+    // it takes focus and reads its message, so Escape answers it without a Tab first
+    await expect(dlg.locator('[data-part="browser-dialog-ok"]')).toBeFocused();
+    await expect(dlg).toHaveAccessibleDescription(/Saved\.\s+All good\./);
+    await win.keyboard.press('Escape');
     await expect.poll(viewTitle).toBe('after alert');
 
     // answered over CDP, as the daemon does while one of the agent's tools runs, the panel lets it go

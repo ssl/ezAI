@@ -10,7 +10,7 @@ type Paused = { requestId: string; frameId: string; request: { url: string } };
 type TargetLite = { type: string; openerId?: string; url: string };
 
 /** How long the guard waits for the browser to answer; a call that takes longer fails, and a paused request it was for is cancelled. */
-const CDP_TIMEOUT = 5_000;
+export const CDP_TIMEOUT_MS = 5_000;
 
 interface PageGuard {
   sid: string;
@@ -63,21 +63,18 @@ export interface Stops {
   left: string[];
 }
 
-function within<T>(p: Promise<T>, what: string): Promise<T> {
+function withinMs<T>(ms: number, p: Promise<T>, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`The browser did not answer (${what}) in time, so the page load was not allowed.`)),
-      CDP_TIMEOUT,
-    );
+    timer = setTimeout(() => reject(new Error(`The browser did not answer (${what}) in time, so the page load was not allowed.`)), ms);
   });
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
 /** Opens a CDP session with a time limit; one that opens after the limit is closed again. */
-async function openSession(open: Promise<CDPSession>, what: string): Promise<CDPSession> {
+async function openSessionMs(ms: number, open: Promise<CDPSession>, what: string): Promise<CDPSession> {
   try {
-    return await within(open, what);
+    return await withinMs(ms, open, what);
   } catch (e) {
     open.then((s) => s.detach()).catch(() => {});
     throw e;
@@ -86,7 +83,10 @@ async function openSession(open: Promise<CDPSession>, what: string): Promise<CDP
 
 const docPatterns = { patterns: [{ urlPattern: '*', resourceType: 'Document' as const, requestStage: 'Request' as const }] };
 
-export function createNavigationGuard(app: App): NavigationGuard {
+/** `cdpTimeoutMs`: see CDP_TIMEOUT_MS; tests shorten it. */
+export function createNavigationGuard(app: App, { cdpTimeoutMs = CDP_TIMEOUT_MS } = {}): NavigationGuard {
+  const within = <T>(p: Promise<T>, what: string) => withinMs(cdpTimeoutMs, p, what);
+  const openSession = (open: Promise<CDPSession>, what: string) => openSessionMs(cdpTimeoutMs, open, what);
   const pageGuards = new WeakMap<PWPage, PageGuard>();
   const desktopGuards = new WeakMap<PWPage, DesktopGuard>();
   const watches = new WeakMap<PWContext, Promise<Watch>>();

@@ -4,13 +4,13 @@ import { openMenu } from './dialogs.js';
 import { h, icon } from './ui.js';
 
 /**
- * The page and its head: title, at most one short line, and the actions on the right. The shell's own title row hides.
+ * The page and its head: the title and the actions on the right. The shell's own title row hides.
  * @param {ViewContext} ctx
- * @param {{ key: string, title: string, lead?: HChild, actions?: HChild[], wide?: boolean }} o
+ * @param {{ key: string, title: string, actions?: HChild[], wide?: boolean }} o
  *   `wide` lets the page fill the window, for Files' two panes
  * @returns {HTMLDivElement}
  */
-export function pageShell(ctx, { key, title, lead = null, actions = [], wide = false }) {
+export function pageShell(ctx, { key, title, actions = [], wide = false }) {
   ctx.setHeader('');
   const shown = actions.filter((a) => a != null && a !== false);
   return h(
@@ -19,11 +19,14 @@ export function pageShell(ctx, { key, title, lead = null, actions = [], wide = f
     h(
       'header',
       { 'data-part': 'page-head' },
-      h('div', { 'data-part': 'page-title' }, h('h1', {}, title), lead ? h('p', {}, lead) : null),
+      h('div', { 'data-part': 'page-title' }, h('h1', {}, title)),
       shown.length ? h('div', { 'data-part': 'page-actions' }, shown) : null,
     ),
   );
 }
+
+/** The line under the head where a page says what went wrong; empty, it takes no room. */
+export const pageError = () => h('p', { class: 'ez-error', role: 'alert', 'data-part': 'page-error' });
 
 /**
  * The one filled button of a page.
@@ -132,20 +135,63 @@ export function joinMeta(parts) {
 }
 
 /**
- * What a page or section shows while it has nothing: one short sentence and the action that starts it.
+ * What a page or section shows while it has nothing: one short sentence. The page's own primary action stays in the head and
+ * is never repeated here; `actions` are only for what the head does not have, such as starting Ollama.
  * @param {string} text
- * @param {{ key?: string | null, action?: { part: string, label: string, onclick: () => void } | null }} [o]
+ * @param {{ key?: string | null, actions?: HChild[] }} [o]
  */
-export function emptyState(text, { key = null, action = null } = {}) {
+export function emptyState(text, { key = null, actions = [] } = {}) {
+  const shown = actions.filter((a) => a != null && a !== false);
   return h(
     'div',
     { 'data-part': 'page-empty', 'data-empty': key },
     h('p', {}, text),
-    action
-      ? h('button', { class: 'ez-btn', type: 'button', 'data-part': action.part, onclick: action.onclick }, icon('plus'), action.label)
-      : null,
+    shown.length ? h('div', { 'data-part': 'page-empty-actions' }, shown) : null,
   );
 }
+
+/**
+ * The switch that leads a row. It flips at once and flips back when the request fails.
+ * @param {{ part: string, label: string, checked: boolean, toggle: (on: boolean) => Promise<unknown>, fail: (e: unknown) => void }} o
+ */
+export function rowSwitch({ part, label, checked, toggle, fail }) {
+  const input = h('input', {
+    class: 'ez-switch',
+    type: 'checkbox',
+    role: 'switch',
+    'data-part': part,
+    'aria-label': label,
+    checked,
+    onchange: async () => {
+      try {
+        await toggle(input.checked);
+      } catch (e) {
+        input.checked = !input.checked;
+        fail(e);
+      }
+    },
+  });
+  return input;
+}
+
+/**
+ * The Delete item of a row's "…" menu. When the user says no, the focus goes back to the menu button.
+ * @param {string} label
+ * @param {() => Promise<boolean>} remove
+ * @param {() => HTMLElement | null | undefined} menuButton
+ * @param {(e: unknown) => void} fail
+ * @returns {import('./dialogs.js').MenuItem}
+ */
+export const removeItem = (label, remove, menuButton, fail) => ({
+  label,
+  danger: true,
+  onSelect: () =>
+    remove()
+      .then((gone) => {
+        if (!gone) menuButton()?.focus();
+      })
+      .catch(fail),
+});
 
 /**
  * A path as a row shows it: the home folder as ~ and the middle of a long one left out. The whole path goes in a tooltip.

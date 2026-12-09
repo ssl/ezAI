@@ -1,6 +1,5 @@
 {
   "ollamaDown": "Ollama draait niet",
-  "ollamaHint": "Ollama staat uit. Ezai kan het voor je starten.",
   "none": "Nog geen lokale modellen.",
   "col": {
     "name": "Naam",
@@ -23,17 +22,12 @@
   "setupStart": "Ollama starten",
   "setupBusy": "Bezig…",
   "setupLog": "Voortgang",
-  "manualBrew": "Zelf starten, in je terminal:",
-  "manualServe": "Of start het zelf: open de Ollama-app, of draai dit in je terminal:",
-  "manualDownload": "Niet geïnstalleerd? Download de app op",
   "manualDownloadLink": "ollama.com/download",
-  "manualOpen": "Open daarna Ollama, of draai ollama serve.",
   "copy": "Kopieer",
   "copied": "Gekopieerd",
   "setupFailed": "Dat lukte niet: {message}",
   "loadedSize": "Geladen, {size}",
   "onDisk": "Op schijf",
   "downloads": "Downloads",
-  "deleteTitle": "Model verwijderen?",
-  "lead": "Lokale modellen via Ollama."
+  "deleteTitle": "Model verwijderen?"
 }

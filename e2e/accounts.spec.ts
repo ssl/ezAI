@@ -15,7 +15,6 @@ test('accounts: add through the login link, re-link by pasting, remove', async (
   await page.locator('[data-part="account-name"]').fill('Side');
   await page.locator('[data-part="account-start"]').click();
   await expect(page.locator('[data-part="account-link"]')).toHaveAttribute('href', /^https:\/\/claude\.com\/cai\/oauth\/authorize\?/);
-  await page.screenshot({ path: test.info().outputPath('add-account.png'), fullPage: true });
   await page.locator('[data-part="account-code"]').fill('good-code#state');
   await page.locator('[data-part="account-finish"]').click();
   await expect(row(page, 'side')).toContainText('Side');
@@ -130,7 +129,6 @@ test('API account: OpenRouter fills its address, the probe lists the models, the
   await key.fill(API_STUB_KEY);
   await page.locator('[data-part="api-probe"]').click();
   await expect(found).toHaveText('2 models: stub/coder, stub/chatty');
-  await page.screenshot({ path: test.info().outputPath('add-api-account-dark.png') });
 
   const keyField = await key.elementHandle();
   await page.locator('[data-part="api-save"]').click();
@@ -234,4 +232,47 @@ test('the providers to add are a tidy list: one row each, all the same width', a
   expect(new Set(boxes.map((b) => b.left)).size).toBe(1);
   expect(new Set(boxes.map((b) => b.width)).size).toBe(1);
   for (const [i, b] of boxes.entries()) if (i > 0) expect(b.top).toBeGreaterThanOrEqual(boxes[i - 1]?.bottom ?? 0);
+});
+
+test('the add sheet keeps its buttons in the foot like every sheet, and asks before a typed key is thrown away', async ({ page }) => {
+  await page.locator('[data-part="account-add"]').click();
+  const foot = page.locator('[data-part="sheet-foot"]');
+  await expect(foot.locator('[data-part="account-start"]')).toBeVisible();
+  await expect(foot.locator('[data-part="account-cancel"]')).toHaveText('Cancel');
+  await page.locator('[data-part="provider-option"][data-type="api"]').click();
+  await expect(foot.locator('[data-part="api-probe"]')).toBeVisible();
+  await expect(foot.locator('[data-part="api-save"]')).toBeVisible();
+  await expect(page.locator('[data-part="account-panel"] [data-part="field"]').first()).toBeVisible();
+
+  // nothing typed: a click beside the sheet closes it at once
+  await page.locator('[data-part="sheet-scrim"]').click({ position: { x: 10, y: 10 } });
+  await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+
+  await page.locator('[data-part="account-add"]').click();
+  await page.locator('[data-part="provider-option"][data-type="api"]').click();
+  await page.locator('[data-part="api-key"]').fill('sk-typed-0000');
+  await page.locator('[data-part="sheet-scrim"]').click({ position: { x: 10, y: 10 } });
+  await expect(page.locator('dialog[open]')).toContainText('Discard changes?');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-part="api-key"]')).toHaveValue('sk-typed-0000');
+  await page.locator('[data-part="account-cancel"]').click();
+  await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+});
+
+test('the account sheet asks before an edited name is thrown away, and not after it was saved', async ({ page }) => {
+  await row(page, 'work').locator('[data-part="profile-edit"]').click();
+  const label = page.locator('[data-part="profile-label"]');
+  await label.fill('Work 2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toContainText('Discard changes?');
+  await page.locator('dialog[open] [data-part="dialog-confirm"]').click();
+  await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+
+  await row(page, 'work').locator('[data-part="profile-edit"]').click();
+  await label.fill('Work 2');
+  await page.locator('[data-part="profile-save"]').click();
+  await expect(page.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+  await daemonRequest('profiles.update', { id: 'work', label: 'Work' });
 });

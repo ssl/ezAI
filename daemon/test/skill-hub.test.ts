@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { skillsDir, stagedSkillsDir } from '../src/core/config.ts';
+import { mapLimit } from '../src/lib/concurrency.ts';
 import { parseSource, safeRel, toSkillSlug } from '../src/lib/skill-hub.ts';
 import { FAKE_REV, type FakeSkillHub, skillMd, startFakeSkillHub } from './fakes/fake-skill-hub.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon } from './helpers.ts';
@@ -41,6 +42,7 @@ beforeEach(async () => {
   };
   hub.search = { query: '', skills: [] };
   hub.searchStatus = 200;
+  hub.redirect = null;
 });
 
 test('parseSource: GitHub URLs and owner/repo[/path]; anything else is a search', () => {
@@ -232,4 +234,41 @@ test('install: links are left out, a path out of the folder and too many files o
     readdirSync(stagedSkillsDir()).filter((n) => !lstatSync(join(stagedSkillsDir(), n)).isDirectory() || n.startsWith('.')),
     [],
   );
+});
+
+test('no redirect is followed: search, preview and install fail as "could not be reached" and never reach the target', async () => {
+  hub.redirect = '/landed';
+  hub.paths = [];
+  for (const [op, params] of [
+    ['skills.search', { q: 'alpha' }],
+    ['skills.search', { q: 'acme/tools' }],
+    ['skills.preview', { source: 'acme/tools', skillId: 'alpha' }],
+    ['skills.install', { source: 'acme/tools', skillId: 'alpha' }],
+  ] as const) {
+    const r = await c.raw(op, params);
+    assert.equal(r.error?.code, 'unavailable', op);
+    assert.match(r.error?.message ?? '', /could not be reached/, op);
+  }
+  assert.ok(hub.paths.length > 0);
+  assert.ok(!hub.paths.includes('/landed'), 'the redirect target was asked');
+  assert.ok(!existsSync(join(stagedSkillsDir(), 'alpha')));
+});
+
+test('mapLimit: after a failure no item starts, and it rejects only once the running ones have ended', async () => {
+  const started: number[] = [];
+  const ended: number[] = [];
+  let abortedSeen = 0;
+  const run = mapLimit([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 3, async (i, signal) => {
+    started.push(i);
+    if (i === 0) throw new Error('first fails');
+    await new Promise((r) => setTimeout(r, 30));
+    if (signal.aborted) abortedSeen++;
+    ended.push(i);
+    return i;
+  });
+  await assert.rejects(run, /first fails/);
+  assert.deepEqual(started, [0, 1, 2]);
+  assert.deepEqual(ended.sort(), [1, 2], 'every running call ended before the rejection');
+  assert.equal(abortedSeen, 2, 'the running calls were told to stop');
+  assert.deepEqual(await mapLimit([3, 1, 2], 2, async (i) => i * 2), [6, 2, 4], 'in order');
 });

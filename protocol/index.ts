@@ -444,16 +444,17 @@ export interface UsageRow {
   turns: number;
 }
 
+/** Which accounts a memory block, MCP server, skill or saved prompt applies to: every account (also ones added later) or the listed profile ids. */
+export type AccountScope = 'all' | string[];
+
 // memory
-/** Which accounts a memory block applies to: every account (also ones added later) or the listed profile ids. */
-export type MemoryScope = 'all' | string[];
 /** Text the user wants every session of the accounts in `scope` to know. */
 export interface MemoryBlock {
   id: string;
   title: string;
   text: string;
   enabled: boolean;
-  scope: MemoryScope;
+  scope: AccountScope;
   /** Position in the list, 0 first; blocks are injected in this order. */
   order: number;
   createdAt: string;
@@ -471,7 +472,7 @@ export interface Skill {
   /** Absolute path of the folder. */
   folder: string;
   enabled: boolean;
-  scope: MemoryScope;
+  scope: AccountScope;
   /** When SKILL.md last changed. */
   updatedAt: string;
 }
@@ -532,7 +533,7 @@ export interface SavedPrompt {
   description: string;
   /** May hold `$ARGUMENTS`, which takes what is typed after the name. */
   text: string;
-  scope: MemoryScope;
+  scope: AccountScope;
   createdAt: string;
   updatedAt: string;
 }
@@ -558,7 +559,7 @@ export interface McpServer {
   /** http and sse: names of the headers sent with every request. */
   headers?: string[];
   enabled: boolean;
-  scope: MemoryScope;
+  scope: AccountScope;
   createdAt: string;
   updatedAt: string;
 }

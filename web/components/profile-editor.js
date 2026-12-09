@@ -1,6 +1,7 @@
 // Per-account settings: name, extra directories, for Claude the env vars and MCP status, for an API account its address and key.
 import { loadApiPresets } from '../core/accounts-data.js';
 import { errText } from '../core/errors.js';
+import { field } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { mcpStatusText } from './session/util.js';
 
@@ -9,9 +10,10 @@ import { mcpStatusText } from './session/util.js';
 /**
  * @param {ViewContext} ctx
  * @param {Profile} p
+ * @param {{ onSaved?: () => void }} [options] `onSaved` runs after a save went through
  * @returns {HTMLDivElement}
  */
-export function profileEditor(ctx, p) {
+export function profileEditor(ctx, p, { onSaved } = {}) {
   const { client, state } = ctx;
   /** @param {string} text KEY=value lines */
   const parseEnv = (text) => {
@@ -65,6 +67,7 @@ export function profileEditor(ctx, p) {
             const next = await client.request('profiles.update', body);
             state.set({ profiles: state.get().profiles.map((x) => (x.id === next.id ? next : x)) });
             msg.textContent = t('settings.profile.saved');
+            onSaved?.();
           } catch (e) {
             msg.className = 'ez-error';
             msg.textContent = errText(e);
@@ -79,24 +82,22 @@ export function profileEditor(ctx, p) {
      * @param {string} [hint]
      * @param {boolean} [wide]
      */
-    const fld = (title, node, hint, wide) =>
-      h(
-        'div',
-        { 'data-part': 'profile-field', ...(wide ? { 'data-wide': '' } : {}) },
-        h('label', { class: 'ez-label', for: node.id }, title),
-        node,
-        hint ? h('p', { class: 'ez-faint', style: { margin: '2px 0 0', fontSize: 'var(--ez-fs-sm)' } }, hint) : null,
-      );
-    const mcp = h('div', { 'data-part': 'profile-mcp', role: 'group', 'aria-label': t('settings.profile.mcp') });
+    const fld = (title, node, hint, wide = false) => field(title, node, { hint, wide });
+    /**
+     * Controls under one name.
+     * @param {string} title
+     * @param {HTMLElement} node
+     */
+    const group = (title, node) =>
+      h('fieldset', { 'data-part': 'field', 'data-wide': '' }, h('legend', { class: 'ez-label' }, title), node);
+    const mcp = h('div', { 'data-part': 'profile-mcp' });
     box.append(
       ...[
         fld(t('settings.profile.label'), label),
-        ...(api?.nodes(fld) ?? []),
+        ...(api?.nodes(fld, group) ?? []),
         isClaude ? fld(t('settings.profile.env'), env, t('settings.profile.envHint')) : null,
         fld(t('settings.profile.dirs'), dirs, t('settings.profile.dirsHint'), !isClaude),
-        isClaude
-          ? h('div', { 'data-part': 'profile-field', 'data-wide': '' }, h('span', { class: 'ez-label' }, t('settings.profile.mcp')), mcp)
-          : null,
+        isClaude ? group(t('settings.profile.mcp'), mcp) : null,
         h('div', { 'data-part': 'profile-actions' }, saveBtn, msg),
       ].filter((n) => n !== null),
     );
@@ -158,16 +159,19 @@ export function profileEditor(ctx, p) {
       spellcheck: 'false',
     });
     manual.value = cur.models.join('\n');
-    const keyBox = h('div', { 'data-part': 'api-key-replace', role: 'group', 'aria-label': t('accounts.api.key') });
+    const keyBox = h('div', { 'data-part': 'api-key-replace' });
     fillKey(keyBox, fid, p.api?.keyStored ?? p.hasSecret);
     return {
-      /** @param {(title: string, node: HTMLElement, hint?: string, wide?: boolean) => HTMLElement} fld */
-      nodes: (fld) =>
+      /**
+       * @param {(title: string, node: HTMLElement, hint?: string, wide?: boolean) => HTMLElement} fld
+       * @param {(title: string, node: HTMLElement) => HTMLElement} group
+       */
+      nodes: (fld, group) =>
         [
           fld(t('accounts.api.baseUrl'), baseUrl, undefined, true),
-          codeBaseUrl ? fld(t('accounts.api.codeBaseUrl'), codeBaseUrl, t('accounts.api.codeBaseUrlHint'), true) : null,
+          codeBaseUrl ? fld(t('accounts.api.codeBaseUrl'), codeBaseUrl, undefined, true) : null,
           fld(t('accounts.api.manual'), manual, t('accounts.api.manualHint'), true),
-          h('div', { 'data-part': 'profile-field', 'data-wide': '' }, h('span', { class: 'ez-label' }, t('accounts.api.key')), keyBox),
+          group(t('accounts.api.key'), keyBox),
         ].filter((n) => n !== null),
       /** @returns {ApiUpdate} only what changed, so an untouched address is not checked again */
       value() {

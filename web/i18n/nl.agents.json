@@ -23,8 +23,7 @@
     "profile": "Account",
     "model": "Model",
     "cwd": "Werkmap",
-    "permissionMode": "Rechten",
-    "modeNote": "Met Vragen wacht hij op je goedkeuring."
+    "permissionMode": "Rechten"
   },
   "modes": {
     "accept-edits": "Bewerkingen toestaan",
@@ -62,6 +61,5 @@
     }
   },
   "create": "Agent maken",
-  "deleteTitle": "Agent verwijderen?",
-  "lead": "Werkers die taken oppakken."
+  "deleteTitle": "Agent verwijderen?"
 }

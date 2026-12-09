@@ -174,7 +174,8 @@ export class ApiChatRuntime implements Runtime {
           sink.limit(text);
           return;
         }
-        throw new ProtoErr(res.status === 401 || res.status === 403 ? 'unavailable' : 'internal', text);
+        // the provider refused what was asked (an unknown model, a bad parameter), or it is down or refuses the key: not a daemon bug
+        throw new ProtoErr([400, 404, 422].includes(res.status) ? 'bad_request' : 'unavailable', text);
       }
       if (t.protocol === 'anthropic') await this.anthropic(res, sink, acc);
       else await this.openai(res, sink, acc);

@@ -24,20 +24,29 @@ const NEVER_REMEMBERED = new Set(['Delete', 'Move', 'Tool']);
 
 /**
  * Programs that only read. The pattern names the options that write a file, run a program, or reach files the arguments do not
- * name (following symlinks, hidden files, a list of files in a file); GNU long options may be abbreviated. Not git: repo config
- * (fsmonitor, diff drivers, pagers) decides what even `git status` runs.
+ * name (recursion into dot-paths, following symlinks, hidden files, a list of files in a file); GNU long options may be
+ * abbreviated. grep recursion is refused whole: it walks into `.env` and `.git`, and BSD grep's -S/-O follow symlinks out of the
+ * folder. Not git: repo config (fsmonitor, diff drivers, pagers) decides what even `git status` runs.
  */
 const READ_ONLY = new Map<string, RegExp | null>([
   ['ls', null],
   ['cat', null],
   ['pwd', null],
-  ['grep', /^--der|^-[^-]*R/],
+  ['grep', /^--(d|rec|inc|exc)|^-[^-]*[rRdSOp]/],
   ['head', null],
   ['tail', null],
   ['wc', /^--files0/],
   ['which', null],
   ['echo', null],
   ['rg', /^--(pre|hostname-bin|follow|hidden|unrestricted|no-ignore)|^-[^-]*[Lu.]/],
+]);
+/** Short options that take a value: glued to the option (`-fname`) it is a file the words do not show, unless it is a number. */
+const VALUE_OPTIONS = new Map<string, string>([
+  ['grep', 'ABCDdefm'],
+  ['head', 'nc'],
+  ['tail', 'nbc'],
+  ['ls', 'ITw'],
+  ['rg', 'ABCEMTdefgjmrt'],
 ]);
 /** Read-only programs whose arguments are not files, so their rule holds in any folder. */
 const NO_FILES = new Set(['pwd', 'which', 'echo']);
@@ -84,11 +93,13 @@ function readsInside(command: string, where: string | null, sessionCwd: string |
   if (!sessionCwd) return false;
   const base = resolve(sessionCwd, where ?? '.');
   if (!plainPathInside(sessionCwd, base)) return false;
-  for (const word of wordsOf(command).slice(1)) {
+  const [program = '', ...rest] = wordsOf(command);
+  const takesValue = VALUE_OPTIONS.get(program) ?? '';
+  for (const word of rest) {
     if (!word) continue;
     let path = word;
     if (word.startsWith('-')) {
-      if (!PLAIN_OPTION.test(word)) return false;
+      if (!PLAIN_OPTION.test(word) || gluedValue(word, takesValue)) return false;
       const at = word.indexOf('=');
       if (at < 0) continue;
       path = word.slice(at + 1);
@@ -97,6 +108,15 @@ function readsInside(command: string, where: string | null, sessionCwd: string |
     if (!plainPathInside(sessionCwd, resolve(base, path))) return false;
   }
   return true;
+}
+
+/** Whether a short option cluster such as `-nfname` carries a value other than a number. */
+function gluedValue(word: string, takesValue: string): boolean {
+  if (word.startsWith('--')) return false;
+  const at = [...word.slice(1)].findIndex((ch) => takesValue.includes(ch));
+  if (at < 0) return false;
+  const value = word.slice(at + 2);
+  return value !== '' && !/^\d+$/.test(value);
 }
 
 function shellScopeAllows(scope: string, command: string, where: string | null, sessionCwd: string | null): boolean {

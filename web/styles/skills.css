@@ -1,10 +1,4 @@
 /* Skills and saved prompts */
-:is([data-part="skills-error"], [data-part="prompts-error"]):empty {
-  display: none;
-}
-:is([data-part="skills-error"], [data-part="prompts-error"]) {
-  margin: 0;
-}
 [data-part="skill-sheet-folder"] {
   font-size: var(--ez-fs-xs);
 }
@@ -17,7 +11,7 @@
 }
 [data-part="skill-text-input"] {
   min-height: 320px;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="skill-path"] {
   display: flex;
@@ -26,10 +20,6 @@
 [data-part="skill-path"] > .ez-input {
   flex: 1;
   min-width: 0;
-}
-[data-part="skill-enabled"] {
-  justify-self: start;
-  gap: var(--ez-s3);
 }
 
 /* a saved prompt in the "/" suggestions */

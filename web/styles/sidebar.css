@@ -3,7 +3,7 @@
 /* rail */
 [data-part="sidebar"] {
   position: relative;
-  z-index: 5;
+  z-index: var(--ez-z-rail);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -55,7 +55,7 @@
   border-radius: var(--ez-radius-lg);
   color: var(--ez-text-muted);
   text-decoration: none;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   transition:
     background-color var(--ez-dur) var(--ez-ease),
     color var(--ez-dur) var(--ez-ease);
@@ -84,9 +84,9 @@
     position: absolute;
     left: calc(100% + 12px);
     top: 50%;
-    z-index: 30;
+    z-index: var(--ez-z-pane);
     padding: 4px 8px;
-    border-radius: 8px;
+    border-radius: var(--ez-radius-sm);
     background: var(--ez-pop);
     -webkit-backdrop-filter: var(--ez-blur);
     backdrop-filter: var(--ez-blur);
@@ -125,10 +125,10 @@
   height: 14px;
   padding: 0 4px;
   box-sizing: border-box;
-  border-radius: 7px;
+  border-radius: var(--ez-radius-pill);
   background: var(--ez-accent-solid);
   color: var(--ez-accent-fg);
-  font-size: 10px;
+  font-size: var(--ez-fs-2xs);
   font-weight: 600;
   line-height: 14px;
   text-align: center;
@@ -137,7 +137,7 @@
   gap: 8px;
   padding: 12px;
   max-width: min(360px, calc(100% - 16px));
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 /* the panel holds the focus only until its first status arrives */
 [data-part="update-panel"]:focus {
@@ -148,7 +148,7 @@
   margin: 0;
 }
 [data-part="update-panel"] h2 {
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   font-weight: 600;
 }
 [data-part="update-status"] {
@@ -241,7 +241,7 @@
 [data-part="sidebar-empty"] {
   margin: 0;
   padding: 0 12px;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   line-height: 28px;
   white-space: nowrap;
 }
@@ -257,7 +257,7 @@
   border-radius: var(--ez-radius-pill);
   color: var(--ez-text-muted);
   text-decoration: none;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   transition:
     background-color var(--ez-dur) var(--ez-ease),
     color var(--ez-dur) var(--ez-ease);
@@ -400,7 +400,7 @@ button[data-part="new-session"] .ez-icon {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--ez-text);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   font-weight: 500;
 }
 [data-role="account-chip"] [data-part="profile-free"] {
@@ -444,7 +444,7 @@ button[data-part="new-session"] .ez-icon {
   [data-part="sidebar"] {
     position: fixed;
     inset: 8px auto 8px 8px;
-    z-index: 20;
+    z-index: var(--ez-z-drawer);
     width: min(280px, calc(100% - 64px));
     align-items: stretch;
     padding: 8px;
@@ -470,7 +470,7 @@ button[data-part="new-session"] .ez-icon {
     line-height: 40px;
     padding: 0 12px;
     text-align: left;
-    font-size: var(--ez-fs-md);
+    font-size: var(--ez-fs-lg);
   }
   button[data-part="new-session"] {
     width: 100%;

@@ -1,6 +1,5 @@
 // Route /skills: the folders of ezAI's skills folder, linked into each account's Claude Code and Codex while they are on.
 
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtBytes, fmtNumber } from '../core/format.js';
 import {
@@ -9,14 +8,17 @@ import {
   joinMeta,
   listRow,
   moreAction,
+  pageError,
   pageShell,
   primaryAction,
+  removeItem,
   rowIcon,
   rowList,
+  rowSwitch,
   shortPath,
 } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
 import { openFolderPicker } from './folder-picker.js';
 import { scopeField, scopeLine } from './scope-field.js';
@@ -24,12 +26,12 @@ import { scopeField, scopeLine } from './scope-field.js';
 /** @type {View} */
 export function skillsView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'skills-error' });
+  let alive = true;
+  const err = pageError();
   const listBox = rowList('skills-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'skills',
     title: t('nav.skills'),
-    lead: t('skills.lead'),
     actions: [
       h(
         'button',
@@ -51,41 +53,39 @@ export function skillsView(_params, outlet, ctx) {
 
   /** @type {Skill[] | null} */
   let skills = null;
+  let updated = false; // a skills.updated event is newer than the first list reply
   /** @param {unknown} e */
   const fail = (e) => {
     err.textContent = errText(e);
   };
+  /**
+   * @param {string} id
+   * @param {string} part
+   */
+  const control = (id, part) => controlIn(listBox, 'data-skill', id, part);
   const load = () =>
     client
       .request('skills.list')
       .then((r) => {
+        if (!alive || updated) return;
         skills = r.skills;
         render();
       })
-      .catch(fail);
+      .catch((e) => alive && fail(e));
 
   /** @param {Skill} s */
-  async function remove(s) {
-    const sure = await confirmDialog({
+  const remove = (s) =>
+    confirmRemove({
       title: t('skills.deleteTitle'),
       message: t('skills.confirmDelete', { name: s.name, folder: s.folder }),
-      confirmLabel: t('skills.delete'),
-      danger: true,
+      label: t('skills.delete'),
+      request: () => client.request('skills.delete', { id: s.id }),
     });
-    if (!sure) return false;
-    await client.request('skills.delete', { id: s.id });
-    return true;
-  }
 
   function render() {
     if (!skills) return;
     if (!skills.length) {
-      listBox.replaceChildren(
-        emptyState(t('skills.empty'), {
-          key: 'skills',
-          action: { part: 'skills-empty-new', label: t('skills.new'), onclick: () => openCreate() },
-        }),
-      );
+      listBox.replaceChildren(emptyState(t('skills.empty'), { key: 'skills' }));
       return;
     }
     const list = skills;
@@ -96,27 +96,17 @@ export function skillsView(_params, outlet, ctx) {
   function draw(list) {
     const profiles = state.get().profiles;
     listBox.replaceChildren(
-      ...list.map((s) => {
-        const toggle = h('input', {
-          class: 'ez-switch',
-          type: 'checkbox',
-          role: 'switch',
-          'data-part': 'skill-toggle',
-          'aria-label': `${t('skills.enabled')}: ${s.name}`,
-          checked: s.enabled,
-          onchange: async () => {
-            try {
-              await client.request('skills.update', { id: s.id, enabled: toggle.checked });
-            } catch (e) {
-              toggle.checked = !toggle.checked;
-              fail(e);
-            }
-          },
-        });
-        return listRow({
+      ...list.map((s) =>
+        listRow({
           part: 'skill-item',
           attrs: { 'data-skill': s.id, 'data-enabled': String(s.enabled) },
-          lead: toggle,
+          lead: rowSwitch({
+            part: 'skill-toggle',
+            label: `${t('skills.enabled')}: ${s.name}`,
+            checked: s.enabled,
+            toggle: (enabled) => client.request('skills.update', { id: s.id, enabled }),
+            fail,
+          }),
           title: h('strong', { 'data-part': 'skill-name' }, s.name),
           detail: h('p', { 'data-part': 'skill-description' }, s.description || t('skills.noDescription')),
           meta: h(
@@ -130,87 +120,38 @@ export function skillsView(_params, outlet, ctx) {
           actions: [
             iconAction('skill-edit', 'edit', `${t('skills.edit')}: ${s.name}`, () => openEdit(s)),
             moreAction('skill-menu', `${t('skills.actions')}: ${s.name}`, () => [
-              {
-                label: t('skills.delete'),
-                danger: true,
-                onSelect: () =>
-                  remove(s)
-                    .then((gone) => {
-                      if (!gone) controlIn(listBox, 'data-skill', s.id, 'skill-menu')?.focus();
-                    })
-                    .catch(fail),
-              },
+              removeItem(
+                t('skills.delete'),
+                () => remove(s),
+                () => control(s.id, 'skill-menu'),
+                fail,
+              ),
             ]),
           ],
-        });
-      }),
+        }),
+      ),
     );
   }
 
   /**
-   * The parts every sheet shares: the accounts, the switch, the message line and the buttons.
-   * @param {{ title: string, part: string, body: HTMLElement[], scope?: MemoryScope, enabled?: boolean, saveLabel: string, skill?: Skill,
-   *   submit: (extra: { scope: MemoryScope, enabled: boolean }) => Promise<unknown> }} o
+   * @param {{ title: string, part: string, body: HTMLElement[], scope?: AccountScope, enabled?: boolean, saveLabel: string, skill?: Skill,
+   *   submit: (extra: { scope: AccountScope, enabled: boolean }) => Promise<unknown> }} o
    */
   function sheetWith(o) {
     err.textContent = '';
-    const scope = scopeField('skill', state.get().profiles, o.scope);
-    const enabled = h('input', {
-      class: 'ez-switch',
-      type: 'checkbox',
-      role: 'switch',
-      'data-part': 'skill-enabled-input',
-      checked: o.enabled ?? true,
-    });
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
-    const save = h('button', { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'skill-save' }, o.saveLabel);
     const skill = o.skill;
-    const del = skill
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'skill-delete',
-            onclick: async () => {
-              try {
-                if (await remove(skill)) sheet.close();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('skills.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: o.title,
+    editSheet({
       part: 'skill',
       formPart: o.part,
-      guard: () => guard(),
-      body: [...o.body, scope.node, h('label', { class: 'ez-check', 'data-part': 'skill-enabled' }, enabled, t('skills.f.enabled')), ferr],
-      foot: sheetFoot({ remove: del, cancelPart: 'skill-cancel', save, onCancel: () => sheet.close() }),
-      onClose: () => (skill ? controlIn(listBox, 'data-skill', skill.id, 'skill-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
-        const picked = scope.value();
-        if (!picked) {
-          ferr.textContent = t('memory.pickAccount');
-          return;
-        }
-        save.disabled = true;
-        try {
-          await o.submit({ scope: picked, enabled: enabled.checked });
-          sheet.close();
-        } catch (e) {
-          save.disabled = false;
-          ferr.textContent = errText(e);
-        }
-      },
+      title: o.title,
+      saveLabel: o.saveLabel,
+      body: o.body,
+      scope: scopeField('skill', state.get().profiles, o.scope),
+      enabled: { label: t('skills.f.enabled'), checked: o.enabled ?? true },
+      remove: skill ? { label: t('skills.delete'), run: () => remove(skill) } : undefined,
+      refocus: () => (skill ? control(skill.id, 'skill-edit') : null),
+      submit: o.submit,
     });
-    guard = dirtyGuard(sheet.body);
   }
 
   function openCreate() {
@@ -475,9 +416,10 @@ export function skillsView(_params, outlet, ctx) {
     try {
       detail = await client.request('skills.get', { id: s.id });
     } catch (e) {
-      fail(e);
+      if (alive) fail(e);
       return;
     }
+    if (!alive) return; // the user went to another page while the text was on its way
     const text = h(
       'textarea',
       { class: 'ez-textarea ez-mono', id: 'skill-text', 'data-part': 'skill-text-input', rows: 18, required: true, spellcheck: 'false' },
@@ -500,6 +442,7 @@ export function skillsView(_params, outlet, ctx) {
   }
 
   const off = client.on('skills.updated', (e) => {
+    updated = true;
     skills = e.skills;
     render();
   });
@@ -512,6 +455,7 @@ export function skillsView(_params, outlet, ctx) {
   });
   load();
   return () => {
+    alive = false;
     off();
     offState();
   };

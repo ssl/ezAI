@@ -1,13 +1,12 @@
 // Route /routines: prompts that run on a schedule.
 
 import { ROUTINE_MODES } from '../core/constants.js';
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtDateTime, fmtRelative } from '../core/format.js';
-import { emptyState, iconAction, joinMeta, listRow, pageShell, primaryAction, rowList } from '../core/page.js';
+import { emptyState, iconAction, joinMeta, listRow, pageError, pageShell, primaryAction, rowList, rowSwitch } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, fieldRow, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field, fieldRow } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { runFields } from './run-fields.js';
 
@@ -77,11 +76,10 @@ export function routinesView(_params, outlet, ctx) {
     tasksLoaded = false;
   /** @type {Set<string>} the lists whose last load failed; the error line is theirs until both are back */
   const failedLoads = new Set();
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'routine-error' });
+  const err = pageError();
   const page = pageShell(ctx, {
     key: 'routines',
     title: t('nav.routines'),
-    lead: t('routines.lead'),
     actions: [primaryAction('routine-new', t('routines.new'), () => openForm(null))],
   });
   page.append(
@@ -126,12 +124,7 @@ export function routinesView(_params, outlet, ctx) {
   function renderList() {
     if (!routinesLoaded) return;
     if (!routines.length) {
-      listBox.replaceChildren(
-        emptyState(t('routines.empty'), {
-          key: 'routines',
-          action: { part: 'routine-empty-new', label: t('routines.new'), onclick: () => openForm(null) },
-        }),
-      );
+      listBox.replaceChildren(emptyState(t('routines.empty'), { key: 'routines' }));
       return;
     }
     keepFocus(listBox, 'data-routine', drawList);
@@ -142,22 +135,6 @@ export function routinesView(_params, outlet, ctx) {
         const p = profileOf(r.profileId);
         const last = tasks.find((k) => k.routineId === r.id);
         const words = describeCron(r.cron);
-        const toggle = h('input', {
-          class: 'ez-switch',
-          type: 'checkbox',
-          role: 'switch',
-          'data-part': 'routine-toggle',
-          'aria-label': `${t('routines.enabled')}: ${r.name}`,
-          checked: r.enabled,
-          onchange: async () => {
-            try {
-              await client.request('routines.update', { id: r.id, enabled: toggle.checked });
-            } catch (e) {
-              toggle.checked = !toggle.checked;
-              fail(e);
-            }
-          },
-        });
         const runBtn = iconAction('routine-run', 'play', `${t('routines.runNow')}: ${r.name}`, async () => {
           runBtn.disabled = true;
           failedLoads.clear();
@@ -173,7 +150,13 @@ export function routinesView(_params, outlet, ctx) {
         return listRow({
           part: 'routine-item',
           attrs: { 'data-routine': r.id, 'data-enabled': String(r.enabled) },
-          lead: toggle,
+          lead: rowSwitch({
+            part: 'routine-toggle',
+            label: `${t('routines.enabled')}: ${r.name}`,
+            checked: r.enabled,
+            toggle: (enabled) => client.request('routines.update', { id: r.id, enabled }),
+            fail,
+          }),
           title: h('strong', { 'data-part': 'routine-name' }, r.name),
           detail: h('p', { 'data-part': 'routine-prompt', title: r.prompt }, r.prompt),
           meta: h(
@@ -333,48 +316,10 @@ export function routinesView(_params, outlet, ctx) {
       options: ['skip', 'queue'].map((m) => ({ value: m, label: t(`routines.concurrency.${m}`) })),
     });
     conc.value = r?.concurrency ?? 'skip';
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
-    const save = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'routine-save' },
-      t(r ? 'common.save' : 'routines.create'),
-    );
-    const del = r
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'routine-delete',
-            onclick: async () => {
-              if (
-                !(await confirmDialog({
-                  title: t('routines.deleteTitle'),
-                  message: t('routines.confirmDelete', { name: r.name }),
-                  confirmLabel: t('routines.delete'),
-                  danger: true,
-                }))
-              )
-                return;
-              try {
-                await client.request('routines.delete', { id: r.id });
-                sheet.close();
-                await refreshRoutines();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('routines.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: r ? t('routines.editTitle') : t('routines.newTitle'),
+    editSheet({
       part: 'routine',
-      formPart: 'routine-form',
-      guard: () => guard(),
+      title: r ? t('routines.editTitle') : t('routines.newTitle'),
+      saveLabel: t(r ? 'common.save' : 'routines.create'),
       body: [
         field(t('routines.f.name'), name),
         field(t('routines.f.prompt'), prompt),
@@ -385,18 +330,28 @@ export function routinesView(_params, outlet, ctx) {
           presets,
           cron,
           words,
-          h('p', { 'data-part': 'field-hint' }, t('routines.cronHelp')),
         ),
         fieldRow(field(t('routines.f.profile'), run.profile), field(t('routines.f.model'), run.model)),
         fieldRow(field(t('routines.f.permissionMode'), mode), field(t('routines.f.concurrency'), conc)),
         field(t('routines.f.cwd'), cwd, { hint: t('routines.f.cwdHint') }),
-        ferr,
       ],
-      foot: sheetFoot({ remove: del, cancelPart: 'routine-cancel', save, onCancel: () => sheet.close() }),
+      remove: r
+        ? {
+            label: t('routines.delete'),
+            run: () =>
+              confirmRemove({
+                title: t('routines.deleteTitle'),
+                message: t('routines.confirmDelete', { name: r.name }),
+                label: t('routines.delete'),
+                request: () => client.request('routines.delete', { id: r.id }),
+              }),
+          }
+        : undefined,
+      extraState: () => run.picked(),
       // the list is redrawn while the sheet is open, which replaces the button that opened it
-      onClose: () => (r ? controlIn(listBox, 'data-routine', r.id, 'routine-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
+      refocus: () => (r ? controlIn(listBox, 'data-routine', r.id, 'routine-edit') : null),
+      done: refreshRoutines,
+      submit: () => {
         const body = {
           name: name.value.trim(),
           cron: cron.value.trim(),
@@ -406,19 +361,9 @@ export function routinesView(_params, outlet, ctx) {
           permissionMode: mode.value,
           concurrency: conc.value,
         };
-        save.disabled = true;
-        try {
-          if (r) await client.request('routines.update', { id: r.id, ...body });
-          else await client.request('routines.create', body);
-          sheet.close();
-          await refreshRoutines();
-        } catch (er) {
-          save.disabled = false;
-          ferr.textContent = errText(er);
-        }
+        return r ? client.request('routines.update', { id: r.id, ...body }) : client.request('routines.create', body);
       },
     });
-    guard = dirtyGuard(sheet.body, () => run.picked());
   }
 
   let routineLoads = 0,

@@ -168,6 +168,26 @@ test('secret values reach the secret store and nothing else: answers, events, da
   await clear();
 });
 
+test('lost stored values: new ones or a transport switch repair the server, a kept one is refused', async () => {
+  await clear();
+  const s = await c.request('mcp.create', stdio({ name: 'lost' }));
+  await td.app.secrets.delete(`keychain:ezai-mcp/${s.id}`);
+  const err = async (params: object) => (await c.raw('mcp.update', { id: s.id, ...params })).error;
+  assert.match(must(await err({ env: { FAKE_MCP_TOKEN: null } })).message, /gone: enter them again/);
+  assert.equal(await err({ args: [FAKE_MCP, '--y'] }), undefined, 'a change without secrets needs no stored value');
+  const fixed = await c.request('mcp.update', { id: s.id, env: { FAKE_MCP_TOKEN: 'newvalue' } });
+  assert.deepEqual(fixed.env, ['FAKE_MCP_TOKEN']);
+  const got = must((await td.app.service('mcp').launchFor('a')).find((x) => x.name === 'lost'));
+  assert.deepEqual(got.transport === 'stdio' && got.env, { FAKE_MCP_TOKEN: 'newvalue' });
+
+  await td.app.secrets.delete(`keychain:ezai-mcp/${s.id}`);
+  const moved = await c.request('mcp.update', { id: s.id, transport: 'http', url: 'https://example.com/mcp', headers: { A: 'b' } });
+  assert.deepEqual(moved.headers, ['A']);
+  // a name such as constructor is not an inherited property of the stored values
+  assert.equal((await err({ headers: { A: null, constructor: null } }))?.code, 'bad_request');
+  await clear();
+});
+
 test('scope: all, a list of accounts, off; a removed account leaves every list', async () => {
   await clear();
   const svc = td.app.service('mcp');
@@ -248,7 +268,8 @@ function remoteServers(): Promise<{ server: Server; base: string; collected: str
       if (m.method === 'tools/list') {
         assert.equal(req.headers['mcp-session-id'], 'sess-1');
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end(`event: message\ndata: ${JSON.stringify(a)}\n\n`);
+        // a keep-alive that is not JSON comes first
+        res.end(`data: ping\n\nevent: message\ndata: ${JSON.stringify(a)}\n\n`);
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' });
@@ -257,6 +278,15 @@ function remoteServers(): Promise<{ server: Server; base: string; collected: str
     }
     if (url.pathname === '/mcp' && req.method === 'DELETE') {
       res.writeHead(200).end();
+      return;
+    }
+    if (url.pathname === '/sse-broken' && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('event: endpoint\ndata: /messages-fail\n\n');
+      return;
+    }
+    if (url.pathname === '/messages-fail') {
+      res.writeHead(500).end();
       return;
     }
     if (url.pathname === '/sse' && req.method === 'GET') {
@@ -305,6 +335,19 @@ test('mcp.test over streamable HTTP and over SSE, with the header it was given',
     );
     const gone = await c.request('mcp.create', { name: 'gone', transport: 'http', url: `${base}/nothing` });
     assert.match(must((await c.request('mcp.test', { id: gone.id })).error), /HTTP 404/);
+
+    // a post that fails ends the test with that error, and leaves no promise rejected unhandled
+    const unhandled: unknown[] = [];
+    const note = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', note);
+    try {
+      const broken = await c.request('mcp.create', { name: 'broken-sse', transport: 'sse', url: `${base}/sse-broken` });
+      assert.match(must((await c.request('mcp.test', { id: broken.id })).error), /HTTP 500/);
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      process.off('unhandledRejection', note);
+    }
+    assert.deepEqual(unhandled, []);
   } finally {
     server.closeAllConnections();
     server.close();

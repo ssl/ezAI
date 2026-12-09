@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import type { SkillHubResult, SkillPreview } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
+import { mapLimit } from './concurrency.ts';
 import { parseFrontmatter } from './frontmatter.ts';
 import { isRecord } from './guards.ts';
 import { isWithin } from './paths.ts';
@@ -88,14 +89,14 @@ export function parseSource(input: string): SkillSource | null {
 }
 
 /** One GET: no cookies, no redirects, a deadline and a cap on the body. */
-async function get(url: string, what: string, maxBytes: number, accept = 'application/json'): Promise<Buffer> {
+async function get(url: string, what: string, maxBytes: number, accept = 'application/json', stop?: AbortSignal): Promise<Buffer> {
   let res: Response;
   try {
     res = await fetch(url, {
       headers: { accept, 'user-agent': 'ezAI' },
       credentials: 'omit',
       redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
     throw new ProtoErr('unavailable', `${what} could not be reached`);
@@ -231,7 +232,7 @@ async function readText(urls: SkillHubUrls, repo: Repo, path: string): Promise<s
 async function names(urls: SkillHubUrls, repo: Repo, dirs: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const list = dirs.slice(0, HUB_LIMITS.nameReads);
-  await inBatches(list, 8, async (dir) => {
+  await mapLimit(list, 8, async (dir) => {
     try {
       const name = parseFrontmatter((await readText(urls, repo, mdOf(dir))).slice(0, 8000)).fields.name;
       if (name) out.set(dir, clean(name));
@@ -240,18 +241,6 @@ async function names(urls: SkillHubUrls, repo: Repo, dirs: string[]): Promise<Ma
     }
   });
   return out;
-}
-
-async function inBatches<T>(items: T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(n, items.length) }, async () => {
-      while (next < items.length) {
-        const item = items[next++] as T;
-        await fn(item);
-      }
-    }),
-  );
 }
 
 /** The skills of a repository, or of one folder of it, as search results. */
@@ -372,9 +361,10 @@ export async function downloadSkill(urls: SkillHubUrls, found: FoundSkill, to: s
   if (!found.files.some((f) => f.path === 'SKILL.md')) throw new ProtoErr('bad_request', 'the folder has no SKILL.md');
   let left = HUB_LIMITS.bytes;
   const prefix = found.dir ? `${found.dir}/` : '';
-  await inBatches(found.files, 8, async (f) => {
+  await mapLimit(found.files, 8, async (f, stop) => {
     // what the tree said is not trusted: the bodies count against the cap as they arrive
-    const body = await get(rawUrl(urls, found.repo, prefix + f.path), `GitHub ${found.repo.source}`, Math.max(0, left)).catch((e) => {
+    const what = `GitHub ${found.repo.source}`;
+    const body = await get(rawUrl(urls, found.repo, prefix + f.path), what, Math.max(0, left), 'application/json', stop).catch((e) => {
       throw e instanceof ProtoErr && e.code === 'bad_request' ? tooMuch() : e;
     });
     left -= body.byteLength;

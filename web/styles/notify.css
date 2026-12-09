@@ -4,7 +4,7 @@
   /* the desktop app sets --toast-shift while its browser view is on screen: the view is drawn above the page */
   right: calc(var(--ez-s4) + var(--toast-shift, 0px));
   top: 52px;
-  z-index: 1000;
+  z-index: var(--ez-z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--ez-s2);
@@ -22,7 +22,7 @@
   -webkit-backdrop-filter: var(--ez-blur);
   backdrop-filter: var(--ez-blur);
   box-shadow: var(--ez-glass-shadow), var(--ez-shadow);
-  border-radius: 14px;
+  border-radius: var(--ez-radius-xl);
   animation: ez-toast-in var(--ez-dur-slow) var(--ez-ease);
 }
 [data-part="toast-icon"] {
@@ -51,11 +51,11 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   padding-top: 2px;
 }
 [data-part="toast-title"] {
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
   font-weight: 600;
 }
 [data-part="toast-text"] {
@@ -78,7 +78,7 @@
   height: 24px;
   min-height: 0;
   padding: 0 var(--ez-s2);
-  font-size: var(--ez-fs-sm);
+  font-size: var(--ez-fs);
 }
 [data-part="toast-close"] {
   width: 24px;

@@ -5,7 +5,7 @@ import { copyButton } from '../core/copy.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { selectField } from '../core/select.js';
-import { openSheet, spacer } from '../core/sheet.js';
+import { field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
 
 /** @type {ProfileType[]} */
@@ -95,22 +95,12 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
     status.className = error ? 'ez-error' : 'ez-faint';
     status.textContent = text;
   };
-  /**
-   * @param {string} title
-   * @param {string} id
-   * @param {HTMLElement} node
-   * @param {string} [hint]
-   */
-  const field = (title, id, node, hint) =>
-    h(
-      'div',
-      { 'data-part': 'account-field' },
-      h('label', { class: 'ez-label', for: id }, title),
-      node,
-      hint ? h('p', { class: 'ez-faint', 'data-part': 'account-hint' }, hint) : null,
-    );
-  /** @param {string} text */
-  const hint = (text) => h('p', { class: 'ez-faint', 'data-part': 'account-hint' }, text);
+  /** @param {string} text a terse state, such as "Loading…" */
+  const note = (text) => h('p', { class: 'ez-faint' }, text);
+  // the foot's main button belongs to the step on screen: Start, Finish, Add, or Probe and Save
+  const primary = h('span', { 'data-part': 'account-primary' });
+  /** @param {...HTMLElement} nodes */
+  const setPrimary = (...nodes) => primary.replaceChildren(...nodes);
 
   /**
    * @param {string} text
@@ -154,8 +144,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
     const isolated = h('input', { type: 'checkbox', 'data-part': 'account-isolated' });
     return {
       nodes: [
-        field(t('settings.profile.label'), 'acc-name', label),
-        field(t('settings.accounts.color'), 'acc-color', h('div', { 'data-part': 'account-color-row' }, color)),
+        field(t('settings.profile.label'), label),
+        field(t('settings.accounts.color'), color),
         type === 'claude'
           ? h('label', { class: 'ez-check', 'data-part': 'account-check' }, isolated, t('settings.accounts.isolated'))
           : null,
@@ -210,7 +200,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
       t('settings.accounts.start'),
     );
     const resetSteps = () => {
-      steps.replaceChildren(hint(t('settings.accounts.loginHint')), startBtn);
+      steps.replaceChildren();
+      setPrimary(startBtn);
       startBtn.disabled = false;
     };
     startBtn.addEventListener('click', async () => {
@@ -242,11 +233,13 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         autocomplete: 'off',
         spellcheck: 'false',
       });
+      // in the foot, outside the form it sends
       const finish = h(
         'button',
-        { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'account-finish' },
+        { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', form: 'acc-code-form', 'data-part': 'account-finish' },
         t('settings.accounts.finish'),
       );
+      setPrimary(finish);
       steps.replaceChildren(
         h('p', {}, t('settings.accounts.step1')),
         h(
@@ -262,6 +255,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         h(
           'form',
           {
+            id: 'acc-code-form',
             'data-part': 'account-code-form',
             onsubmit: async (ev) => {
               ev.preventDefault();
@@ -291,8 +285,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
               }
             },
           },
-          field(t('settings.accounts.code'), 'acc-code', code, t('settings.accounts.step2')),
-          finish,
+          field(t('settings.accounts.code'), code),
         ),
       );
       code.focus();
@@ -335,7 +328,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
             saveToken.disabled = false;
           },
         },
-        field(t('settings.accounts.token'), 'acc-token', token, t('settings.accounts.tokenHint')),
+        field(t('settings.accounts.token'), token, { hint: t('settings.accounts.tokenHint') }),
         saveToken,
       ),
     );
@@ -359,7 +352,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
     );
     let target = profile;
     const reset = () => {
-      box.replaceChildren(hint(t(`accounts.signInHint.${type}`)), start);
+      box.replaceChildren();
+      setPrimary(start);
       start.disabled = !!missing;
     };
     start.addEventListener('click', async () => {
@@ -461,7 +455,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
       },
       t('accounts.addLocal'),
     );
-    return [installNote('ollama'), hint(t('accounts.signInHint.ollama')), h('div', {}, save)];
+    setPrimary(save);
+    return [installNote('ollama')];
   }
 
   // API: a provider preset, its address and a key
@@ -475,7 +470,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
           if (gen === generation && !panel.hidden) render('api', null);
         })
         .catch((e) => gen === generation && say(errText(e), true));
-      return [hint(t('common.loading'))];
+      return [note(t('common.loading'))];
     }
     const list = presets.list;
     const preset = list.find((x) => x.id === apiPreset) ?? list[0];
@@ -542,7 +537,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
           'details',
           { 'data-part': 'api-advanced' },
           h('summary', {}, t('accounts.api.advanced')),
-          field(t('accounts.api.codeBaseUrl'), 'acc-api-code-base', codeBaseUrl, t('accounts.api.codeBaseUrlHint')),
+          field(t('accounts.api.codeBaseUrl'), codeBaseUrl),
         )
       : null;
 
@@ -638,35 +633,18 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
       t('accounts.api.save'),
     );
     const docs = preset.docs ? h('a', { href: preset.docs, target: '_blank', rel: 'noopener noreferrer' }, t('accounts.api.docs')) : null;
+    setPrimary(probe, save);
     return [
-      field(t('accounts.api.preset'), 'acc-api-preset', picker),
-      protocol ? field(t('accounts.api.protocol'), 'acc-api-protocol', protocol) : null,
-      wide(
-        h(
-          'div',
-          { 'data-part': 'account-field' },
-          h('label', { class: 'ez-label', for: 'acc-api-base' }, t('accounts.api.baseUrl')),
-          baseUrl,
-          h('p', { class: 'ez-faint', 'data-part': 'account-hint' }, t('accounts.api.baseUrlHint'), docs ? ' ' : null, docs),
-        ),
-      ),
+      field(t('accounts.api.preset'), picker),
+      protocol ? field(t('accounts.api.protocol'), protocol) : null,
+      field(t('accounts.api.baseUrl'), baseUrl, { hint: docs, wide: true }),
       key
-        ? wide(field(t(preset.needsKey ? 'accounts.api.key' : 'accounts.api.keyOptional'), 'acc-api-key', key, t('accounts.api.keyHint')))
-        : hint(t('accounts.api.noKeyNeeded')),
+        ? field(t(preset.needsKey ? 'accounts.api.key' : 'accounts.api.keyOptional'), key, { wide: true })
+        : note(t('accounts.api.noKeyNeeded')),
       advanced,
-      h('div', { 'data-part': 'account-actions' }, probe, save),
       models,
     ].filter((n) => n !== null);
   }
-  /**
-   * @template {HTMLElement} E
-   * @param {E} el
-   * @returns {E}
-   */
-  const wide = (el) => {
-    el.dataset.wide = '';
-    return el;
-  };
 
   const FILLED = ['account-name', 'account-color', 'account-isolated'];
   /** @param {string} part */
@@ -705,8 +683,9 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
             );
           }),
         );
+    setPrimary();
     const body = googleTaken
-      ? [hint(t('accounts.googleOnce'))]
+      ? [note(t('accounts.googleOnce'))]
       : [
           ...(identity?.nodes ?? []),
           ...(type === 'claude'
@@ -751,22 +730,21 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
       title: profile ? t('settings.accounts.relinkTitle', { name: profile.label }) : t('settings.accounts.add'),
       part: 'account',
       body: [panel, status],
-      foot: [
-        spacer(),
-        h(
-          'button',
-          {
-            class: 'ez-btn',
-            type: 'button',
-            'data-part': 'account-cancel',
-            onclick: () => {
-              close();
-              say('');
-            },
-          },
-          t('settings.accounts.cancel'),
-        ),
-      ],
+      foot: sheetFoot({
+        cancelPart: 'account-cancel',
+        save: primary,
+        onCancel: () => {
+          close();
+          say('');
+        },
+      }),
+      // a typed name, code, address or key is asked about before it is thrown away
+      guard: () =>
+        [
+          .../** @type {NodeListOf<HTMLInputElement | HTMLTextAreaElement>} */ (
+            panel.querySelectorAll('input:not([type="checkbox"]), textarea')
+          ),
+        ].some((n) => n.value !== n.defaultValue),
       onClose: () => {
         if (sheet) {
           sheet = null;

@@ -1,6 +1,5 @@
 {
   "ollamaDown": "Ollama isn't running",
-  "ollamaHint": "Ollama is switched off. ezAI can start it for you.",
   "none": "No local models yet.",
   "col": {
     "name": "Name",
@@ -23,17 +22,12 @@
   "setupStart": "Start Ollama",
   "setupBusy": "Working…",
   "setupLog": "Progress",
-  "manualBrew": "Start it yourself, in your terminal:",
-  "manualServe": "Or start it yourself: open the Ollama app, or run this in your terminal:",
-  "manualDownload": "Not installed? Download the app at",
   "manualDownloadLink": "ollama.com/download",
-  "manualOpen": "Then open Ollama, or run ollama serve.",
   "copy": "Copy",
   "copied": "Copied",
   "setupFailed": "That didn't work: {message}",
   "loadedSize": "Loaded, {size}",
   "onDisk": "On disk",
   "downloads": "Downloads",
-  "deleteTitle": "Delete model?",
-  "lead": "Local models through Ollama."
+  "deleteTitle": "Delete model?"
 }

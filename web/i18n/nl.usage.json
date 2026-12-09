@@ -43,6 +43,5 @@
     "noModels": "Geen lokaal model geladen.",
     "cpuSub": "{cores} kernen, belasting {load}",
     "memSub": "{used} van {total} in gebruik, ezAI zelf {daemon}"
-  },
-  "lead": "Tokens zoals de aanbieders ze melden."
+  }
 }

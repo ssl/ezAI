@@ -23,8 +23,7 @@
     "profile": "Account",
     "model": "Model",
     "cwd": "Working folder",
-    "permissionMode": "Permissions",
-    "modeNote": "With Ask it waits for your approval."
+    "permissionMode": "Permissions"
   },
   "modes": {
     "accept-edits": "Allow edits",
@@ -62,6 +61,5 @@
     }
   },
   "create": "Create agent",
-  "deleteTitle": "Delete agent?",
-  "lead": "Workers that take jobs."
+  "deleteTitle": "Delete agent?"
 }

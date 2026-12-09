@@ -9,6 +9,7 @@ import { S, validate } from '../../protocol/schema.ts';
 import { defaultConfig, ezaiHome, loadConfig, localUrl, parseConfig, saveConfig } from '../src/core/config.ts';
 import { migrate, openDb, rows } from '../src/core/db.ts';
 import { createSecrets } from '../src/core/secrets.ts';
+import { AUTH_TIMEOUT_MS, startServer } from '../src/core/server.ts';
 import { installCrashPolicy } from '../src/daemon.ts';
 import { text } from '../src/modules/sessions/texts.ts';
 import { closeCodeOf, connect, must, type RawReply, startTestDaemon, type TestDaemon } from './helpers.ts';
@@ -88,8 +89,21 @@ test('the loopback origins of the port actually listened on are allowed, also wh
   assert.equal(await closeCodeOf(td.wsUrl, { origin: `http://127.0.0.1:${td.port + 1}` }), 403);
 });
 
-test('no auth within 5s closes with 4001', { timeout: 8000 }, async () => {
-  assert.equal(await closeCodeOf(td.wsUrl, { send: null }), 4001);
+test('no auth within the auth time limit closes with 4001; an auth frame in time is accepted', async () => {
+  // a second listener on the same app, with the limit shortened from AUTH_TIMEOUT_MS
+  const quick = await startServer(td.app, { port: 0, host: '127.0.0.1', mainToken: () => td.token, authTimeoutMs: 100 });
+  try {
+    const url = `ws://127.0.0.1:${quick.port}/ws`;
+    const started = Date.now();
+    assert.equal(await closeCodeOf(url, { send: null }), 4001);
+    assert.ok(Date.now() - started < 2000, 'it is the injected limit that closed it');
+    const c = await connect({ ...td, wsUrl: url });
+    assert.deepEqual(await c.request('store.get', { key: 'nothing' }), { value: null });
+    c.close();
+  } finally {
+    await quick.close();
+  }
+  assert.equal(AUTH_TIMEOUT_MS, 5000);
 });
 
 test('unknown op and bad params return typed errors', async () => {

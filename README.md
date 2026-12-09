@@ -33,7 +33,7 @@
 * **Files, browser, usage.** Edit files in the folders you allow, watch the agent's browser next to the chat, see tokens per account, model and day.
 * **Local first.** Sessions, files and keys stay on your machine. No hosted service, no telemetry.
 * **From anywhere.** Open the same app on your phone over your own private network.
-* **Nothing gets lost.** Code sessions keep running while ezAI restarts or updates itself; a cut-off chat picks up where it stopped.
+* **Nothing gets lost.** Code sessions keep running while ezAI restarts or updates itself; a cut-off turn continues.
 
 ## Accounts
 
@@ -59,7 +59,7 @@ npm link       # the ezai command
 ezai start     # prints the address to open
 ```
 
-`ezai desktop` opens the desktop app and `ezai doctor` checks your setup. To start ezAI when you log in, turn on Startup in Settings. New versions show an update button in the app.
+`ezai start` runs in the terminal until you press Ctrl-C. To start ezAI when you log in instead, turn on Startup in Settings. `ezai desktop` opens the desktop app and `ezai doctor` checks your setup. New versions show an update button in the app.
 
 ## Use it from your phone
 

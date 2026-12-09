@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { SessionDetail, SessionInfo } from '../../protocol/index.ts';
+import { sameBackend } from '../src/modules/sessions/account-move.ts';
 import { HANDOVER_INSTRUCTIONS } from '../src/sessions/transfer.ts';
 import { type FakeProvider, startFakeProvider } from './fakes/fake-provider.ts';
 import { connect, must, partText, record, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
@@ -340,4 +341,18 @@ describe('API code sessions in a session host', () => {
     for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CONFIG_DIR'])
       assert.ok(names.includes(k), k);
   });
+});
+
+test('sameBackend: a Claude Code transcript resumes on Claude or the same API endpoint, never between Claude and Ollama', () => {
+  const claude = { id: 'c1', label: 'C', type: 'claude', color: 1 } as const;
+  const claude2 = { ...claude, id: 'c2' };
+  const ollama = { id: 'o1', label: 'O', type: 'ollama', color: 2 } as const;
+  const api = { id: 'p1', label: 'P', type: 'api', color: 3, codeBaseUrl: 'https://x.example/v1' } as const;
+  assert.equal(sameBackend(claude, claude2), true);
+  assert.equal(sameBackend(ollama, { ...ollama, id: 'o2' }), true);
+  assert.equal(sameBackend(claude, ollama), false);
+  assert.equal(sameBackend(ollama, claude), false);
+  assert.equal(sameBackend(claude, api), false);
+  assert.equal(sameBackend(api, { ...api, id: 'p2' }), true);
+  assert.equal(sameBackend(api, { ...api, id: 'p2', codeBaseUrl: 'https://y.example/v1' }), false);
 });

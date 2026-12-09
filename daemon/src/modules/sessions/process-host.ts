@@ -1,8 +1,8 @@
 // What a long-lived Claude Code process reports outside a single turn.
 import type { AgentTask, SessionMessage } from '../../../../protocol/index.ts';
+import { catalogLabel } from '../../lib/claude-models.ts';
 import type { SessionHost } from '../../sessions/runtime.ts';
 import { getSettings } from '../core-modules.ts';
-import { catalogLabel } from '../profiles.ts';
 import { emitUpdated, nowIso, type SessionsCtx } from './context.ts';
 import { text } from './texts.ts';
 import { beginTurn } from './turns.ts';

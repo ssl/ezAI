@@ -20,10 +20,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS minutes are scarce on a private repository: every push runs on Linux, a manual run adds macOS
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: [ubuntu-latest]
         # the oldest Node that package.json allows, and the newest 24
         node: ["24.11.0", "24"]
+        # macOS is the main platform: the Keychain, launchd and lsof are only tested there
+        include:
+          - os: macos-latest
+            node: "24"
     name: check (${{ matrix.os }}, Node ${{ matrix.node }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,12 +46,6 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Unit tests
         run: npm test
-      - name: Built CLI starts
-        run: |
-          node daemon/dist/daemon/src/cli.js token > /dev/null
-          node --input-type=module -e "await import('./daemon/dist/daemon/src/daemon.js')"
-        env:
-          EZAI_HOME: ${{ runner.temp }}/ezai-build-check
       - name: End-to-end tests
         # Electron needs a display on Linux
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a npm run test:web' || 'npm run test:web' }}

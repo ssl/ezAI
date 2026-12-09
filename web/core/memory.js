@@ -28,7 +28,7 @@ export function moveId(ids, id, by) {
 
 /**
  * The accounts of a scope that still exist, in the order of `profiles`; 'all' for every account.
- * @param {MemoryScope} scope
+ * @param {AccountScope} scope
  * @param {Pick<Profile, 'id'>[]} profiles
  * @returns {'all' | string[]}
  */

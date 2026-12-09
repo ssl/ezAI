@@ -1,23 +1,32 @@
 // Route /memory: text every session of the chosen accounts is told, such as how to write commits.
 
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { moveId } from '../core/memory.js';
-import { emptyState, iconAction, listRow, moreAction, pageShell, primaryAction, rowList } from '../core/page.js';
+import {
+  emptyState,
+  iconAction,
+  listRow,
+  moreAction,
+  pageError,
+  pageShell,
+  primaryAction,
+  removeItem,
+  rowList,
+  rowSwitch,
+} from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
-import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { scopeField, scopeLine } from './scope-field.js';
 
 /** @type {View} */
 export function memoryView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'memory-error' });
+  const err = pageError();
   const listBox = rowList('memory-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'memory',
     title: t('nav.memory'),
-    lead: t('memory.lead'),
     actions: [primaryAction('memory-new', t('memory.new'), () => openForm(null))],
   });
   page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'memory' }, listBox));
@@ -28,6 +37,11 @@ export function memoryView(_params, outlet, ctx) {
     err.textContent = errText(e);
   };
   const blocks = () => state.get().memory ?? [];
+  /**
+   * @param {string} id
+   * @param {string} part
+   */
+  const control = (id, part) => controlIn(listBox, 'data-memory', id, part);
 
   /**
    * @param {MemoryBlock} b
@@ -46,21 +60,17 @@ export function memoryView(_params, outlet, ctx) {
     } catch (e) {
       fail(e);
     }
-    controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
+    control(b.id, 'memory-menu')?.focus();
   }
 
   /** @param {MemoryBlock} b */
-  async function remove(b) {
-    const sure = await confirmDialog({
+  const remove = (b) =>
+    confirmRemove({
       title: t('memory.deleteTitle'),
       message: t('memory.confirmDelete', { title: b.title }),
-      confirmLabel: t('memory.delete'),
-      danger: true,
+      label: t('memory.delete'),
+      request: () => client.request('memory.delete', { id: b.id }),
     });
-    if (!sure) return false;
-    await client.request('memory.delete', { id: b.id });
-    return true;
-  }
 
   /** @type {[MemoryBlock[] | null, Profile[]] | null} what is on screen: other state changes leave the list alone */
   let shown = null;
@@ -69,12 +79,7 @@ export function memoryView(_params, outlet, ctx) {
     if (!list || (shown && shown[0] === list && shown[1] === profiles)) return;
     shown = [list, profiles];
     if (!list.length) {
-      listBox.replaceChildren(
-        emptyState(t('memory.empty'), {
-          key: 'memory',
-          action: { part: 'memory-empty-new', label: t('memory.new'), onclick: () => openForm(null) },
-        }),
-      );
+      listBox.replaceChildren(emptyState(t('memory.empty'), { key: 'memory' }));
       return;
     }
     keepFocus(listBox, 'data-memory', () => draw(list));
@@ -83,27 +88,17 @@ export function memoryView(_params, outlet, ctx) {
   /** @param {MemoryBlock[]} list */
   function draw(list) {
     listBox.replaceChildren(
-      ...list.map((b, i) => {
-        const toggle = h('input', {
-          class: 'ez-switch',
-          type: 'checkbox',
-          role: 'switch',
-          'data-part': 'memory-toggle',
-          'aria-label': `${t('memory.enabled')}: ${b.title}`,
-          checked: b.enabled,
-          onchange: async () => {
-            try {
-              await client.request('memory.update', { id: b.id, enabled: toggle.checked });
-            } catch (e) {
-              toggle.checked = !toggle.checked;
-              fail(e);
-            }
-          },
-        });
-        return listRow({
+      ...list.map((b, i) =>
+        listRow({
           part: 'memory-item',
           attrs: { 'data-memory': b.id, 'data-enabled': String(b.enabled) },
-          lead: toggle,
+          lead: rowSwitch({
+            part: 'memory-toggle',
+            label: `${t('memory.enabled')}: ${b.title}`,
+            checked: b.enabled,
+            toggle: (enabled) => client.request('memory.update', { id: b.id, enabled }),
+            fail,
+          }),
           title: h('strong', { 'data-part': 'memory-title' }, b.title),
           detail: h('p', { 'data-part': 'memory-text', title: b.text }, b.text),
           meta: h('p', {}, scopeLine('memory', b.scope, state.get().profiles)),
@@ -113,20 +108,16 @@ export function memoryView(_params, outlet, ctx) {
               { label: t('memory.up'), disabled: i === 0, onSelect: () => move(b, -1) },
               { label: t('memory.down'), disabled: i === list.length - 1, onSelect: () => move(b, 1) },
               { separator: true },
-              {
-                label: t('memory.delete'),
-                danger: true,
-                onSelect: () =>
-                  remove(b)
-                    .then((gone) => {
-                      if (!gone) controlIn(listBox, 'data-memory', b.id, 'memory-menu')?.focus();
-                    })
-                    .catch(fail),
-              },
+              removeItem(
+                t('memory.delete'),
+                () => remove(b),
+                () => control(b.id, 'memory-menu'),
+                fail,
+              ),
             ]),
           ],
-        });
-      }),
+        }),
+      ),
     );
   }
 
@@ -155,74 +146,20 @@ export function memoryView(_params, outlet, ctx) {
       },
       b?.text ?? '',
     );
-    const enabled = h('input', {
-      class: 'ez-switch',
-      type: 'checkbox',
-      role: 'switch',
-      'data-part': 'memory-enabled-input',
-      checked: b?.enabled ?? true,
-    });
-    const scope = scopeField('memory', state.get().profiles, b?.scope);
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
-    const save = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'memory-save' },
-      t(b ? 'common.save' : 'memory.create'),
-    );
-    const del = b
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'memory-delete',
-            onclick: async () => {
-              try {
-                if (await remove(b)) sheet.close();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('memory.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: b ? t('memory.editTitle') : t('memory.newTitle'),
+    editSheet({
       part: 'memory',
-      formPart: 'memory-form',
-      guard: () => guard(),
-      body: [
-        field(t('memory.f.title'), title),
-        field(t('memory.f.text'), text),
-        scope.node,
-        h('label', { class: 'ez-check', 'data-part': 'memory-enabled' }, enabled, t('memory.f.enabled')),
-        ferr,
-      ],
-      foot: sheetFoot({ remove: del, cancelPart: 'memory-cancel', save, onCancel: () => sheet.close() }),
-      onClose: () => (b ? controlIn(listBox, 'data-memory', b.id, 'memory-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
-        const picked = scope.value();
-        if (!picked) {
-          ferr.textContent = t('memory.pickAccount');
-          return;
-        }
-        const body = { title: title.value.trim(), text: text.value, enabled: enabled.checked, scope: picked };
-        save.disabled = true;
-        try {
-          if (b) await client.request('memory.update', { id: b.id, ...body });
-          else await client.request('memory.create', body);
-          sheet.close();
-        } catch (e) {
-          save.disabled = false;
-          ferr.textContent = errText(e);
-        }
+      title: b ? t('memory.editTitle') : t('memory.newTitle'),
+      saveLabel: t(b ? 'common.save' : 'memory.create'),
+      body: [field(t('memory.f.title'), title), field(t('memory.f.text'), text)],
+      scope: scopeField('memory', state.get().profiles, b?.scope),
+      enabled: { label: t('memory.f.enabled'), checked: b?.enabled ?? true },
+      remove: b ? { label: t('memory.delete'), run: () => remove(b) } : undefined,
+      refocus: () => (b ? control(b.id, 'memory-edit') : null),
+      submit: ({ scope, enabled }) => {
+        const body = { title: title.value.trim(), text: text.value, enabled, scope };
+        return b ? client.request('memory.update', { id: b.id, ...body }) : client.request('memory.create', body);
       },
     });
-    guard = dirtyGuard(sheet.body);
   }
 
   const off = state.subscribe(render);

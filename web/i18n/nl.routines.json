@@ -15,7 +15,6 @@
   "noTasks": "Er is nog niets gedraaid.",
   "manual": "Handmatige taak",
   "openSession": "Sessie openen",
-  "cronHelp": "Minuut, uur, dag, maand, weekdag.",
   "f": {
     "name": "Naam",
     "cron": "Schema",
@@ -63,6 +62,5 @@
     "hourlyAt": "Elk uur om :{m}",
     "everyMin": "Elke {n} minuten",
     "everyHours": "Elke {n} uur"
-  },
-  "lead": "Prompts die op een schema draaien."
+  }
 }

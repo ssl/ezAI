@@ -15,6 +15,7 @@ export type StartupManager = 'launchd' | 'systemd';
 
 export const launchdDir = (): string => process.env.EZAI_LAUNCHD_DIR ?? join(homedir(), 'Library/LaunchAgents');
 export const plistPath = (): string => join(launchdDir(), `${LABEL}.plist`);
+/** Out-of-process tests (the CLI, e2e) set EZAI_LAUNCHD_DRYRUN=1: the entry points then pass `dryLaunchctl`. */
 export const launchdDryRun = (): boolean => process.env.EZAI_LAUNCHD_DRYRUN === '1';
 export const systemdDir = (): string =>
   process.env.EZAI_SYSTEMD_DIR ?? join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'systemd/user');
@@ -122,15 +123,13 @@ WantedBy=default.target
 `;
 }
 
-/** What a dry run would have asked launchctl, for the tests. */
-export const launchctlDryRun: string[][] = [];
-async function launchctl(args: string[]): Promise<string> {
-  if (launchdDryRun()) {
-    launchctlDryRun.push(args);
-    return '';
-  }
-  return (await run('launchctl', args)).stdout;
-}
+/** Runs launchctl with these arguments and gives its stdout. */
+export type Launchctl = (args: string[]) => Promise<string>;
+export const realLaunchctl: Launchctl = async (args) => (await run('launchctl', args)).stdout;
+/** Calls nothing; `launchdJob` reads its empty answer as "not loaded". */
+export const dryLaunchctl: Launchctl = async () => '';
+/** The real launchctl, or the dry one when EZAI_LAUNCHD_DRYRUN asks for it. */
+export const defaultLaunchctl = (): Launchctl => (launchdDryRun() ? dryLaunchctl : realLaunchctl);
 async function systemctl(args: string[]): Promise<string> {
   try {
     return (await run('systemctl', ['--user', ...args])).stdout;
@@ -142,7 +141,7 @@ async function systemctl(args: string[]): Promise<string> {
 }
 
 /** Writes the plist; with `load` (the CLI) it also (re)loads the job, which starts ezAI now. */
-export async function launchdInstall({ load }: { load: boolean }): Promise<void> {
+export async function launchdInstall({ load, launchctl = realLaunchctl }: { load: boolean; launchctl?: Launchctl }): Promise<void> {
   mkdirSync(join(ezaiHome(), 'logs'), { recursive: true, mode: 0o700 });
   mkdirSync(launchdDir(), { recursive: true });
   writeFileSync(plistPath(), launchdPlist(), { mode: 0o644 });
@@ -158,7 +157,13 @@ export async function launchdInstall({ load }: { load: boolean }): Promise<void>
 }
 
 /** Removes the plist; with `unload` it also takes the job out of launchd, which stops a daemon running under it. */
-export async function launchdUninstall({ unload }: { unload: boolean }): Promise<boolean> {
+export async function launchdUninstall({
+  unload,
+  launchctl = realLaunchctl,
+}: {
+  unload: boolean;
+  launchctl?: Launchctl;
+}): Promise<boolean> {
   if (unload) {
     try {
       await launchctl(['bootout', `${domain()}/${LABEL}`]);
@@ -170,10 +175,10 @@ export async function launchdUninstall({ unload }: { unload: boolean }): Promise
 }
 
 /** What launchd says about the job, null when it is not loaded (or in a dry run). */
-export async function launchdJob(): Promise<{ state?: string; pid?: string } | null> {
-  if (launchdDryRun()) return null;
+export async function launchdJob(launchctl: Launchctl = realLaunchctl): Promise<{ state?: string; pid?: string } | null> {
   try {
     const out = await launchctl(['print', `${domain()}/${LABEL}`]);
+    if (!out) return null;
     return { state: /state = (\S+)/.exec(out)?.[1], pid: /\bpid = (\d+)/.exec(out)?.[1] };
   } catch {
     return null;
@@ -221,12 +226,17 @@ export async function startupState(manager = startupManager(), env: NodeJS.Proce
 }
 
 /** Turning it off while ezAI runs as that service only unregisters it for the next login: the running daemon is left alone. */
-export async function setAtLogin(on: boolean, manager = startupManager(), env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function setAtLogin(
+  on: boolean,
+  manager = startupManager(),
+  env: NodeJS.ProcessEnv = process.env,
+  launchctl: Launchctl = realLaunchctl,
+): Promise<void> {
   if (!manager) throw new Error('starting at login is not available on this system');
   const service = runningAs(env) === manager;
   if (manager === 'launchd') {
-    if (on) await launchdInstall({ load: false });
-    else await launchdUninstall({ unload: !service });
+    if (on) await launchdInstall({ load: false, launchctl });
+    else await launchdUninstall({ unload: !service, launchctl });
   } else if (on) await systemdEnable();
   else await systemdDisable({ keepFile: service });
 }

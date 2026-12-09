@@ -66,7 +66,8 @@ export interface StartedServer {
   close(): Promise<void>;
 }
 
-const AUTH_TIMEOUT_MS = 5000;
+/** How long a new socket may take to send its auth frame. */
+export const AUTH_TIMEOUT_MS = 5000;
 /** Wrong tokens from one address within `AUTH_WINDOW_MS` before further attempts are refused unseen. */
 const AUTH_MAX_FAILURES = 5;
 const AUTH_WINDOW_MS = 60_000;
@@ -95,6 +96,8 @@ export function startServer(
     mainToken: () => string;
     extraTokens?: TokenResolver;
     webRoot?: string;
+    /** See AUTH_TIMEOUT_MS; tests shorten it. */
+    authTimeoutMs?: number;
   },
 ): Promise<StartedServer> {
   const webRoot = opts.webRoot ?? WEB_ROOT;
@@ -282,7 +285,7 @@ export function startServer(
     };
     const authTimer = setTimeout(() => {
       if (!client) ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'auth timeout');
-    }, AUTH_TIMEOUT_MS);
+    }, opts.authTimeoutMs ?? AUTH_TIMEOUT_MS);
 
     /** Set while the token of the auth frame is being checked: frames sent right behind it wait for the outcome. */
     let authenticating: Promise<unknown> | null = null;

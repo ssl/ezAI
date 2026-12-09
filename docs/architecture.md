@@ -20,7 +20,7 @@ One daemon runs per ezAI home. Before it opens the database a daemon takes `~/.e
 
 Chat sessions run inside the daemon and have no tools that could be half done. A chat on Ollama or an API account is one streaming request per turn, with the whole history in it (`ollama-chat-runtime.ts`, `api-chat-runtime.ts`). A chat on a Claude subscription runs Claude Code through the Agent SDK with no tools, settings, MCP servers or skills, in `~/.ezai/chat`; that process stays in the daemon for 15 idle minutes like a code session's, so a daemon restart cuts its turn off and continues it on the same Claude session. ChatGPT and Google accounts have no chat: neither client can run a turn without tools.
 
-Code sessions on API accounts use the engines that already exist: Anthropic-compatible endpoints run Claude Code with the account's base URL and key, OpenAI-compatible ones run Codex with a custom model provider in the account's own `CODEX_HOME/config.toml`. The key is in the environment of that session's engine only, which the host asks the daemon for on every turn.
+Code sessions on API accounts use the engines that already exist: Anthropic-compatible endpoints run Claude Code with the account's base URL and key, OpenAI-compatible ones that speak the Responses API run Codex with a custom model provider in the account's own `CODEX_HOME/config.toml`; those that only speak Chat Completions (`wireApi: 'chat'`) have no code sessions (`lib/capabilities.ts`). The key is in the environment of that session's engine only, which the host asks the daemon for on every turn.
 
 `EZAI_SESSION_HOSTS=0` switches session hosts off: code sessions then run inside the daemon as well, and a restart cuts their turns off (see "When a turn is cut off").
 
@@ -78,8 +78,12 @@ A turn that is cut off again while it is being continued is not continued a seco
 | --- | --- |
 | `~/.ezai/daemon.lock` | pid, start time and a random id of the daemon that runs on this home |
 | `~/.ezai/desktop-opened` | when the supervisor of a login opened the desktop app; removed when it is stopped by a signal |
-| `~/.ezai/hosts/*.sock` | the socket of a session host |
-| `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events; read once by the next daemon and removed |
+| `~/.ezai/hosts/*.sock` | the socket of a session host; in `$TMPDIR/ezh-<hash>/` (or `/tmp/ezh-<hash>/`) instead when the path is too long for a socket |
+| `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events, next to its socket; read once by the next daemon and removed |
+| `~/.ezai/chat/` | the folder Claude chats run in |
+| `~/.ezai/secrets.json` | the secret store on Linux, and on macOS with `EZAI_SECRETS=file`; mode 600 |
+| `~/.ezai/<type>-<id>/` | the config dir of a ChatGPT, Google or API account; for Codex its `config.toml` |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |
 | `~/.ezai/open-*.html` | the page `ezai open` hands the browser, which redirects to the app with the token; removed after 10 seconds |
+| `~/.agents/skills/` | the shared skills folder (`skills` in `EZAI_HOME` when that is set, or `EZAI_SKILLS_DIR`) |
 | `~/.ezai/skills-staged/<name>` | a skill installed from skills.sh or GitHub that was never turned on; moved into the skills folder when it is |

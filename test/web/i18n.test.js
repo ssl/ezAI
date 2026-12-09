@@ -108,7 +108,6 @@ const DYNAMIC = [
   'accounts.what.', // ProfileType
   'accounts.client.', // ProfileType
   'accounts.namePlaceholder.', // ProfileType
-  'accounts.signInHint.', // ProfileType
   'accounts.confirmRemove.', // ProfileType
   'accounts.api.protocols.', // ApiProtocol
   ...['installed', 'notInstalled', 'running', 'notRunning'].map((state) => `accounts.${state}`), // accounts.js: statusKey()

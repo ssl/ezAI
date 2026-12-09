@@ -92,6 +92,8 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
     const has = (m: string) => text.includes(`[${m}]`);
     if (has('429key')) return json(res, 429, errorBody(protocol, 'rate_limit_error', `Rate limit reached for key ${key ?? 'none'}`));
     if (has('429')) return json(res, 429, errorBody(protocol, 'rate_limit_error', 'Rate limit reached for requests'));
+    if (has('404')) return json(res, 404, errorBody(protocol, 'not_found_error', `model: ${String(body.model)}`));
+    if (has('503')) return json(res, 503, errorBody(protocol, 'overloaded_error', 'Overloaded'));
     if (has('402')) return json(res, 402, errorBody(protocol, 'billing_error', 'Payment required', 'insufficient_quota'));
     if (has('credit'))
       return json(res, 400, errorBody(protocol, 'invalid_request_error', 'Your credit balance is too low to access the API'));

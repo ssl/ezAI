@@ -23,7 +23,9 @@ async function send(page: Page, prompt: string) {
 test('memory: create a block from the empty page, a session gets it; off and scoped to another account it does not', async ({ page }) => {
   await page.goto('/#/memory');
   await expect(page.locator('[data-part="page-empty"][data-empty="memory"]')).toBeVisible();
-  await page.locator('[data-part="memory-empty-new"]').click();
+  // the head holds the page's action; the empty state does not repeat it
+  await expect(page.locator('[data-part="page-empty"][data-empty="memory"] button')).toHaveCount(0);
+  await page.locator('[data-part="memory-new"]').click();
   await expect(page.locator('[data-part="memory-title-input"]')).toHaveValue('');
   await expect(page.locator('[data-part="memory-enabled-input"]')).toBeChecked();
   await page.locator('[data-part="memory-title-input"]').fill('Commits');

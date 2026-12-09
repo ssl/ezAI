@@ -269,6 +269,24 @@ for (const protocol of ['anthropic', 'openai'] as const) {
     assert.equal(rec.messages.length, 1, 'the text shown before the error is kept');
   });
 
+  test(`${protocol}: an unknown model is bad_request, a provider that is down unavailable, neither internal`, async () => {
+    for (const [marker, code] of [
+      ['404', 'bad_request'],
+      ['503', 'unavailable'],
+    ] as const) {
+      const { sink } = recorder();
+      const rt = new ApiChatRuntime(async () => target(protocol));
+      await assert.rejects(
+        rt.run(input([msg('user', text(`go [${marker}]`))]), sink, new AbortController().signal),
+        (e: Error & { code?: string }) => {
+          assert.equal(e.code, code, marker);
+          assert.match(e.message, new RegExp(`^${marker} `));
+          return true;
+        },
+      );
+    }
+  });
+
   test(`${protocol}: a wrong key is refused as unavailable, without the key in the message`, async () => {
     const wrong = 'sk-wrong-WRONGWRONGWRONG';
     const { sink } = recorder();

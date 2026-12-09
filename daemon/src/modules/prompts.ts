@@ -1,6 +1,6 @@
 // Saved prompts: text the user calls with /name in any session. The app puts the text in the message before sending, so every
 // engine gets it as a plain message; the daemon only stores them.
-import type { MemoryScope, SavedPrompt } from '../../../protocol/index.ts';
+import type { AccountScope, SavedPrompt } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
@@ -35,7 +35,7 @@ interface Fields {
   name: string;
   description?: string;
   text: string;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 
 export const promptsModule: Module = {

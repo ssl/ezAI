@@ -18,8 +18,7 @@
     "description": "Beschrijving",
     "descriptionPlaceholder": "Staat naast /naam in de lijst",
     "text": "Tekst",
-    "textHint": "$ARGUMENTS krijgt de tekst na de naam.",
+    "textHint": "$ARGUMENTS: de tekst na de naam",
     "textPlaceholder": "bijv. Controleer $ARGUMENTS op bugs en ontbrekende tests."
-  },
-  "lead": "Tekst die je stuurt met /naam."
+  }
 }

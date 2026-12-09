@@ -1,5 +1,5 @@
 import { hasEffort, takesImages } from '../../core/accounts-data.js';
-import { readMessageDraft, writeMessageDraft } from '../../core/drafts.js';
+import { pushPromptHistory, readMessageDraft, readPromptHistory, writeMessageDraft } from '../../core/drafts.js';
 import { elapsed } from '../../core/format.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
@@ -191,7 +191,7 @@ export function createComposer({
     const text = ta.value.trim();
     if (!text && !extras.hasImages()) return;
     const sent = extras.takeImages();
-    if (text) pushHist(text);
+    if (text) pushPromptHistory(text);
     hpos = -1;
     ta.value = '';
     if (draftKey) writeMessageDraft(draftKey, '');
@@ -209,25 +209,6 @@ export function createComposer({
     autosize();
     refreshSend();
   });
-  const HIST_KEY = 'ez.prompt-history';
-  /** @returns {string[]} */
-  const loadHist = () => {
-    try {
-      return JSON.parse(localStorage.getItem(HIST_KEY) ?? '[]');
-    } catch {
-      return [];
-    }
-  };
-  /** @param {string} text */
-  const pushHist = (text) => {
-    try {
-      const l = loadHist().filter((x) => x !== text);
-      l.push(text);
-      localStorage.setItem(HIST_KEY, JSON.stringify(l.slice(-50)));
-    } catch {
-      /* private mode */
-    }
-  };
   let hpos = -1,
     draft = '';
   ta.addEventListener('input', () => {
@@ -246,7 +227,7 @@ export function createComposer({
       return;
     }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-      const hist = loadHist();
+      const hist = readPromptHistory();
       const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0,
         atEnd = ta.selectionStart === ta.value.length;
       if (e.key === 'ArrowUp' && (atStart || hpos >= 0) && hist.length && hpos < hist.length - 1) {

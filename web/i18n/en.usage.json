@@ -43,6 +43,5 @@
     "noModels": "No local model loaded.",
     "cpuSub": "{cores} cores, load {load}",
     "memSub": "{used} of {total} in use, ezAI itself {daemon}"
-  },
-  "lead": "Tokens as the providers report them."
+  }
 }

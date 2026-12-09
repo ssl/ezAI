@@ -22,7 +22,9 @@ test('skills: create one from the empty page, a Claude session lists it under /;
   await page.goto('/#/skills');
   await expect(page.locator('[data-part="page-empty"][data-empty="skills"]')).toBeVisible();
   await expect(page.locator('[data-part="page-head"] h1')).toHaveText('Skills');
-  await page.locator('[data-part="skills-empty-new"]').click();
+  // the head holds the page's action; the empty state does not repeat it
+  await expect(page.locator('[data-part="page-empty"][data-empty="skills"] button')).toHaveCount(0);
+  await page.locator('[data-part="skills-new"]').click();
   await page.locator('[data-part="skill-name-input"]').fill('release-notes');
   await page.locator('[data-part="skill-description-input"]').fill('Use when asked for release notes');
   await page.locator('[data-part="skill-instructions-input"]').fill('Group the changes by area.');

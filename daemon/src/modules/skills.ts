@@ -1,6 +1,6 @@
 // Skills: the folders in ezAI's skills folder (one per skill, with a SKILL.md). The folder holds the skills themselves, the
 // database only whether each is on and for which accounts. Claude Code and Codex find them through links in each account's
-// config dir (profiles.configDirFor syncs them); the other engines have no skills.
+// config dir (profiles.syncSkills makes them); the other engines have no skills.
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -10,20 +10,20 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
-import type { MemoryScope, Skill, SkillDetail, SkillPreview } from '../../../protocol/index.ts';
+import { basename, dirname, join } from 'node:path';
+import type { AccountScope, Skill, SkillDetail, SkillPreview } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { skillsDir, stagedSkillsDir } from '../core/config.ts';
 import { migrate, rows } from '../core/db.ts';
 import { parseFrontmatter, skillMarkdown } from '../lib/frontmatter.ts';
+import { realOr, writeAtomic } from '../lib/fs.ts';
 import { isWithin } from '../lib/paths.ts';
 import {
   downloadSkill,
@@ -40,7 +40,7 @@ import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } f
 import { resolveCwd } from './sessions/cwd.ts';
 
 export interface SkillsService {
-  /** Links the skills of these accounts (they share the dir) into a config dir and takes the others out. */
+  /** Links the skills of these accounts (they share the dir) into a config dir and takes the others out; no file work when that set did not change. */
   sync(configDir: string, profileIds: string[]): void;
   /** Changes when the skills of an account change: part of a warm process's key. Null when there are none. */
   keyFor(profileId: string): string | null;
@@ -68,8 +68,17 @@ interface Found {
   mtime: Date;
 }
 
-/** The skill folders, by name: a folder (or a link to one) with a SKILL.md, not hidden. */
-export function scanSkills(dir: string): Found[] {
+interface SeenText {
+  mtimeMs: number;
+  size: number;
+  text: string;
+}
+
+/**
+ * The skill folders, by name: a folder (or a link to one) with a SKILL.md, not hidden. A SKILL.md whose size and mtime are in
+ * `seen` is not read again; `next` gets every one found.
+ */
+export function scanSkills(dir: string, seen?: Map<string, SeenText>, next?: Map<string, SeenText>): Found[] {
   let names: string[] = [];
   try {
     names = readdirSync(dir);
@@ -85,7 +94,11 @@ export function scanSkills(dir: string): Found[] {
       if (!statSync(folder).isDirectory()) continue;
       const st = statSync(file);
       if (!st.isFile()) continue;
-      out.push({ id, folder, file, text: readFileSync(file, 'utf8').slice(0, SKILL_LIMITS.text * 2), mtime: st.mtime });
+      const was = seen?.get(file);
+      const text =
+        was && was.mtimeMs === st.mtimeMs && was.size === st.size ? was.text : readFileSync(file, 'utf8').slice(0, SKILL_LIMITS.text * 2);
+      next?.set(file, { mtimeMs: st.mtimeMs, size: st.size, text });
+      out.push({ id, folder, file, text, mtime: st.mtime });
     } catch {
       /* not a skill */
     }
@@ -130,7 +143,8 @@ function copySkill(from: string, to: string): void {
     }
   };
   walk('', 0);
-  const tmp = `${to}.${process.pid}.tmp`;
+  // hidden, so a scan never lists it as a skill
+  const tmp = join(dirname(to), `.${basename(to)}.${process.pid}.tmp`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   try {
@@ -145,32 +159,26 @@ function copySkill(from: string, to: string): void {
   }
 }
 
-function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
-}
-
 interface CreateParams {
   name: string;
   description: string;
   instructions?: string;
   enabled?: boolean;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 interface ImportParams {
   path: string;
   enabled?: boolean;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 interface InstallParams extends WhichSkill {
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 interface UpdateParams {
   id: string;
   text?: string;
   enabled?: boolean;
-  scope?: MemoryScope;
+  scope?: AccountScope;
 }
 
 export const skillsModule: Module = {
@@ -195,11 +203,16 @@ export const skillsModule: Module = {
         updatedAt: f.mtime.toISOString(),
       };
     };
+    // a turn asks for the keys of its account: an unchanged SKILL.md is not read again
+    let texts = new Map<string, SeenText>();
     /** The shared folder's skills, then the staged ones (always off) that no shared skill shadows. */
     const found = () => {
-      const shared = scanSkills(skillsDir());
+      const next = new Map<string, SeenText>();
+      const shared = scanSkills(skillsDir(), texts, next);
       const names = new Set(shared.map((f) => f.id));
-      return [...shared, ...scanSkills(stagedSkillsDir()).filter((f) => !names.has(f.id))];
+      const out = [...shared, ...scanSkills(stagedSkillsDir(), texts, next).filter((f) => !names.has(f.id))];
+      texts = next;
+      return out;
     };
     const staged = (f: Found) => f.folder === join(stagedSkillsDir(), f.id);
     const all = (): Skill[] => {
@@ -214,13 +227,16 @@ export const skillsModule: Module = {
     };
     const one = (id: string): Skill => toSkill(mustFind(id), settings().get(id));
 
+    /** What each config dir was last linked to. */
+    const linkedSets = new Map<string, string>();
     /** Every account's config dir gets the new set at once, so Claude Code outside ezAI sees it too. */
     const resync = () => {
       const profiles = app.services.profiles;
       if (!profiles) return;
+      linkedSets.clear();
       for (const p of profiles.list()) {
         try {
-          profiles.configDirFor(p.id);
+          profiles.syncSkills(p.id);
         } catch (e) {
           app.log.warn(`skills: could not update the skills of ${p.id}: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -232,7 +248,7 @@ export const skillsModule: Module = {
     };
     forgetRemovedAccounts(app, 'skill_settings', changed);
 
-    const saveSettings = (id: string, enabled: boolean | undefined, scope: MemoryScope | undefined) => {
+    const saveSettings = (id: string, enabled: boolean | undefined, scope: AccountScope | undefined) => {
       const cur = settings().get(id);
       const sc = checkScope(app, scope) ?? cur?.scope ?? JSON.stringify('all');
       const en = enabled ?? (cur ? !!cur.enabled : true);
@@ -259,7 +275,11 @@ export const skillsModule: Module = {
     const svc: SkillsService = {
       sync(configDir, profileIds) {
         const s = settings();
-        syncGlobalSkills(skillsDir(), configDir, (name) => profileIds.some((id) => applies(s.get(name), id)));
+        const wanted = (name: string) => profileIds.some((id) => applies(s.get(name), id));
+        const set = JSON.stringify(scanSkills(skillsDir(), texts, texts).flatMap((f) => (wanted(f.id) ? [f.id] : [])));
+        if (linkedSets.get(configDir) === set) return;
+        syncGlobalSkills(skillsDir(), configDir, wanted);
+        linkedSets.set(configDir, set);
       },
       keyFor(profileId) {
         const s = settings();
@@ -279,7 +299,7 @@ export const skillsModule: Module = {
     };
     app.services.skills = svc;
 
-    const id = S.str({ minLength: 1, maxLength: 255 });
+    const id = S.str({ minLength: 1, maxLength: SKILL_LIMITS.name });
 
     app.op('skills.list', { scope: 'sessions', handler: () => ({ dir: skillsDir(), skills: all() }) });
 
@@ -415,6 +435,7 @@ export const skillsModule: Module = {
       audit: (p: UpdateParams) => `update skill ${p.id}`,
       handler: (p: UpdateParams) => {
         const f = mustFind(p.id);
+        checkScope(app, p.scope);
         if (p.text !== undefined) {
           if (!p.text.trim()) throw new ProtoErr('bad_request', 'text: empty');
           writeAtomic(f.file, p.text);
@@ -456,14 +477,6 @@ function moveFolder(from: string, to: string): void {
     if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
     cpSync(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
     rmSync(from, { recursive: true, force: true });
-  }
-}
-
-function realOr(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
   }
 }
 

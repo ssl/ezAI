@@ -148,8 +148,12 @@ export function sdkMcpServers(list: McpLaunch[]): Record<string, McpServerConfig
 }
 
 /** One long-lived Claude Code process for one ezAI session (streaming input). */
+/** How long an interrupted turn may take to end with its result before the process is given up on. */
+export const INTERRUPT_GRACE_MS = 5000;
+
 class ClaudeProcess {
   readonly key: string;
+  interruptGraceMs = INTERRUPT_GRACE_MS;
   private q: SdkQuery;
   private queue: InputQueue;
   private cur: Turn | null = null;
@@ -321,7 +325,7 @@ class ClaudeProcess {
             t.resolve();
             this.close();
           }
-        }, 5000);
+        }, this.interruptGraceMs);
       };
       this.cur = t;
       signal.addEventListener('abort', onAbort, { once: true });
@@ -694,9 +698,12 @@ export class ClaudeRuntime implements Runtime {
   /** Settings changed while a session's process was still starting; the turn applies them once it is up. */
   private launching = new Map<string, LiveSettings>();
   private loadQuery: () => Promise<QueryFn>;
+  private interruptGraceMs: number;
 
-  constructor(loadQuery: () => Promise<QueryFn> = sdkQuery) {
+  /** `interruptGraceMs`: see INTERRUPT_GRACE_MS; tests shorten it. */
+  constructor(loadQuery: () => Promise<QueryFn> = sdkQuery, { interruptGraceMs = INTERRUPT_GRACE_MS } = {}) {
     this.loadQuery = loadQuery;
+    this.interruptGraceMs = interruptGraceMs;
   }
 
   private async launch(input: TurnInput, host: SessionHost, onClosed: (p: ClaudeProcess) => void): Promise<[ClaudeProcess, TurnInput]> {
@@ -704,6 +711,7 @@ export class ClaudeRuntime implements Runtime {
     this.launching.set(input.sid, late);
     try {
       const p = await ClaudeProcess.launch(input, host, onClosed, this.loadQuery);
+      p.interruptGraceMs = this.interruptGraceMs;
       return [p, { ...input, ...late }];
     } finally {
       if (this.launching.get(input.sid) === late) this.launching.delete(input.sid);

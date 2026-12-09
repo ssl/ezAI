@@ -81,6 +81,17 @@ class FakeNode {
     this.childNodes = [];
     this.append(...nodes);
   }
+  /**
+   * @param {FakeNode} node
+   * @param {FakeNode | null} ref
+   */
+  insertBefore(node, ref) {
+    node.remove();
+    node.parentNode = this;
+    const at = ref ? this.childNodes.indexOf(ref) : -1;
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, node);
+    return node;
+  }
   remove() {
     const parent = this.parentNode;
     if (parent) parent.childNodes = parent.childNodes.filter((n) => n !== this);

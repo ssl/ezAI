@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { SessionMessage } from '../../protocol/index.ts';
+import { ClaudeRuntime } from '../src/sessions/claude-runtime.ts';
 import { connect, must, partText, startTestDaemon, type TestClient, type TestDaemon } from './helpers.ts';
 
 const bin = mkdtempSync(join(tmpdir(), 'ezai-stubs-'));
@@ -30,13 +31,17 @@ process.env.EZAI_CLAUDE_BIN = executable('claude', 'exec cat >/dev/null');
 let td: TestDaemon;
 let c: TestClient;
 before(async () => {
-  td = await startTestDaemon((cfg) => {
-    cfg.profiles.push(
-      { id: 'gpt', label: 'GPT', type: 'chatgpt', color: 1, linked: true },
-      { id: 'goo', label: 'Google', type: 'google', color: 3, linked: true },
-      { id: 'cl', label: 'Claude', type: 'claude', color: 2, secretRef: 'keychain:ezai/agent-faults-cl' },
-    );
-  });
+  td = await startTestDaemon(
+    (cfg) => {
+      cfg.profiles.push(
+        { id: 'gpt', label: 'GPT', type: 'chatgpt', color: 1, linked: true },
+        { id: 'goo', label: 'Google', type: 'google', color: 3, linked: true },
+        { id: 'cl', label: 'Claude', type: 'claude', color: 2, secretRef: 'keychain:ezai/agent-faults-cl' },
+      );
+      // the stand-in never ends an interrupted turn: give up on it at once instead of after INTERRUPT_GRACE_MS
+    },
+    { engines: { claudeCode: () => new ClaudeRuntime(undefined, { interruptGraceMs: 50 }) } },
+  );
   await td.app.secrets.set('keychain:ezai/agent-faults-cl', 'dummy');
   c = await connect(td);
 });

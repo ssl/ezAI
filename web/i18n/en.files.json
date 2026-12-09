@@ -10,7 +10,6 @@
   "dirty": "Unsaved changes",
   "empty": "This folder is empty.",
   "noRoots": "No file roots are configured.",
-  "selectFile": "Select a file to view or edit it.",
   "promptNewFile": "Name of the new file",
   "promptNewFolder": "Name of the new folder",
   "promptRename": "New name",

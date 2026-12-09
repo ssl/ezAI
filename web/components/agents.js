@@ -1,12 +1,11 @@
 // Route /agents: named workers that take jobs.
 
 import { AGENT_MODES } from '../core/constants.js';
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
-import { emptyState, iconAction, joinMeta, listRow, pageShell, primaryAction, rowList, shortPath } from '../core/page.js';
+import { emptyState, iconAction, joinMeta, listRow, pageError, pageShell, primaryAction, rowList, shortPath } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, fieldRow, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field, fieldRow } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
 import { runFields } from './run-fields.js';
 
@@ -35,13 +34,12 @@ export function agentsView(_params, outlet, ctx) {
   /** @type {Map<string, { box: HTMLDivElement, note: HTMLInputElement }>} job id -> the "send back" row */
   const sendBacks = new Map();
 
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'agents-error' });
+  const err = pageError();
   const reviewBox = h('section', { 'data-part': 'page-section', 'data-section': 'review', hidden: true });
   const agentsBox = rowList('agents-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'agents',
     title: t('nav.agents'),
-    lead: t('agents.lead'),
     actions: [primaryAction('agent-add', t('agents.add'), () => openForm(null))],
   });
   page.append(err, reviewBox, h('section', { 'data-part': 'page-section', 'data-section': 'agents' }, agentsBox));
@@ -272,12 +270,7 @@ export function agentsView(_params, outlet, ctx) {
   function renderAgents() {
     if (!loaded) return; // "no agents yet" is only true once the daemon has said so
     if (!agents.length) {
-      agentsBox.replaceChildren(
-        emptyState(t('agents.empty'), {
-          key: 'agents',
-          action: { part: 'agent-empty-new', label: t('agents.add'), onclick: () => openForm(null) },
-        }),
-      );
+      agentsBox.replaceChildren(emptyState(t('agents.empty'), { key: 'agents' }));
       return;
     }
     keepFocus(agentsBox, 'data-agent', drawAgents);
@@ -435,61 +428,34 @@ export function agentsView(_params, outlet, ctx) {
       options: AGENT_MODES.map((m) => ({ value: m, label: t(`agents.modes.${m}`) })),
     });
     mode.value = a?.permissionMode ?? 'accept-edits';
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'agent-form-error' });
-    const save = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'agent-save' },
-      t(a ? 'common.save' : 'agents.create'),
-    );
-    const del = a
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'agent-delete',
-            onclick: async () => {
-              if (
-                !(await confirmDialog({
-                  title: t('agents.deleteTitle'),
-                  message: t('agents.confirmDelete', { name: a.name }),
-                  confirmLabel: t('agents.delete'),
-                  danger: true,
-                }))
-              )
-                return;
-              try {
-                await client.request('agents.delete', { id: a.id });
-                sheet.close();
-                await reload();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('agents.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: a ? t('agents.editTitle') : t('agents.newTitle'),
+    editSheet({
       part: 'agent',
-      formPart: 'agent-form',
-      guard: () => guard(),
+      title: a ? t('agents.editTitle') : t('agents.newTitle'),
+      saveLabel: t(a ? 'common.save' : 'agents.create'),
       body: [
         fieldRow(field(t('agents.f.name'), name), field(t('agents.f.role'), role)),
         field(t('agents.f.instructions'), instructions),
         fieldRow(field(t('agents.f.profile'), run.profile), field(t('agents.f.model'), run.model)),
-        field(t('agents.f.permissionMode'), mode, { hint: t('agents.f.modeNote') }),
+        field(t('agents.f.permissionMode'), mode),
         field(t('agents.f.cwd'), cwd),
-        ferr,
       ],
-      foot: sheetFoot({ remove: del, cancelPart: 'agent-cancel', save, onCancel: () => sheet.close() }),
+      remove: a
+        ? {
+            label: t('agents.delete'),
+            run: () =>
+              confirmRemove({
+                title: t('agents.deleteTitle'),
+                message: t('agents.confirmDelete', { name: a.name }),
+                label: t('agents.delete'),
+                request: () => client.request('agents.delete', { id: a.id }),
+              }),
+          }
+        : undefined,
+      extraState: () => run.picked(),
       // the list is redrawn while the sheet is open, which replaces the button that opened it
-      onClose: () => (a ? controlIn(agentsBox, 'data-agent', a.id, 'agent-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
+      refocus: () => (a ? controlIn(agentsBox, 'data-agent', a.id, 'agent-edit') : null),
+      done: reload,
+      submit: () => {
         const body = {
           name: name.value.trim(),
           role: role.value.trim(),
@@ -498,19 +464,9 @@ export function agentsView(_params, outlet, ctx) {
           cwd: cwd.value.trim(),
           permissionMode: mode.value,
         };
-        save.disabled = true;
-        try {
-          if (a) await client.request('agents.update', { id: a.id, ...body });
-          else await client.request('agents.create', body);
-          sheet.close();
-          await reload();
-        } catch (er) {
-          save.disabled = false;
-          ferr.textContent = errText(er);
-        }
+        return a ? client.request('agents.update', { id: a.id, ...body }) : client.request('agents.create', body);
       },
     });
-    guard = dirtyGuard(sheet.body, () => run.picked());
   }
 
   let pending = 0,

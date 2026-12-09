@@ -1,0 +1,282 @@
+// API accounts: their settings, the provider's model list (fetched and cached), the env their engine runs with, and the ops
+// that only concern them.
+import { API_PRESET_IDS, type ApiProbeResult, type ApiSettings, type CodexWireApi, type ModelOption } from '../../../../protocol/index.ts';
+import { S, type Schema } from '../../../../protocol/schema.ts';
+import { type App, ProtoErr } from '../../core/app.ts';
+import type { ProfileConfig } from '../../core/config.ts';
+import { migrate, row } from '../../core/db.ts';
+import { type ApiModelInfo, fetchApiModels } from '../../lib/api-models.ts';
+import {
+  API_PRESETS,
+  type ApiInput,
+  type ApiTarget,
+  normalizeBaseUrl,
+  presetOf,
+  publicPreset,
+  resolveApiSettings,
+} from '../../lib/api-presets.ts';
+import { kindsOf } from '../../lib/capabilities.ts';
+import { CODEX_KEY_ENV, codexLabel, writeCodexConfig } from '../../lib/codex-config.ts';
+import { errText } from '../../lib/errors.ts';
+import { isRecord, num, str } from '../../lib/guards.ts';
+import { assertModelServer } from '../../lib/model-server.ts';
+
+const API_MODELS_TTL_MS = 10 * 60_000;
+export const URL_MAX = 2048;
+export const WIRE_APIS = ['responses', 'chat'] as const satisfies readonly CodexWireApi[];
+/** Model ids added by hand to an api profile. */
+export const MODELS_SCHEMA: Schema = { type: 'array', items: S.str({ minLength: 1, maxLength: 200 }), maxItems: 200, optional: true };
+/** The params that pick a provider and its endpoints (profiles.addApi, profiles.probeApi). */
+export const API_FIELDS: Record<string, Schema> = {
+  preset: S.str({ enum: API_PRESET_IDS }),
+  baseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
+  protocol: S.optStr({ enum: ['anthropic', 'openai'] }),
+  codeBaseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
+  wireApi: S.optStr({ enum: WIRE_APIS }),
+};
+export function cleanModels(models: string[]): string[] {
+  return [...new Set(models.map((m) => m.trim()).filter(Boolean))];
+}
+
+/** The non-secret settings of an api profile as a client sees them. */
+export function apiSettingsOf(p: ProfileConfig): Omit<ApiSettings, 'keyStored'> {
+  const def = presetOf(p.preset ?? 'custom');
+  return {
+    preset: def.id,
+    protocol: p.protocol ?? def.protocol,
+    baseUrl: p.baseUrl ?? def.baseUrl,
+    codeProtocol: p.codeProtocol ?? def.codeProtocol,
+    codeBaseUrl: p.codeBaseUrl ?? def.codeBaseUrl,
+    ...((p.codeProtocol ?? def.codeProtocol) === 'openai' ? { wireApi: p.wireApi ?? def.wireApi ?? 'responses' } : {}),
+    models: p.models ?? [],
+  };
+}
+
+/** Claude Code on a provider other than Anthropic gets the model in its env, so a new model needs a new process. */
+export function envNamesModel(p: ProfileConfig): boolean {
+  return p.type === 'api' && p.preset !== 'anthropic' && apiSettingsOf(p).codeProtocol === 'anthropic';
+}
+
+/** A model from the provider's list, with what each kind can do with it. */
+export function apiOption(p: Pick<ProfileConfig, 'preset' | 'codeProtocol' | 'wireApi'>, m: ApiModelInfo): ModelOption {
+  return {
+    id: m.id,
+    label: m.label,
+    profileType: 'api',
+    group: 'Provider',
+    ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+    ...(m.tools !== undefined ? { tools: m.tools } : {}),
+    kinds: kindsOf({ ...p, type: 'api' }, m),
+  };
+}
+
+/** The api_models row read back entry by entry: what is not a model (a damaged row) is left out. */
+function storedApiModels(json: string): ApiModelInfo[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  const out: ApiModelInfo[] = [];
+  for (const m of list) {
+    const id = isRecord(m) ? str(m.id) : undefined;
+    if (!isRecord(m) || !id) continue;
+    const contextWindow = num(m.contextWindow);
+    const maxOutput = num(m.maxOutput);
+    out.push({
+      id,
+      label: str(m.label) ?? id,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxOutput !== undefined ? { maxOutput } : {}),
+      ...(typeof m.tools === 'boolean' ? { tools: m.tools } : {}),
+      ...(typeof m.images === 'boolean' ? { images: m.images } : {}),
+    });
+  }
+  return out;
+}
+
+/** What the API part needs of the profiles service. */
+interface Profiles {
+  get(id: string): ProfileConfig;
+  credentialVersion(id: string): number;
+  configDirFor(id: string): string;
+}
+
+export interface ApiAccounts {
+  /** The stored list and whether it is still fresh; null when none was fetched since the last change of key or URL. */
+  cached(id: string): { models: ApiModelInfo[]; fresh: boolean } | null;
+  /** The chat endpoint without the model's image facts; throws unavailable when a key is needed and none is stored. */
+  target(p: ProfileConfig): Promise<ApiTarget>;
+  /** Fetches and caches; throws the provider's (redacted) error. */
+  fetchModels(id: string): Promise<ApiModelInfo[]>;
+  /** The cached list while fresh, else fetched; on failure the stale one (or null) and the error. */
+  models(id: string, refresh: boolean): Promise<{ models: ApiModelInfo[] | null; error?: string }>;
+  /** Adds what the account's engine (Claude Code or Codex) needs to reach the provider. */
+  env(p: ProfileConfig, env: Record<string, string>, model: string | undefined): Promise<Record<string, string>>;
+}
+
+export function createApiAccounts(app: App, profiles: Profiles): ApiAccounts {
+  migrate(app.db, [
+    {
+      name: 'api_models_001',
+      sql: 'CREATE TABLE api_models (profile_id TEXT PRIMARY KEY, models TEXT NOT NULL, fetched_at TEXT NOT NULL);',
+    },
+  ]);
+  // another key or URL may list other models, and a removed profile must not leave its list behind
+  app.bus.on('profile.credentials', (id: string) => {
+    app.db.prepare('DELETE FROM api_models WHERE profile_id = ?').run(id);
+  });
+  const fetching = new Map<string, Promise<ApiModelInfo[]>>();
+  const apiKey = async (p: ProfileConfig): Promise<string | null> => (p.secretRef ? await app.secrets.get(p.secretRef) : null);
+
+  const api: ApiAccounts = {
+    cached(id) {
+      const r = row<{ models: string; fetched_at: string }>(app.db, 'SELECT models, fetched_at FROM api_models WHERE profile_id = ?', id);
+      if (!r) return null;
+      const age = Date.now() - Date.parse(r.fetched_at);
+      return { models: storedApiModels(r.models), fresh: age >= 0 && age < API_MODELS_TTL_MS };
+    },
+    async target(p) {
+      if (p.type !== 'api') throw new ProtoErr('bad_request', `profile ${p.id} is not an API account`);
+      const def = presetOf(p.preset ?? 'custom');
+      const key = await apiKey(p);
+      if (def.needsKey && !key) throw new ProtoErr('unavailable', `no API key stored for profile ${p.id}`);
+      const { protocol, baseUrl } = apiSettingsOf(p);
+      return { protocol, baseUrl, key, auth: protocol === 'openai' ? 'bearer' : def.auth, images: def.images, maxTokens: def.maxTokens };
+    },
+    fetchModels(id) {
+      const running = fetching.get(id);
+      if (running) return running;
+      const version = profiles.credentialVersion(id);
+      const run = (async () => {
+        const models = await fetchApiModels(await api.target(profiles.get(id)));
+        // a key or URL changed meanwhile: this list belongs to the old one
+        if (profiles.credentialVersion(id) === version && app.config.profiles.some((p) => p.id === id))
+          app.db
+            .prepare(
+              'INSERT INTO api_models (profile_id, models, fetched_at) VALUES (?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET models = excluded.models, fetched_at = excluded.fetched_at',
+            )
+            .run(id, JSON.stringify(models), new Date().toISOString());
+        return models;
+      })().finally(() => fetching.delete(id));
+      fetching.set(id, run);
+      return run;
+    },
+    async models(id, refresh) {
+      const cached = api.cached(id);
+      if (cached?.fresh && !refresh) return { models: cached.models };
+      try {
+        return { models: await api.fetchModels(id) };
+      } catch (e) {
+        const error = errText(e);
+        app.log.warn('could not list the models of an API account', { profile: id, error });
+        return { models: cached?.models ?? null, error };
+      }
+    },
+    async env(p, env, model) {
+      const def = presetOf(p.preset ?? 'custom');
+      const key = await apiKey(p);
+      if (def.needsKey && !key) throw new ProtoErr('unavailable', `no API key stored for profile ${p.id}`);
+      const settings = apiSettingsOf(p);
+      await assertModelServer(settings.codeBaseUrl, 'the model server');
+      if (settings.codeProtocol === 'openai') {
+        const dir = profiles.configDirFor(p.id);
+        writeCodexConfig(dir, {
+          label: codexLabel(p.label),
+          baseUrl: settings.codeBaseUrl,
+          wireApi: settings.wireApi ?? 'responses',
+          withKey: !!key,
+        });
+        env.CODEX_HOME = dir;
+        if (key) env[CODEX_KEY_ENV] = key;
+        return env;
+      }
+      env.CLAUDE_CONFIG_DIR = profiles.configDirFor(p.id);
+      env.CLAUDE_AGENT_SDK_CLIENT_APP = `ezai/${app.version}`;
+      env.ANTHROPIC_BASE_URL = settings.codeBaseUrl;
+      env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+      if (def.auth === 'x-api-key' && key) env.ANTHROPIC_API_KEY = key;
+      else {
+        // without a key Claude Code still needs some credential to start
+        env.ANTHROPIC_AUTH_TOKEN = key ?? 'ezai';
+        env.ANTHROPIC_API_KEY = '';
+      }
+      // Claude Code's background calls ask for haiku, which other providers do not have
+      if (envNamesModel(p) && model)
+        for (const k of [
+          'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+          'ANTHROPIC_DEFAULT_SONNET_MODEL',
+          'ANTHROPIC_DEFAULT_OPUS_MODEL',
+          'CLAUDE_CODE_SUBAGENT_MODEL',
+        ])
+          env[k] = model;
+      return env;
+    },
+  };
+  return api;
+}
+
+export interface ApiUpdate {
+  baseUrl?: string;
+  codeBaseUrl?: string;
+  wireApi?: CodexWireApi;
+  models?: string[];
+}
+
+/** The api fields an update would set on `cur`, checked; `changed` when where or how the engine connects changes. */
+export async function apiUpdate(
+  app: App,
+  cur: ProfileConfig,
+  p: ApiUpdate,
+): Promise<{ fields: Pick<ProfileConfig, 'baseUrl' | 'codeBaseUrl' | 'wireApi'>; models?: string[]; changed: boolean }> {
+  const now = apiSettingsOf(cur);
+  const withKey = !!(cur.secretRef && (await app.secrets.has(cur.secretRef)));
+  if (p.wireApi !== undefined && now.codeProtocol !== 'openai')
+    throw new ProtoErr('bad_request', 'the wire API is only for accounts whose code sessions run through Codex');
+  const baseUrl = p.baseUrl !== undefined ? normalizeBaseUrl(now.protocol, p.baseUrl, withKey) : now.baseUrl;
+  const codeBaseUrl =
+    p.codeBaseUrl !== undefined
+      ? normalizeBaseUrl(now.codeProtocol, p.codeBaseUrl, withKey)
+      : p.baseUrl !== undefined && now.codeBaseUrl === now.baseUrl
+        ? normalizeBaseUrl(now.codeProtocol, baseUrl, withKey)
+        : now.codeBaseUrl;
+  const wireApi = p.wireApi ?? now.wireApi;
+  return {
+    fields: { baseUrl, codeBaseUrl, ...(wireApi ? { wireApi } : {}) },
+    ...(p.models !== undefined ? { models: cleanModels(p.models) } : {}),
+    changed: baseUrl !== now.baseUrl || codeBaseUrl !== now.codeBaseUrl || wireApi !== now.wireApi,
+  };
+}
+
+/** profiles.apiPresets and profiles.probeApi. */
+export function registerApiOps(app: App): void {
+  app.op('profiles.apiPresets', { scope: 'sessions', handler: () => API_PRESETS.map(publicPreset) });
+
+  app.op('profiles.probeApi', {
+    scope: 'admin',
+    params: S.obj({ ...API_FIELDS, key: S.optStr({ minLength: 1, maxLength: 4096 }) }),
+    audit: (p: { preset: string }) => `list models of ${p.preset}`,
+    // no stored key here: it would go to whatever URL the caller names
+    handler: async (p: ApiInput & { key?: string }): Promise<ApiProbeResult> => {
+      const key = p.key ?? null;
+      const settings = resolveApiSettings(p, key !== null);
+      const def = presetOf(settings.preset);
+      const target: ApiTarget = {
+        protocol: settings.protocol,
+        baseUrl: settings.baseUrl,
+        key,
+        auth: settings.protocol === 'openai' ? 'bearer' : def.auth,
+        images: def.images,
+        maxTokens: def.maxTokens,
+      };
+      try {
+        const models = await fetchApiModels(target);
+        return { ok: true, models: models.map((m) => apiOption(settings, m)) };
+      } catch (e) {
+        return { ok: false, models: [], error: errText(e) };
+      }
+    },
+  });
+}

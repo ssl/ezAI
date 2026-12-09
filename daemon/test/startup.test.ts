@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { forgetDesktopOpened, openDesktopAtLogin } from '../src/lib/desktop.ts';
 import { PACKAGE_ROOT } from '../src/lib/package.ts';
-import { LABEL, launchctlDryRun, plistPath, runningAs, setAtLogin, startupManager, startupState, unitPath } from '../src/lib/startup.ts';
+import { LABEL, type Launchctl, plistPath, runningAs, setAtLogin, startupManager, startupState, unitPath } from '../src/lib/startup.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
 
 const launchd = tempDir('launchd');
@@ -35,11 +35,17 @@ esac
 `,
 );
 chmodSync(join(bin, 'systemctl'), 0o755);
+/** What launchctl was asked. */
+const launchctlCalls: string[][] = [];
+const launchctl: Launchctl = async (args) => {
+  launchctlCalls.push(args);
+  return '';
+};
 const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
 
 beforeEach(() => {
   writeFileSync(log, '');
-  launchctlDryRun.length = 0;
+  launchctlCalls.length = 0;
 });
 
 test('which manager, and whether this process runs under it', () => {
@@ -83,23 +89,23 @@ test('systemd: the unit runs the CLI from the package root, is enabled without s
 });
 
 test('launchd: on writes the plist without loading it; off as the service removes it and leaves the job running', async () => {
-  await setAtLogin(true, 'launchd', {});
+  await setAtLogin(true, 'launchd', {}, launchctl);
   const plist = readFileSync(plistPath(), 'utf8');
   assert.equal(plistPath(), join(launchd, `${LABEL}.plist`));
   assert.match(plist, /daemon\/src\/cli\.ts<\/string>\s*<string>start<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>/);
   // the running ezAI is not this job: loading it now would start a second one
-  assert.deepEqual(launchctlDryRun, []);
+  assert.deepEqual(launchctlCalls, []);
   assert.deepEqual(await startupState('launchd', {}), { manager: 'launchd', atLogin: true, service: false });
 
-  await setAtLogin(false, 'launchd', { XPC_SERVICE_NAME: LABEL });
+  await setAtLogin(false, 'launchd', { XPC_SERVICE_NAME: LABEL }, launchctl);
   assert.ok(!existsSync(plistPath()));
-  assert.deepEqual(launchctlDryRun, []);
+  assert.deepEqual(launchctlCalls, []);
 
-  await setAtLogin(true, 'launchd', {});
-  await setAtLogin(false, 'launchd', {});
+  await setAtLogin(true, 'launchd', {}, launchctl);
+  await setAtLogin(false, 'launchd', {}, launchctl);
   assert.deepEqual(
-    launchctlDryRun.map((a) => a[0]),
+    launchctlCalls.map((a) => a[0]),
     ['bootout'],
   );
   await assert.rejects(setAtLogin(true, null, {}), /not available/);

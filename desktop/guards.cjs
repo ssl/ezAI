@@ -1,4 +1,4 @@
-// Decisions main.cjs takes about untrusted input (URLs, IPC arguments), kept free of Electron so node --test can check them.
+// Decisions the main process takes about untrusted input (URLs, IPC arguments), kept free of Electron so node --test can check them.
 
 /** Schemes the operating system may open for a link out of the app; file:, javascript: and app protocols are dropped. */
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);

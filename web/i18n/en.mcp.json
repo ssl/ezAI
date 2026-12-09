@@ -42,8 +42,6 @@
     "headers": "Headers",
     "headerName": "Header",
     "addHeader": "Add header",
-    "secretHint": "Stored values stay hidden; leave one empty to keep it.",
     "enabled": "Use in sessions"
-  },
-  "lead": "Extra tools for code sessions."
+  }
 }

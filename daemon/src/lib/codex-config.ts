@@ -1,9 +1,10 @@
 // CODEX_HOME/config.toml of an API account: one model provider that points Codex at the account's endpoint. The file names the
 // env variable that holds the key and never the key itself.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CodexWireApi } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
+import { writeAtomic } from './fs.ts';
 import type { McpLaunch } from './mcp-client.ts';
 
 /** 'openai' is reserved by Codex for its own provider. */
@@ -44,19 +45,12 @@ export function codexConfig(p: CodexProvider): string {
   ].join('\n');
 }
 
-/** Atomic: Codex never reads half a file. */
-function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600 });
-  renameSync(tmp, file);
-}
-
 const readConfig = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
 /** The provider, and the MCP servers ezAI put in the file before. */
 export function writeCodexConfig(dir: string, p: CodexProvider): void {
   const file = join(dir, 'config.toml');
-  writeAtomic(file, withMcpBlock(codexConfig(p), mcpBlockOf(readConfig(file))));
+  writeAtomic(file, withMcpBlock(codexConfig(p), mcpBlockOf(readConfig(file))), 0o600);
 }
 
 // The MCP servers of ezAI's MCP page: one block at the end of config.toml, replaced as a whole, so the rest of the file stays.
@@ -128,6 +122,6 @@ export function writeCodexMcp(dir: string, servers: McpLaunch[]): Record<string,
   const file = join(dir, 'config.toml');
   const now = readConfig(file);
   const next = withMcpBlock(now, block);
-  if (next !== now) writeAtomic(file, next);
+  if (next !== now) writeAtomic(file, next, 0o600);
   return env;
 }

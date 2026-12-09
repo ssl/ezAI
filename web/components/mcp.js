@@ -1,11 +1,22 @@
 // Route /mcp: MCP servers the code sessions of the chosen accounts get, next to the ones of the account's own settings.
 
-import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
-import { emptyState, iconAction, joinMeta, listRow, moreAction, pageShell, primaryAction, rowList } from '../core/page.js';
+import {
+  emptyState,
+  iconAction,
+  joinMeta,
+  listRow,
+  moreAction,
+  pageError,
+  pageShell,
+  primaryAction,
+  removeItem,
+  rowList,
+  rowSwitch,
+} from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { dirtyGuard, field, openSheet, sheetFoot } from '../core/sheet.js';
+import { confirmRemove, editSheet, field } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
 import { scopeField, scopeLine } from './scope-field.js';
 
@@ -76,7 +87,8 @@ function secretRows({ part, names, namePlaceholder, addLabel }) {
     addLabel,
   );
   return {
-    el: h('div', { 'data-part': 'mcp-vars-field' }, list, more),
+    list,
+    more,
     /**
      * What the daemon takes: a new value, or null to keep a stored one. A row without a name is left out.
      * @returns {Record<string, string | null> | string} a message when a new row has no value
@@ -102,25 +114,33 @@ function secretRows({ part, names, namePlaceholder, addLabel }) {
 /** @type {View} */
 export function mcpView(_params, outlet, ctx) {
   const { client, state } = ctx;
-  const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'mcp-error' });
+  let alive = true;
+  const err = pageError();
+  // the rows are rebuilt on every redraw; a node of its own announces a finished check once
+  const announce = h('p', { role: 'status', 'data-part': 'mcp-test-status' });
   const listBox = rowList('mcp-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'mcp',
     title: t('nav.mcp'),
-    lead: t('mcp.lead'),
     actions: [primaryAction('mcp-new', t('mcp.new'), () => openForm(null))],
   });
-  page.append(err, h('section', { 'data-part': 'page-section', 'data-section': 'mcp' }, listBox));
+  page.append(err, announce, h('section', { 'data-part': 'page-section', 'data-section': 'mcp' }, listBox));
   outlet.append(page);
 
   /** @type {McpServer[] | null} */
   let servers = null;
+  let updated = false; // an mcp.updated event is newer than the first list reply
   /** @type {Map<string, McpTestResult | 'running'>} the last check of each server, kept while the page is open */
   const tests = new Map();
   /** @param {unknown} e */
   const fail = (e) => {
     err.textContent = errText(e);
   };
+  /**
+   * @param {string} id
+   * @param {string} part
+   */
+  const control = (id, part) => controlIn(listBox, 'data-mcp', id, part);
   /** @param {McpServer} s */
   const target = (s) => (s.transport === 'stdio' ? [s.command, ...(s.args ?? [])].join(' ') : (s.url ?? ''));
 
@@ -128,13 +148,12 @@ export function mcpView(_params, outlet, ctx) {
   function testNode(s) {
     const r = tests.get(s.id);
     if (!r) return null;
-    if (r === 'running') return h('p', { 'data-part': 'mcp-test', 'data-state': 'running', role: 'status' }, t('mcp.testing'));
-    if (!r.ok)
-      return h('p', { 'data-part': 'mcp-test', 'data-state': 'failed', role: 'status' }, t('mcp.testFailed', { error: r.error ?? '' }));
+    if (r === 'running') return h('p', { 'data-part': 'mcp-test', 'data-state': 'running' }, t('mcp.testing'));
+    if (!r.ok) return h('p', { 'data-part': 'mcp-test', 'data-state': 'failed' }, testText(r));
     return h(
       'div',
-      { 'data-part': 'mcp-test', 'data-state': 'ok', role: 'status' },
-      h('p', {}, r.tools.length ? t('mcp.tools', { n: r.tools.length }) : t('mcp.noTools')),
+      { 'data-part': 'mcp-test', 'data-state': 'ok' },
+      h('p', {}, testText(r)),
       r.tools.length
         ? h(
             'ul',
@@ -152,30 +171,36 @@ export function mcpView(_params, outlet, ctx) {
     );
   }
 
+  /** @param {McpTestResult} r */
+  const testText = (r) =>
+    !r.ok ? t('mcp.testFailed', { error: r.error ?? '' }) : r.tools.length ? t('mcp.tools', { n: r.tools.length }) : t('mcp.noTools');
+
   /** @param {McpServer} s */
   async function runTest(s) {
     tests.set(s.id, 'running');
+    announce.textContent = '';
     draw();
+    /** @type {McpTestResult} */
+    let r;
     try {
-      tests.set(s.id, await client.request('mcp.test', { id: s.id }));
+      r = await client.request('mcp.test', { id: s.id });
     } catch (e) {
-      tests.set(s.id, { ok: false, error: errText(e), tools: [] });
+      r = { ok: false, error: errText(e), tools: [] };
     }
+    if (!alive) return;
+    tests.set(s.id, r);
+    announce.textContent = `${s.name}: ${testText(r)}`;
     draw();
   }
 
   /** @param {McpServer} s */
-  async function remove(s) {
-    const sure = await confirmDialog({
+  const remove = (s) =>
+    confirmRemove({
       title: t('mcp.deleteTitle'),
       message: t('mcp.confirmDelete', { name: s.name }),
-      confirmLabel: t('mcp.delete'),
-      danger: true,
+      label: t('mcp.delete'),
+      request: () => client.request('mcp.delete', { id: s.id }),
     });
-    if (!sure) return false;
-    await client.request('mcp.delete', { id: s.id });
-    return true;
-  }
 
   /** @type {[McpServer[], Profile[]] | null} */
   let shown = null;
@@ -190,9 +215,7 @@ export function mcpView(_params, outlet, ctx) {
     const list = servers;
     if (!list) return;
     if (!list.length) {
-      listBox.replaceChildren(
-        emptyState(t('mcp.empty'), { key: 'mcp', action: { part: 'mcp-empty-new', label: t('mcp.new'), onclick: () => openForm(null) } }),
-      );
+      listBox.replaceChildren(emptyState(t('mcp.empty'), { key: 'mcp' }));
       return;
     }
     keepFocus(listBox, 'data-mcp', () => listBox.replaceChildren(...list.map(item)));
@@ -200,27 +223,17 @@ export function mcpView(_params, outlet, ctx) {
 
   /** @param {McpServer} s */
   function item(s) {
-    const toggle = h('input', {
-      class: 'ez-switch',
-      type: 'checkbox',
-      role: 'switch',
-      'data-part': 'mcp-toggle',
-      'aria-label': `${t('mcp.enabled')}: ${s.name}`,
-      checked: s.enabled,
-      onchange: async () => {
-        try {
-          await client.request('mcp.update', { id: s.id, enabled: toggle.checked });
-        } catch (e) {
-          toggle.checked = !toggle.checked;
-          fail(e);
-        }
-      },
-    });
     const secrets = (s.transport === 'stdio' ? s.env : s.headers) ?? [];
     return listRow({
       part: 'mcp-item',
       attrs: { 'data-mcp': s.id, 'data-enabled': String(s.enabled) },
-      lead: toggle,
+      lead: rowSwitch({
+        part: 'mcp-toggle',
+        label: `${t('mcp.enabled')}: ${s.name}`,
+        checked: s.enabled,
+        toggle: (enabled) => client.request('mcp.update', { id: s.id, enabled }),
+        fail,
+      }),
       title: h(
         'span',
         {},
@@ -257,16 +270,12 @@ export function mcpView(_params, outlet, ctx) {
         ),
         iconAction('mcp-edit', 'edit', `${t('mcp.edit')}: ${s.name}`, () => openForm(s)),
         moreAction('mcp-menu', `${t('mcp.actions')}: ${s.name}`, () => [
-          {
-            label: t('mcp.delete'),
-            danger: true,
-            onSelect: () =>
-              remove(s)
-                .then((gone) => {
-                  if (!gone) controlIn(listBox, 'data-mcp', s.id, 'mcp-menu')?.focus();
-                })
-                .catch(fail),
-          },
+          removeItem(
+            t('mcp.delete'),
+            () => remove(s),
+            () => control(s.id, 'mcp-menu'),
+            fail,
+          ),
         ]),
       ],
       extra: testNode(s),
@@ -342,24 +351,18 @@ export function mcpView(_params, outlet, ctx) {
       { 'data-part': 'mcp-fields', 'data-transport': 'stdio' },
       field(t('mcp.f.command'), command),
       field(t('mcp.f.args'), args, { hint: t('mcp.f.argsHint') }),
-      h(
-        'div',
-        { 'data-part': 'field' },
-        h('span', { class: 'ez-label' }, t('mcp.f.env')),
-        env.el,
-        h('p', { 'data-part': 'field-hint' }, t('mcp.f.secretHint')),
-      ),
+      h('fieldset', { 'data-part': 'field', 'data-field': 'env' }, h('legend', { class: 'ez-label' }, t('mcp.f.env')), env.list, env.more),
     );
     const remote = h(
       'div',
       { 'data-part': 'mcp-fields', 'data-transport': 'remote' },
       field(t('mcp.f.url'), url),
       h(
-        'div',
-        { 'data-part': 'field' },
-        h('span', { class: 'ez-label' }, t('mcp.f.headers')),
-        headers.el,
-        h('p', { 'data-part': 'field-hint' }, t('mcp.f.secretHint')),
+        'fieldset',
+        { 'data-part': 'field', 'data-field': 'headers' },
+        h('legend', { class: 'ez-label' }, t('mcp.f.headers')),
+        headers.list,
+        headers.more,
       ),
     );
     const paint = () => {
@@ -370,69 +373,19 @@ export function mcpView(_params, outlet, ctx) {
       url.required = !isLocal;
     };
     paint();
-    const enabled = h('input', {
-      class: 'ez-switch',
-      type: 'checkbox',
-      role: 'switch',
-      'data-part': 'mcp-enabled-input',
-      checked: s?.enabled ?? true,
-    });
-    const scope = scopeField('mcp', state.get().profiles, s?.scope);
-    const ferr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'sheet-msg' });
-    const save = h(
-      'button',
-      { class: 'ez-btn', 'data-variant': 'primary', type: 'submit', 'data-part': 'mcp-save' },
-      t(s ? 'common.save' : 'mcp.create'),
-    );
-    const del = s
-      ? h(
-          'button',
-          {
-            class: 'ez-btn',
-            'data-variant': 'danger',
-            type: 'button',
-            'data-part': 'mcp-delete',
-            onclick: async () => {
-              try {
-                if (await remove(s)) sheet.close();
-              } catch (e) {
-                ferr.textContent = errText(e);
-              }
-            },
-          },
-          t('mcp.delete'),
-        )
-      : null;
-    let guard = () => false;
-    const sheet = openSheet({
-      title: s ? t('mcp.editTitle') : t('mcp.newTitle'),
+    editSheet({
       part: 'mcp',
-      formPart: 'mcp-form',
-      guard: () => guard(),
-      body: [
-        field(t('mcp.f.name'), name, { hint: t('mcp.f.nameHint') }),
-        field(t('mcp.f.transport'), transport),
-        local,
-        remote,
-        scope.node,
-        h('label', { class: 'ez-check', 'data-part': 'mcp-enabled' }, enabled, t('mcp.f.enabled')),
-        ferr,
-      ],
-      foot: sheetFoot({ remove: del, cancelPart: 'mcp-cancel', save, onCancel: () => sheet.close() }),
-      onClose: () => (s ? controlIn(listBox, 'data-mcp', s.id, 'mcp-edit') : null)?.focus(),
-      onSubmit: async () => {
-        ferr.textContent = '';
-        const picked = scope.value();
-        if (!picked) {
-          ferr.textContent = t('memory.pickAccount');
-          return;
-        }
+      title: s ? t('mcp.editTitle') : t('mcp.newTitle'),
+      saveLabel: t(s ? 'common.save' : 'mcp.create'),
+      body: [field(t('mcp.f.name'), name, { hint: t('mcp.f.nameHint') }), field(t('mcp.f.transport'), transport), local, remote],
+      scope: scopeField('mcp', state.get().profiles, s?.scope),
+      enabled: { label: t('mcp.f.enabled'), checked: s?.enabled ?? true },
+      remove: s ? { label: t('mcp.delete'), run: () => remove(s) } : undefined,
+      refocus: () => (s ? control(s.id, 'mcp-edit') : null),
+      submit: async ({ scope, enabled }) => {
         const isLocal = transport.value === 'stdio';
         const secrets = (isLocal ? env : headers).read();
-        if (typeof secrets === 'string') {
-          ferr.textContent = secrets;
-          return;
-        }
+        if (typeof secrets === 'string') throw new Error(secrets);
         const body = {
           name: name.value.trim(),
           transport: transport.value,
@@ -446,26 +399,23 @@ export function mcpView(_params, outlet, ctx) {
                 env: secrets,
               }
             : { url: url.value.trim(), headers: secrets }),
-          enabled: enabled.checked,
-          scope: picked,
+          enabled,
+          scope,
         };
-        save.disabled = true;
-        try {
-          if (s) {
-            await client.request('mcp.update', { id: s.id, ...body });
-            tests.delete(s.id);
-          } else await client.request('mcp.create', body);
-          sheet.close();
-        } catch (e) {
-          save.disabled = false;
-          ferr.textContent = errText(e);
+        if (!s) {
+          await client.request('mcp.create', body);
+          return;
         }
+        await client.request('mcp.update', { id: s.id, ...body });
+        // the old check says nothing about the edited server, whether or not mcp.updated came first
+        tests.delete(s.id);
+        draw();
       },
     });
-    guard = dirtyGuard(sheet.body);
   }
 
   const offList = client.on('mcp.updated', (e) => {
+    updated = true;
     servers = e.servers;
     render();
   });
@@ -473,11 +423,13 @@ export function mcpView(_params, outlet, ctx) {
   client
     .request('mcp.list')
     .then((list) => {
+      if (!alive || updated) return;
       servers = list;
       render();
     })
-    .catch(fail);
+    .catch((e) => alive && fail(e));
   return () => {
+    alive = false;
     offList();
     offState();
   };

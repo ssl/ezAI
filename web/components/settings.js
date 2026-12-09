@@ -3,7 +3,7 @@
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtDateTime } from '../core/format.js';
-import { pageShell } from '../core/page.js';
+import { pageError, pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
@@ -57,7 +57,7 @@ export function settingsView(_params, outlet, ctx) {
     );
 
   // general
-  const genErr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'settings-error' });
+  const genErr = pageError();
   const genOk = h('p', { 'data-part': 'settings-saved', 'aria-live': 'polite' });
   /** @param {Partial<Settings>} patch */
   const save = async (patch) => {
@@ -96,7 +96,9 @@ export function settingsView(_params, outlet, ctx) {
 
   // startup
   const startState = h('p', { 'data-part': 'startup-state', 'aria-live': 'polite' }, t('common.loading'));
-  const startErr = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'startup-error' });
+  const startErr = pageError();
+  /** @type {StartupStatus | null} what the switches showed last, for when a reload fails too */
+  let lastStartup = null;
   /**
    * @param {string} id
    * @param {string} part
@@ -129,6 +131,7 @@ export function settingsView(_params, outlet, ctx) {
   /** @param {StartupStatus} st */
   const showStartup = (st) => {
     if (!alive) return;
+    lastStartup = st;
     atLogin.checked = st.atLogin;
     openDesktop.checked = st.openDesktop;
     atLogin.disabled = !st.manager;
@@ -142,7 +145,10 @@ export function settingsView(_params, outlet, ctx) {
       .request('startup.get')
       .then(showStartup)
       .catch((/** @type {unknown} */ e) => {
-        if (alive) startState.textContent = errText(e);
+        if (!alive) return;
+        // the switches come back as they were, or a failed change after a failed reload would leave them off for good
+        if (lastStartup) showStartup(lastStartup);
+        startState.textContent = errText(e);
       });
   loadStartup();
 

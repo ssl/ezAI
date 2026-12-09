@@ -18,8 +18,7 @@
     "description": "Description",
     "descriptionPlaceholder": "Shown next to /name in the list",
     "text": "Text",
-    "textHint": "$ARGUMENTS takes the text after the name.",
+    "textHint": "$ARGUMENTS: the text after the name",
     "textPlaceholder": "e.g. Review $ARGUMENTS for bugs and missing tests."
-  },
-  "lead": "Text you send with /name."
+  }
 }

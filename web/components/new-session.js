@@ -3,6 +3,7 @@ import { EFFORTS, MODES } from '../core/constants.js';
 import { readMessageDraft, writeMessageDraft } from '../core/drafts.js';
 import { errText } from '../core/errors.js';
 import { loadLast, saveLast } from '../core/last-choices.js';
+import { shortPath } from '../core/page.js';
 import { expandPrompt, promptsFor, withPrompts } from '../core/prompts.js';
 import { selectField } from '../core/select.js';
 import { KINDS, pickKind, reasonText, startKind } from '../core/session-kind.js';
@@ -15,7 +16,7 @@ import { attachInputExtras } from './session/input-extras.js';
 
 /** @type {View} */
 export function newSessionView(_params, outlet, ctx) {
-  ctx.setHeader(t('nav.new-session'));
+  ctx.setHeader(''); // the page's own heading names it, as on every page outside a session
   const { client, store, state } = ctx;
   /** @type {SessionKind} what the session will be */
   let kind = 'code';
@@ -89,8 +90,6 @@ export function newSessionView(_params, outlet, ctx) {
     ),
   );
   const cwd = { value: '' };
-  /** @param {string} p */
-  const shortPath = (p) => p.split('/').filter(Boolean).slice(-2).join('/') || p;
   const cwdBtn = h('button', {
     type: 'button',
     class: 'ez-pill',
@@ -383,7 +382,7 @@ export function newSessionView(_params, outlet, ctx) {
     h(
       'div',
       { 'data-part': 'new-session' },
-      h('div', { 'data-part': 'ns-stage' }, h('h2', {}, t('newSession.title')), kindGroup),
+      h('div', { 'data-part': 'ns-stage' }, h('h1', {}, t('newSession.title')), kindGroup),
       h('div', { 'data-part': 'composer' }, suggest, form),
     ),
   );

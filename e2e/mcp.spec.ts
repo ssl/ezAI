@@ -22,7 +22,9 @@ test.afterEach(clearServers);
 test('mcp: add a stdio server with a secret, test it, scope it to one account', async ({ page }) => {
   await page.goto('/#/mcp');
   await expect(page.locator('[data-part="page-empty"][data-empty="mcp"]')).toBeVisible();
-  await page.locator('[data-part="mcp-empty-new"]').click();
+  // the head holds the page's action; the empty state does not repeat it
+  await expect(page.locator('[data-part="page-empty"][data-empty="mcp"] button')).toHaveCount(0);
+  await page.locator('[data-part="mcp-new"]').click();
   await page.locator('[data-part="mcp-name-input"]').fill('fake');
   await expect(page.locator('[data-part="mcp-transport-input"]')).toHaveAttribute('data-value', 'stdio');
   await page.locator('[data-part="mcp-command-input"]').fill(process.execPath);

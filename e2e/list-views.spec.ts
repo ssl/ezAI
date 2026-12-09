@@ -93,6 +93,17 @@ const mount = (page: Page, file: string, name: string) =>
     },
     { file, name },
   );
+/** Mounts a view and keeps what closes it in `lab.dispose`, as leaving the page would call it. */
+const mountKeep = (page: Page, file: string, name: string) =>
+  page.evaluate(
+    async ({ file, name }) => {
+      const { lab } = window as unknown as LabWindow;
+      const view: View = (await import(file))[name];
+      Object.assign(lab, { dispose: view({}, lab.outlet, lab.ctx) });
+    },
+    { file, name },
+  );
+const leave = (page: Page) => page.evaluate(() => (window as unknown as { lab: { dispose: () => void } }).lab.dispose());
 /** Answers the oldest waiting request for `op`. */
 const release = (page: Page, op: string, reply: Reply) =>
   page.evaluate(({ op, reply }) => (window as unknown as LabWindow).lab.held[op]?.shift()?.(reply), { op, reply });
@@ -142,10 +153,10 @@ test.describe('agents', () => {
     await expect(part(page, 'page-empty')).toBeVisible();
 
     await emit(page, 'reconnected');
-    await expect(part(page, 'agents-error')).toHaveText('daemon is away');
+    await expect(part(page, 'page-error')).toHaveText('daemon is away');
     await emit(page, 'reconnected');
     await expect(part(page, 'agent')).toHaveCount(1);
-    await expect(part(page, 'agents-error')).toHaveText('');
+    await expect(part(page, 'page-error')).toHaveText('');
   });
 
   test('an answer that arrives late does not overwrite a newer one', async ({ page }) => {
@@ -248,10 +259,10 @@ test.describe('routines', () => {
     await expect(part(page, 'page-empty')).toHaveCount(2);
 
     await emit(page, 'routine.updated');
-    await expect(part(page, 'routine-error')).toHaveText('daemon is away');
+    await expect(part(page, 'page-error')).toHaveText('daemon is away');
     await emit(page, 'routine.updated');
     await expect(part(page, 'routine-item')).toHaveCount(1);
-    await expect(part(page, 'routine-error')).toHaveText('');
+    await expect(part(page, 'page-error')).toHaveText('');
   });
 
   test('a redraw of the list leaves the focus on the same control of the same routine', async ({ page }) => {
@@ -623,6 +634,87 @@ test('run fields: a model list that could not be loaded leaves the saved model a
   expect(await fields()).toEqual({ profileId: 'work', model: 'claude-opus-4-8' });
   expect(await fields()).toEqual({ profileId: 'work', model: 'claude-opus-4-8' });
   expect(await calls(page, 'profiles.models')).toHaveLength(2);
+});
+
+const SKILL = { id: 'notes', name: 'notes', description: 'Old', folder: '/s/notes', enabled: true, scope: 'all' };
+const SERVER = { id: 'm1', name: 'fake', transport: 'stdio', command: 'node', args: [], env: [], enabled: true, scope: 'all' };
+
+test.describe('skills and MCP servers', () => {
+  test('an edit sheet whose text arrives after the page was left does not open over the next page', async ({ page }) => {
+    await lab(page, { 'skills.list': [{ value: { skills: [SKILL] } }], 'skills.get': [{ hold: true }] });
+    await mountKeep(page, '/components/skills.js', 'skillsView');
+    await part(page, 'skill-edit').click();
+    await leave(page);
+    await release(page, 'skills.get', { value: { text: '# notes' } });
+    await page.waitForTimeout(100);
+    await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+  });
+
+  test('skills: a first list that answers after an update does not bring the older list back', async ({ page }) => {
+    await lab(page, { 'skills.list': [{ hold: true }] });
+    await mount(page, '/components/skills.js', 'skillsView');
+    await emit(page, 'skills.updated', { skills: [{ ...SKILL, id: 'newer', name: 'newer' }] });
+    await release(page, 'skills.list', { value: { skills: [SKILL] } });
+    await page.waitForTimeout(100);
+    await expect(part(page, 'skill-item')).toHaveCount(1);
+    await expect(part(page, 'skill-item')).toHaveAttribute('data-skill', 'newer');
+  });
+
+  test('MCP: a first list that answers after an update does not bring the older list back', async ({ page }) => {
+    await lab(page, { 'mcp.list': [{ hold: true }] });
+    await mount(page, '/components/mcp.js', 'mcpView');
+    await emit(page, 'mcp.updated', { servers: [{ ...SERVER, id: 'newer', name: 'newer' }] });
+    await release(page, 'mcp.list', { value: [SERVER] });
+    await page.waitForTimeout(100);
+    await expect(part(page, 'mcp-item')).toHaveCount(1);
+    await expect(part(page, 'mcp-item')).toHaveAttribute('data-mcp', 'newer');
+  });
+
+  test('MCP: an edited server loses its old check at once, also when mcp.updated came before the reply', async ({ page }) => {
+    await lab(page, {
+      'mcp.list': [{ value: [SERVER] }],
+      'mcp.test': [{ value: { ok: true, tools: [{ name: 'echo' }, { name: 'add' }] } }],
+      'mcp.update': [{ hold: true }],
+    });
+    await mount(page, '/components/mcp.js', 'mcpView');
+    await part(page, 'mcp-test-run').click();
+    await expect(part(page, 'mcp-test')).toHaveAttribute('data-state', 'ok');
+    // said once by a node that stays, not by the rows that are rebuilt
+    await expect(part(page, 'mcp-test-status')).toHaveText('fake: 2 tools');
+    await expect(page.locator('#lab [data-part="mcp-item"] [role="status"]')).toHaveCount(0);
+    await part(page, 'mcp-edit').click();
+    await page.locator('[data-part="mcp-save"]').click();
+    await emit(page, 'mcp.updated', { servers: [{ ...SERVER }] });
+    await expect(part(page, 'mcp-test')).toHaveCount(1);
+    await release(page, 'mcp.update', { value: SERVER });
+    await expect(part(page, 'mcp-test')).toHaveCount(0);
+  });
+
+  test('MCP: the environment and the headers are groups named by a legend', async ({ page }) => {
+    await lab(page, { 'mcp.list': [{ value: [] }] });
+    await mount(page, '/components/mcp.js', 'mcpView');
+    await page.evaluate(() => (document.querySelector('[data-part="mcp-new"]') as HTMLElement).click());
+    await expect(page.getByRole('group', { name: 'Environment variables' })).toBeVisible();
+  });
+});
+
+test.describe('settings', () => {
+  test('a failed change of the startup switches, followed by a failed reload, leaves them usable', async ({ page }) => {
+    const on = { manager: 'launchd', atLogin: false, openDesktop: false, service: false };
+    await lab(page, {
+      'startup.get': [{ value: on }, { error: 'daemon is away' }],
+      'startup.set': [{ error: 'could not write' }],
+      hello: [{ value: { version: '1', protocol: 1 } }],
+      'audit.list': [{ value: [] }],
+    });
+    await mount(page, '/components/settings.js', 'settingsView');
+    const login = part(page, 'startup-login');
+    await expect(login).toBeEnabled();
+    await login.click();
+    await expect(part(page, 'startup-state')).toHaveText('daemon is away');
+    await expect(login).toBeEnabled();
+    await expect(login).not.toBeChecked();
+  });
 });
 
 test.describe('usage', () => {

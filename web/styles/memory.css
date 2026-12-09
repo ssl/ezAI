@@ -1,19 +1,8 @@
-[data-part="memory-error"]:empty {
-  display: none;
-}
-[data-part="memory-error"] {
-  margin: 0;
-}
-
 /* sheet */
 [data-part="memory-text-input"] {
   min-height: 200px;
   resize: vertical;
   line-height: 1.6;
-}
-[data-part="memory-enabled"] {
-  justify-self: start;
-  gap: var(--ez-s3);
 }
 
 [data-part="session-memory"] {

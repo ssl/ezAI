@@ -42,8 +42,6 @@
     "headers": "Headers",
     "headerName": "Header",
     "addHeader": "Header toevoegen",
-    "secretHint": "Opgeslagen waarden blijven verborgen; laat er een leeg om hem te houden.",
     "enabled": "Gebruiken in sessies"
-  },
-  "lead": "Extra tools voor codesessies."
+  }
 }

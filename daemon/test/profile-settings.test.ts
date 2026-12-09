@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { MODEL_CATALOG, mergeModels, validateEnv, windowsFromInfo } from '../src/modules/profiles.ts';
+import { MODEL_CATALOG, mergeModels } from '../src/lib/claude-models.ts';
+import { validateEnv, windowsFromInfo } from '../src/modules/profiles.ts';
 import { connect, must, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
 
 useFakeEngines();
@@ -105,6 +106,12 @@ test('profiles.update stores env and additional directories, and envFor and get 
   assert.equal((await c.raw('profiles.update', { id: 'a', additionalDirectories: ['/etc'] })).error?.code, 'forbidden');
   assert.equal((await c.raw('profiles.update', { id: 'zzz', label: 'x' })).error?.code, 'not_found');
   assert.ok(!('env' in (await c.request('profiles.update', { id: 'a', env: {} }))));
+  // the schema: env is a map of strings, a colour one of the 8 tokens
+  for (const env of [[], 'x', { MY_VAR: 1 }, { MY_VAR: null }])
+    assert.equal((await c.raw('profiles.update', { id: 'a', env })).error?.code, 'bad_request', JSON.stringify(env));
+  for (const color of [0, 9, 15])
+    assert.equal((await c.raw('profiles.update', { id: 'a', color })).error?.code, 'bad_request', String(color));
+  assert.equal((await c.request('profiles.update', { id: 'a', color: 8 })).color, 8);
 });
 
 test('an API key in the daemon environment never reaches a session: it is blank for a Claude and for a local profile', async (t) => {

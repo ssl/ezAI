@@ -6,7 +6,7 @@ import type { TurnInput } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { primePrompt } from '../../sessions/transfer.ts';
 import { getSettings } from '../core-modules.ts';
-import { envNamesModel } from '../profiles.ts';
+import { envNamesModel } from '../profiles/api.ts';
 import { effortFor, imagesRefused, modelFor, requireKind } from './availability.ts';
 import { emitUpdated, mustGet, nowIso, type SessionsCtx, sessionInfo, setStatus } from './context.ts';
 import { resolveCwd } from './cwd.ts';
@@ -81,6 +81,7 @@ function startTurn(
       const mcpKey = mcp?.keyFor(cur.profileId);
       // ACP has no skills, a chat runs without them
       const skills = cur.kind === 'code' && engineOf(profile) !== 'acp' ? app.services.skills : undefined;
+      if (skills) profiles.syncSkills(cur.profileId);
       const skillsKey = skills?.keyFor(cur.profileId);
       const skillsOff = skills?.offFor(cur.profileId) ?? [];
       const input: TurnInput = {

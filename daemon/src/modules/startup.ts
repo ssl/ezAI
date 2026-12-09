@@ -4,7 +4,7 @@ import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { saveConfig } from '../core/config.ts';
 import { errText } from '../lib/errors.ts';
-import { setAtLogin, startupState } from '../lib/startup.ts';
+import { defaultLaunchctl, setAtLogin, startupState } from '../lib/startup.ts';
 
 export const startupModule: Module = {
   name: 'startup',
@@ -24,7 +24,7 @@ export const startupModule: Module = {
       handler: async (p: { atLogin?: boolean; openDesktop?: boolean }) => {
         if (p.atLogin !== undefined) {
           try {
-            await setAtLogin(p.atLogin);
+            await setAtLogin(p.atLogin, undefined, undefined, defaultLaunchctl());
           } catch (e) {
             throw new ProtoErr('unavailable', errText(e));
           }
