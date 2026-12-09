@@ -151,13 +151,18 @@ export function promptsView(_params, outlet, ctx) {
   }
 
   const off = state.subscribe(render);
+  let updated = false; // a prompts.updated event is newer than the list reply
+  const offUpdated = client.on('prompts.updated', () => {
+    updated = true;
+  });
   // the list in the state may be older than this page: ask once
   client
     .request('prompts.list')
-    .then((prompts) => state.set({ prompts }))
+    .then((prompts) => updated || state.set({ prompts }))
     .catch(fail);
   render();
   return () => {
     off();
+    offUpdated();
   };
 }

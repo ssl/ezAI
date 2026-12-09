@@ -104,13 +104,23 @@ const mountKeep = (page: Page, file: string, name: string) =>
     { file, name },
   );
 const leave = (page: Page) => page.evaluate(() => (window as unknown as { lab: { dispose: () => void } }).lab.dispose());
-/** Answers the oldest waiting request for `op`. */
+/**
+ * Answers the oldest waiting request for `op`. Like `emit` it resolves after the next task in the page, when every promise
+ * the answer set off has settled, so a check right after it sees what the page made of it.
+ */
 const release = (page: Page, op: string, reply: Reply) =>
-  page.evaluate(({ op, reply }) => (window as unknown as LabWindow).lab.held[op]?.shift()?.(reply), { op, reply });
+  page.evaluate(
+    async ({ op, reply }) => {
+      (window as unknown as LabWindow).lab.held[op]?.shift()?.(reply);
+      await new Promise((r) => setTimeout(r, 0));
+    },
+    { op, reply },
+  );
 const emit = (page: Page, ev: string, data: unknown = {}) =>
   page.evaluate(
-    ({ ev, data }) => {
+    async ({ ev, data }) => {
       for (const fn of (window as unknown as LabWindow).lab.listeners[ev] ?? []) fn(data);
+      await new Promise((r) => setTimeout(r, 0));
     },
     { ev, data },
   );
@@ -165,7 +175,6 @@ test.describe('agents', () => {
     await emit(page, 'reconnected');
     await expect(part(page, 'agent')).toHaveCount(2);
     await release(page, 'agents.list', { value: [AGENT] });
-    await page.waitForTimeout(100);
     await expect(part(page, 'agent')).toHaveCount(2);
   });
 
@@ -212,7 +221,6 @@ test.describe('agents', () => {
 
     // a redraw while the note is being typed keeps both the text and the focus
     await emit(page, 'agent.job');
-    await page.waitForTimeout(200);
     await expect(part(page, 'job-note')).toHaveValue('once more');
     await expect(part(page, 'job-note')).toBeFocused();
 
@@ -306,7 +314,6 @@ test.describe('models', () => {
     await emit(page, 'reconnected');
     await expect(part(page, 'local-model-row')).toHaveCount(2);
     await release(page, 'models.list', { value: [MODEL] });
-    await page.waitForTimeout(100);
     await expect(part(page, 'local-model-row')).toHaveCount(2);
   });
 
@@ -320,7 +327,6 @@ test.describe('models', () => {
     await page.locator('#lab [data-model="stub-b:1b"]').evaluate((el) => el.setAttribute('data-mark', ''));
 
     await emit(page, 'reconnected');
-    await page.waitForTimeout(100);
     await expect(page.locator('#lab [data-model="stub-b:1b"]')).toHaveAttribute('data-mark', '');
 
     await script(page, 'models.list', [{ value: [{ ...MODEL, loaded: true }, second] }]);
@@ -436,7 +442,6 @@ test.describe('accounts', () => {
     await page.locator('#lab [data-part="account-add"]').click();
     await expect(page.locator('[data-part="sheet"]')).toBeVisible();
     await release(page, 'profiles.add', { value: { id: 'local', label: 'Local', type: 'ollama', color: 4 } });
-    await page.waitForTimeout(100);
     await expect(page.locator('[data-part="sheet"]')).toBeVisible();
     await expect(page.locator('[data-part="account-status"]')).toHaveText('');
   });
@@ -463,7 +468,6 @@ test.describe('accounts', () => {
     await page.locator('[data-part="account-start"]').click();
     await expect(page.locator('[data-part="account-code"]')).toBeVisible();
     await release(page, 'profiles.linkFinish', { value: { id: 'side', label: 'Side', type: 'claude', color: 3 } });
-    await page.waitForTimeout(100);
     await page.locator('[data-part="account-cancel"]').click();
     expect(await calls(page, 'profiles.linkCancel')).toEqual([{ flowId: 'flow-1' }, { flowId: 'flow-2' }]);
   });
@@ -544,7 +548,6 @@ test.describe('folder picker', () => {
     await page.locator('[data-part="cwd-up"]').click();
     await expect(rows).toHaveText(['inner']);
     await release(page, 'files.list', { value: [dir('/Users/me/slow/old')] });
-    await page.waitForTimeout(100);
     await expect(rows).toHaveText(['inner']);
     await expect(page.locator('[data-part="cwd-input"]')).toHaveValue('/Users/me/fast');
   });
@@ -659,7 +662,6 @@ test.describe('skills and MCP servers', () => {
     await part(page, 'skill-edit').click();
     await leave(page);
     await release(page, 'skills.get', { value: { text: '# notes' } });
-    await page.waitForTimeout(100);
     await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
   });
 
@@ -668,7 +670,6 @@ test.describe('skills and MCP servers', () => {
     await mount(page, '/components/skills.js', 'skillsView');
     await emit(page, 'skills.updated', { skills: [{ ...SKILL, id: 'newer', name: 'newer' }] });
     await release(page, 'skills.list', { value: { skills: [SKILL] } });
-    await page.waitForTimeout(100);
     await expect(part(page, 'skill-item')).toHaveCount(1);
     await expect(part(page, 'skill-item')).toHaveAttribute('data-skill', 'newer');
   });
@@ -678,10 +679,33 @@ test.describe('skills and MCP servers', () => {
     await mount(page, '/components/mcp.js', 'mcpView');
     await emit(page, 'mcp.updated', { servers: [{ ...SERVER, id: 'newer', name: 'newer' }] });
     await release(page, 'mcp.list', { value: [SERVER] });
-    await page.waitForTimeout(100);
     await expect(part(page, 'mcp-item')).toHaveCount(1);
     await expect(part(page, 'mcp-item')).toHaveAttribute('data-mcp', 'newer');
   });
+
+  for (const [name, file, view, row] of [
+    ['memory', '/components/memory.js', 'memoryView', 'memory-item'],
+    ['prompts', '/components/prompts.js', 'promptsView', 'prompt-item'],
+  ]) {
+    test(`${name}: a first list that answers after an update does not bring the older list back`, async ({ page }) => {
+      const older = name === 'memory' ? { id: 'b1', title: 'Old', text: 'one', enabled: true, scope: 'all' } : PROMPT;
+      const newer = { ...older, id: 'newer' };
+      await lab(page, { [`${name}.list`]: [{ hold: true }] });
+      await mount(page, file, view);
+      // the app puts the list of the event in the state, then the page hears it
+      await page.evaluate(
+        ({ name, newer }) => {
+          const { lab } = window as unknown as LabWindow;
+          (lab.ctx.state as { set(patch: object): void }).set({ [name]: [newer] });
+        },
+        { name, newer },
+      );
+      await emit(page, `${name}.updated`, { [name === 'memory' ? 'blocks' : 'prompts']: [newer] });
+      await release(page, `${name}.list`, { value: [older] });
+      await expect(part(page, row)).toHaveCount(1);
+      await expect(part(page, row)).toHaveAttribute(name === 'memory' ? 'data-memory' : 'data-prompt', 'newer');
+    });
+  }
 
   test('MCP: an edited server loses its old check at once, also when mcp.updated came before the reply', async ({ page }) => {
     await lab(page, {

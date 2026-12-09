@@ -170,13 +170,18 @@ export function memoryView(_params, outlet, ctx) {
   }
 
   const off = state.subscribe(render);
+  let updated = false; // a memory.updated event is newer than the list reply
+  const offUpdated = client.on('memory.updated', () => {
+    updated = true;
+  });
   // the list in the state may be older than this page: ask once
   client
     .request('memory.list')
-    .then((memory) => state.set({ memory }))
+    .then((memory) => updated || state.set({ memory }))
     .catch(fail);
   render();
   return () => {
     off();
+    offUpdated();
   };
 }
