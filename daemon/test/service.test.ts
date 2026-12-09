@@ -108,6 +108,21 @@ test('service uninstall gives the supervisor SIGINT before the bootout: the daem
   assert.equal(existsSync(plistPath()), false);
 });
 
+test('service uninstall ends once the daemon is gone, also when the bootout returns before that', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const sup = await supervisor();
+  const launchctl: Launchctl = async (args) => {
+    if (args[0] === 'print') return `state = running\n\tpid = ${sup.child.pid}\n`;
+    if (args[0] === 'bootout') sup.child.kill('SIGTERM');
+    return '';
+  };
+  assert.equal(await uninstall(launchctl), 0);
+  // the stand-in daemon takes 200 ms to stop
+  assert.equal(instanceLockHolder(home), null);
+  assert.equal(await sup.exited, 0);
+  assert.deepEqual(note('daemon-got'), ['SIGINT']);
+});
+
 test('service uninstall with no running job signals nothing', async (t) => {
   t.mock.method(console, 'log', () => {});
   const child = await standIn();
