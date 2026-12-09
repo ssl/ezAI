@@ -137,6 +137,8 @@ interface ProfileUpdate {
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
   models?: string[];
+  images?: boolean | null;
+  thinking?: boolean;
 }
 
 const BASE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'TZ'];
@@ -493,12 +495,15 @@ export const profilesModule: Module = {
         codeBaseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
         wireApi: S.optStr({ enum: WIRE_APIS }),
         models: MODELS_SCHEMA,
+        images: { anyOf: [S.bool(), { type: 'null' }], optional: true },
+        thinking: S.optBool(),
       }),
       audit: (p: { id: string }) => `update profile ${p.id}`,
       handler: async (p: ProfileUpdate) => {
         const cur = svc.get(p.id);
-        const api = p.baseUrl !== undefined || p.codeBaseUrl !== undefined || p.wireApi !== undefined || p.models !== undefined;
-        if (api && cur.type !== 'api') throw new ProtoErr('bad_request', 'base URLs, wire API and models are only for API accounts');
+        const api = [p.baseUrl, p.codeBaseUrl, p.wireApi, p.models, p.images, p.thinking].some((x) => x !== undefined);
+        if (api && cur.type !== 'api')
+          throw new ProtoErr('bad_request', 'base URLs, wire API, models, images and thinking are only for API accounts');
         // everything is checked before anything changes: the endpoint decides where the key goes
         const next = api ? await apiUpdate(app, cur, p) : null;
         let env: Record<string, string> | undefined;
@@ -508,7 +513,12 @@ export const profilesModule: Module = {
         }
         const dirs = p.additionalDirectories !== undefined ? checkDirs(p.additionalDirectories) : undefined;
         if (next) {
-          Object.assign(cur, next.fields);
+          const { images, thinking, ...fields } = next.fields;
+          Object.assign(cur, fields);
+          if (images === undefined) delete cur.images;
+          else cur.images = images;
+          if (thinking === undefined) delete cur.thinking;
+          else cur.thinking = thinking;
           if (next.models?.length) cur.models = next.models;
           else if (next.models) delete cur.models;
         }

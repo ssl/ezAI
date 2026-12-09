@@ -194,7 +194,9 @@ test('API account: Codex speaks only Responses, so there is no wire API to pick'
     await choose(page, 'api-preset', preset);
     await expect(page.locator('[data-part="api-base-url"]')).toBeVisible();
     await expect(page.locator('[data-part="api-wire"]')).toHaveCount(0);
-    await expect(page.locator('[data-part="api-advanced"]')).toHaveCount(0);
+    await expect(page.locator('[data-part="api-code-base-url"]')).toHaveCount(0);
+    const thinking = page.locator('[data-part="field"]:has([data-part="api-thinking"])');
+    await expect(thinking).toHaveJSProperty('hidden', preset !== 'custom' && preset !== 'vllm');
   }
   await choose(page, 'api-preset', 'custom');
   await page.locator('[data-part="api-base-url"]').fill(`${API_STUB_URL}/v1`);
@@ -216,6 +218,27 @@ test('API account: Codex speaks only Responses, so there is no wire API to pick'
   expect([saved.api?.wireApi, saved.kinds.code.ok]).toEqual(['responses', true]);
   await page.locator('[data-part="sheet-close"]').click();
   await removeAccount(page, 'e2e-wire');
+});
+
+test('API account: images and thinking are set in the editor and reset to the default', async ({ page }) => {
+  await daemonRequest('profiles.addApi', { preset: 'vllm', label: 'E2E Qwen', baseUrl: `${API_STUB_URL}/v1` });
+  await page.reload();
+  await row(page, 'e2e-qwen').locator('[data-part="profile-edit"]').click();
+  const sheet = page.locator('[data-part="sheet"]');
+  await choose(page, 'api-images', 'yes');
+  await choose(page, 'api-thinking', 'off');
+  await sheet.locator('[data-part="profile-save"]').click();
+  await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  let saved = (await daemonRequest('profiles.get', { id: 'e2e-qwen' })) as Profile;
+  expect([saved.api?.images, saved.api?.thinking, saved.kinds.chat.images]).toEqual([true, false, true]);
+  await choose(page, 'api-images', 'auto');
+  await choose(page, 'api-thinking', 'on');
+  await sheet.locator('[data-part="profile-save"]').click();
+  await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  saved = (await daemonRequest('profiles.get', { id: 'e2e-qwen' })) as Profile;
+  expect([saved.api?.images, saved.api?.thinking, saved.kinds.chat.images]).toEqual([undefined, undefined, false]);
+  await page.locator('[data-part="sheet-close"]').click();
+  await removeAccount(page, 'e2e-qwen');
 });
 
 test('the providers to add are a tidy list: one row each, all the same width', async ({ page }) => {

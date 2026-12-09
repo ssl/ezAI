@@ -539,9 +539,10 @@
       "preset": "API provider",
       "baseUrl": "Base URL",
       "protocol": "Protocol",
+      "protocolHint": "The format your server speaks, not who makes the model. Code sessions run with Codex on OpenAI-compatible servers and with Claude Code on Anthropic-compatible ones, always against this server.",
       "protocols": {
-        "anthropic": "Anthropic-compatible",
-        "openai": "OpenAI-compatible"
+        "anthropic": "Anthropic-compatible (Messages API)",
+        "openai": "OpenAI-compatible (Chat Completions, Responses)"
       },
       "advanced": "Advanced",
       "codeBaseUrl": "Base URL for code sessions",
@@ -557,6 +558,15 @@
       "keyRequired": "Enter the API key first.",
       "manual": "Models added by hand",
       "manualHint": "One model id per line",
+      "images": "Images",
+      "imagesAuto": "As the model list says",
+      "imagesYes": "The models take images",
+      "imagesNo": "No images",
+      "imagesHint": "A local server often does not say whether a model reads images",
+      "thinking": "Thinking",
+      "thinkingOn": "As the model does",
+      "thinkingOff": "Off",
+      "thinkingHint": "Off asks the server for no thinking (enable_thinking: false, for Qwen and similar models). Chat sessions only",
       "keyStored": "Key stored",
       "keyNone": "No key",
       "keyOptionalState": "No key stored; this provider works without one",
