@@ -309,17 +309,18 @@ test('a tab closed after its bind failed, or while it failed, loses its error an
   await expect(err).toHaveText(/not reachable over CDP/);
   await expect(link).toBeVisible();
 
-  // closed after the failure
+  // closed after the failure, with the rebind timer held so only setTabs can clear the error
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+  const tab1 = await attaches('tab1');
   await showTabs(['tab2']);
+  await page.clock.runFor(100);
   await expect(err).toHaveText('');
   await expect(link).toBeHidden();
-  const tab1 = await attaches('tab1');
   await page.clock.fastForward(60_000);
   await expect.poll(() => attaches('tab2')).toBe(1);
   expect(await attaches('tab1')).toBe(tab1);
 
-  // closed while its bind was on its way, which then failed; the page's time moves only when the test says so
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  // closed while its bind was on its way, which then failed
   await page.evaluate(() => Object.assign(window, { bindReplies: ['unavailable'], bindDelay: 1_000 }));
   await showTabs(['tab2', 'tab3']);
   await expect.poll(() => attaches('tab3')).toBe(1);
