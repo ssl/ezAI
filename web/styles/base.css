@@ -670,20 +670,6 @@ input[type="radio"] {
   gap: var(--ez-s6);
   align-content: start;
 }
-[data-part="page"][data-wide] {
-  max-width: none;
-  height: 100%;
-  padding: var(--ez-s7) var(--ez-s3) 0;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: var(--ez-s6);
-}
-/* the head of a wide page sits where every other page has it */
-[data-part="page"][data-wide] > [data-part="page-head"] {
-  width: 100%;
-  max-width: calc(var(--ez-page-w) + 2 * (var(--ez-s5) - var(--ez-s3)));
-  margin-inline: auto;
-  padding-inline: calc(var(--ez-s5) - var(--ez-s3));
-}
 [data-part="page-head"] {
   display: flex;
   flex-wrap: wrap;
@@ -871,12 +857,6 @@ kbd {
   [data-part="page"] {
     padding: var(--ez-s4) var(--ez-s2) var(--ez-s6);
     gap: var(--ez-s5);
-  }
-  [data-part="page"][data-wide] {
-    height: auto;
-    min-height: 100%;
-    padding: var(--ez-s2) 0 0;
-    gap: var(--ez-s3);
   }
   .ez-input,
   .ez-select,

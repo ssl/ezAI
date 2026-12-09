@@ -1,4 +1,4 @@
-// The template every page outside a session shares: one column with a head, rows, and the empty state.
+// The template every page of the sidebar but Files shares: one column with a head, rows, and the empty state.
 
 import { openMenu } from './dialogs.js';
 import { h, icon } from './ui.js';
@@ -6,16 +6,15 @@ import { h, icon } from './ui.js';
 /**
  * The page and its head: the title and the actions on the right. The shell's own title row hides.
  * @param {ViewContext} ctx
- * @param {{ key: string, title: string, actions?: HChild[], wide?: boolean }} o
- *   `wide` lets the page fill the window, for Files' two panes
+ * @param {{ key: string, title: string, actions?: HChild[] }} o
  * @returns {HTMLDivElement}
  */
-export function pageShell(ctx, { key, title, actions = [], wide = false }) {
+export function pageShell(ctx, { key, title, actions = [] }) {
   ctx.setHeader('');
   const shown = actions.filter((a) => a != null && a !== false);
   return h(
     'div',
-    { 'data-part': 'page', 'data-page': key, 'data-wide': wide ? '' : null },
+    { 'data-part': 'page', 'data-page': key },
     h(
       'header',
       { 'data-part': 'page-head' },
