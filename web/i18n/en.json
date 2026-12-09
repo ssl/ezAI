@@ -539,9 +539,10 @@
       "preset": "API provider",
       "baseUrl": "Base URL",
       "protocol": "Protocol",
+      "protocolHint": "The format your server speaks, not who makes the model. Code sessions run with Codex on OpenAI-compatible servers and with Claude Code on Anthropic-compatible ones, always against this server.",
       "protocols": {
-        "anthropic": "Anthropic-compatible",
-        "openai": "OpenAI-compatible"
+        "anthropic": "Anthropic-compatible (Messages API)",
+        "openai": "OpenAI-compatible (Chat Completions, Responses)"
       },
       "advanced": "Advanced",
       "codeBaseUrl": "Base URL for code sessions",
