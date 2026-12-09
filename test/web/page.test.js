@@ -141,3 +141,31 @@ test('removeItem: a "no" puts the focus back on the menu button; an error is rep
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(failed.length, 1);
 });
+
+test('rowSwitch: a newer flip that fails before an older one is saved shows the older one', async () => {
+  /** @type {Array<(ok: boolean) => void>} */
+  const settle = [];
+  const input = /** @type {HTMLInputElement & { listeners: Record<string, Array<() => Promise<void>>> }} */ (
+    /** @type {unknown} */ (
+      rowSwitch({
+        part: 'x-toggle',
+        label: 'On: x',
+        checked: false,
+        toggle: () => new Promise((resolve, reject) => settle.push((ok) => (ok ? resolve(undefined) : reject(new Error('nope'))))),
+        fail: () => {},
+      })
+    )
+  );
+  input.checked = false;
+  const flip = () => {
+    input.checked = !input.checked;
+    return input.listeners.change?.[0]?.();
+  };
+  const on = flip();
+  const off = flip();
+  settle[1]?.(false);
+  await off;
+  settle[0]?.(true);
+  await on;
+  assert.equal(input.checked, true, 'the daemon took the first flip');
+});
