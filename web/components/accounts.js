@@ -644,7 +644,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
     setPrimary(probe, save);
     return [
       field(t('accounts.api.preset'), picker),
-      protocol ? field(t('accounts.api.protocol'), protocol) : null,
+      protocol ? field(t('accounts.api.protocol'), protocol, { hint: t('accounts.api.protocolHint'), wide: true }) : null,
       field(t('accounts.api.baseUrl'), baseUrl, { hint: docs, wide: true }),
       key
         ? field(t(preset.needsKey ? 'accounts.api.key' : 'accounts.api.keyOptional'), key, { wide: true })

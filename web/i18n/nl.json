@@ -539,9 +539,10 @@
       "preset": "API-aanbieder",
       "baseUrl": "Basis-URL",
       "protocol": "Protocol",
+      "protocolHint": "Het formaat dat je server spreekt, niet wie het model maakt. Codesessies lopen met Codex op OpenAI-compatibele servers en met Claude Code op Anthropic-compatibele, altijd tegen deze server.",
       "protocols": {
-        "anthropic": "Anthropic-compatibel",
-        "openai": "OpenAI-compatibel"
+        "anthropic": "Anthropic-compatibel (Messages API)",
+        "openai": "OpenAI-compatibel (Chat Completions, Responses)"
       },
       "advanced": "Geavanceerd",
       "codeBaseUrl": "Basis-URL voor codesessies",
