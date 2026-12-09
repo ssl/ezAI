@@ -744,3 +744,52 @@ test.describe('usage', () => {
     expect(await pressed('usage-group')).toEqual(['profile:false', 'model:false', 'day:true']);
   });
 });
+
+const PROMPT = { id: 'p1', name: 'review', description: '', text: 'Review this', scope: 'all' };
+
+test.describe('edit sheet', () => {
+  test('a second submit while the save is on its way saves once', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [] }], 'prompts.create': [{ hold: true }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    await part(page, 'prompts-new').click();
+    await page.locator('[data-part="prompt-name-input"]').fill('review');
+    await page.locator('[data-part="prompt-text-input"]').fill('Review this');
+    // a disabled Save already stops a second Enter or click; requestSubmit() does not look at it
+    await page.evaluate(() => {
+      const form = document.querySelector<HTMLFormElement>('[data-part="prompt-form"]');
+      form?.requestSubmit();
+      form?.requestSubmit();
+    });
+    await page.waitForTimeout(100);
+    expect(await calls(page, 'prompts.create')).toHaveLength(1);
+    await release(page, 'prompts.create', { value: PROMPT });
+    await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+  });
+
+  test('"Only these accounts" with none ticked asks for an account and sends nothing', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [] }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    await part(page, 'prompts-new').click();
+    await page.locator('[data-part="prompt-name-input"]').fill('review');
+    await page.locator('[data-part="prompt-text-input"]').fill('Review this');
+    await page.locator('[data-part="prompt-scope-some"]').check();
+    await page.locator('[data-part="prompt-save"]').click();
+    await expect(page.locator('[data-part="sheet-msg"]')).toHaveText('Pick at least one account, or All accounts.');
+    await expect(page.locator('[data-part="sheet"]')).toHaveCount(1);
+    expect(await calls(page, 'prompts.create')).toHaveLength(0);
+  });
+
+  test('"Cancel" in the delete question keeps the sheet and what was typed', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [PROMPT] }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    await part(page, 'prompt-edit').click();
+    await page.locator('[data-part="prompt-text-input"]').fill('Review this twice');
+    await page.locator('[data-part="prompt-delete"]').click();
+    await page.locator('dialog[open] button:not([data-part])').click();
+    // the dialog leaves the page as it answers, so the sheet has had its say by then
+    await expect(page.locator('[data-part="session-dialog"]')).toHaveCount(0);
+    await expect(page.locator('[data-part="sheet"]')).toHaveCount(1);
+    await expect(page.locator('[data-part="prompt-text-input"]')).toHaveValue('Review this twice');
+    expect(await calls(page, 'prompts.delete')).toHaveLength(0);
+  });
+});

@@ -285,7 +285,7 @@ export function editSheet(o) {
     foot: sheetFoot({ remove: del, cancelPart: parts.cancel, save, onCancel: () => sheet.close() }),
     onClose: () => o.refocus?.()?.focus(),
     onSubmit: async () => {
-      if (save.disabled) return; // a second Enter would save twice
+      if (save.disabled) return; // a disabled Save stops Enter and clicks, not a requestSubmit()
       msg.textContent = '';
       const scope = o.scope ? o.scope.value() : 'all';
       if (!scope) {
