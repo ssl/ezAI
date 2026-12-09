@@ -92,12 +92,12 @@ function statusInDb(sid: string): unknown {
   }
 }
 
-test('the compiled CLI runs a session in a session host started from the build output, and SIGTERM ends its turn for good', {
+test('the compiled CLI runs a session in a session host started from the build output; SIGTERM leaves its turn to the next daemon, Ctrl-C ends it for good', {
   timeout: 120_000,
 }, async () => {
   const first = await start();
-  const create = (prompt: string) => first.c.request('sessions.create', { kind: 'code', profileId: 'gpt', cwd: home, prompt });
-  const s = await create('hello');
+  const create = (c: TestClient, prompt: string) => c.request('sessions.create', { kind: 'code', profileId: 'gpt', cwd: home, prompt });
+  const s = await create(first.c, 'hello');
   await until('the answer', async () => (await first.c.request('sessions.get', { id: s.id })).session.status === 'idle');
   const got = await first.c.request('sessions.get', { id: s.id });
   assert.equal(got.messages.at(-1)?.parts.map(partText).join(''), 'Codex: hello');
@@ -105,28 +105,41 @@ test('the compiled CLI runs a session in a session host started from the build o
   const command = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(must(pid, 'a session host'))], { encoding: 'utf8' });
   assert.ok(command.includes(join(OUT, 'daemon', 'src', 'host', 'main.js')), command);
 
-  // SIGTERM is what launchd and Ctrl-C send: the running turn ends with the daemon and its host
-  const slow = await create('[slow] a turn that is running when the daemon stops');
-  await first.c.waitEvent('session.delta', (e) => e.sid === slow.id);
-  const hosts = sessionHostPids(home);
-  assert.equal(hosts.length, 2);
+  // SIGTERM is what launchd and systemd send, also to restart the service: the turn goes on in its host
+  const kept = await create(first.c, '[slow] a turn that is running when the service restarts');
+  await first.c.waitEvent('session.delta', (e) => e.sid === kept.id);
+  const keptHosts = sessionHostPids(home);
   first.c.close();
   first.proc.kill('SIGTERM');
   assert.equal(await first.exited, 0);
+  assert.ok(keptHosts.every(alive), 'the session hosts outlive the daemon');
+  const second = await start();
+  await until(
+    'the turn to end under the next daemon',
+    async () => (await second.c.request('sessions.get', { id: kept.id })).session.status === 'idle',
+  );
+
+  // Ctrl-C stops for good: the running turn ends with the daemon and its host
+  const slow = await create(second.c, '[slow] a turn that is running when the daemon stops');
+  await second.c.waitEvent('session.delta', (e) => e.sid === slow.id);
+  const hosts = sessionHostPids(home);
+  second.c.close();
+  second.proc.kill('SIGINT');
+  assert.equal(await second.exited, 0);
   await until('the session hosts to be gone', () => hosts.every((p) => !alive(p)));
   assert.equal(statusInDb(slow.id), 'idle');
   assert.deepEqual(sessionHostPids(home), []);
 
   // the next daemon does not take the turn up again
-  const second = await start();
-  const after = await second.c.request('sessions.get', { id: slow.id });
+  const third = await start();
+  const after = await third.c.request('sessions.get', { id: slow.id });
   assert.equal(after.session.status, 'idle');
   assert.deepEqual(
     after.messages.map((m) => m.role).filter((role) => role !== 'assistant'),
     ['user'],
   );
   assert.deepEqual(sessionHostPids(home), []);
-  second.c.close();
-  second.proc.kill('SIGTERM');
-  assert.equal(await second.exited, 0);
+  third.c.close();
+  third.proc.kill('SIGINT');
+  assert.equal(await third.exited, 0);
 });

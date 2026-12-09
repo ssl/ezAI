@@ -218,7 +218,7 @@ test('a daemon that is stopped for good ends the turn and its host; the next dae
   await d.stop('stop', true);
   td = undefined;
   c = undefined;
-  // a stop as SIGTERM causes it (launchd, Ctrl-C): nothing of the session runs on without a daemon
+  // a stop as Ctrl-C causes it: nothing of the session runs on without a daemon
   assert.equal(alive(pid), false);
 
   await boot({ home: d.home });

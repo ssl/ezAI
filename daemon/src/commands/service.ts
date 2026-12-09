@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ezaiHome, loadConfig, localUrl } from '../core/config.ts';
 import { errText } from '../lib/errors.ts';
+import { instanceLockHolder } from '../lib/instance-lock.ts';
 import { defaultLaunchctl, LABEL, launchdDryRun, launchdInstall, launchdJob, launchdUninstall, plistPath } from '../lib/startup.ts';
 
 export { LABEL };
@@ -38,9 +39,22 @@ async function install(): Promise<number> {
 }
 
 async function uninstall(): Promise<number> {
+  if ((await launchdJob(defaultLaunchctl()))?.pid) await stopForGood();
   const had = await launchdUninstall({ unload: true, launchctl: defaultLaunchctl() });
   console.log(had ? `removed ${plistPath()}` : 'service was not installed');
   return 0;
+}
+
+/** launchd stops the daemon with SIGTERM, which leaves running sessions for the next daemon; switched off, they end, as with Ctrl-C. */
+async function stopForGood(): Promise<void> {
+  const holder = instanceLockHolder(ezaiHome());
+  if (!holder) return;
+  try {
+    process.kill(holder.pid, 'SIGINT');
+  } catch {
+    return;
+  }
+  for (let i = 0; i < 100 && instanceLockHolder(ezaiHome())?.pid === holder.pid; i++) await new Promise((r) => setTimeout(r, 100));
 }
 
 async function status(): Promise<number> {

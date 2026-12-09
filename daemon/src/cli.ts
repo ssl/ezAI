@@ -102,8 +102,9 @@ async function runDaemon(args: string[]): Promise<undefined> {
   // the token link only goes to an interactive terminal, not into launchd log files
   if (process.stdout.isTTY) console.log(`Open: ${d.url}/#token=${d.token}`);
   else console.log('Token: run `ezai token`');
+  // Ctrl-C stops for good; SIGTERM comes from launchd or systemd, also when they restart the service, so running sessions are left for the next daemon
   process.on('SIGINT', () => void end('stop'));
-  process.on('SIGTERM', () => void end('stop'));
+  process.on('SIGTERM', () => void end('detach'));
   // the supervisor is gone without stopping us: free the port for whoever starts next
   process.on('disconnect', () => void end('detach'));
   toSupervisor?.({ t: 'ready', rev: d.app.rev, healthUrl: `${d.url}/healthz` });

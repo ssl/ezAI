@@ -32,11 +32,11 @@ The Startup switch in Settings (or `ezai service install` on macOS) has the serv
 
 | What happens | A running turn of a code session | A waiting approval |
 | --- | --- | --- |
-| Update with a restart, daemon crash, `kill -9` of the daemon | goes on in its host; the next daemon picks it up | stays open; the next daemon asks it again |
+| Update with a restart, daemon crash, `kill -9` of the daemon, SIGTERM (launchd or systemd stopping or restarting the service) | goes on in its host; the next daemon picks it up | stays open; the next daemon asks it again |
 | The daemon is away for a long time | goes on in its host, unless its unconfirmed output passes 128 MiB, which stops the turn; 30 minutes after the turn ends with no daemon, the host exits and leaves unconfirmed events in its spill file | stays open; the next daemon asks it again |
-| The session host crashes or is killed | cut off: noted and continued | lost with the turn |
+| The session host crashes or is killed, also by shutting the machine down | cut off: noted and continued at the next start | lost with the turn |
 | An update changed the host protocol | the old host is stopped; the turn is noted and continued | lost with the turn |
-| Ctrl-C, `ezai service uninstall`, shutting the machine down (SIGINT, SIGTERM) | ended: the hosts are stopped with the daemon | dropped |
+| Ctrl-C (SIGINT), `ezai service uninstall` (which sends the daemon SIGINT first) | ended: the hosts are stopped with the daemon | dropped |
 
 A host that has nothing left to do (no turn, no engine process, no background task) exits after 10 seconds and is started again for the next message.
 
@@ -69,7 +69,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 * A chat on Ollama or an API account has no provider session: its new turn sends the stored history again, and the text that had streamed before the cut is not in it.
 * What the engine was doing at the moment it was cut off may be half done (a command that was running, a file half written). The engine is told it was interrupted, not what completed.
 * A message that is sent again after a cut-off turn is a new turn for the engine: rewinding to that message is not possible.
-* Stopping ezAI (Ctrl-C, SIGTERM) and a shutdown of the machine end running turns. They are not continued at the next start.
+* Stopping ezAI (Ctrl-C, `ezai service uninstall`) ends running turns. They are not continued at the next start.
 * Session hosts are per machine and per ezAI home; they do not survive a reboot.
 
 ## Files
