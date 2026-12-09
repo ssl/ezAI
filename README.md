@@ -73,6 +73,8 @@ npm run test:web   # browser tests (once: npx playwright install chromium)
 npm run dev        # the daemon from source
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for single tests, test rules and style.
+
 ```text
 daemon/     the server, the CLI and their tests
 protocol/   the WebSocket API shared by daemon and web app
