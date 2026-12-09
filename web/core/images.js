@@ -65,39 +65,105 @@ export const setImageFetcher = (f) => {
 };
 /** @type {WeakMap<Element, string>} */
 const waiting = new WeakMap();
+/** One observer per scroller, and one for the window. @type {WeakMap<Element, IntersectionObserver>} */
+const observers = new WeakMap();
 /** @type {IntersectionObserver | null} */
-let nearby = null;
-/** @param {HTMLImageElement} img @param {string} ref */
-const fetchInto = (img, ref) =>
+let windowObserver = null;
+
+/** @param {Element} el */
+function scrollerOf(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
+/**
+ * Sets the picture; when it grows the row above what the reader looks at, the scroller moves with it, unless the browser
+ * already keeps the place itself (overflow-anchor).
+ * @param {HTMLImageElement} img
+ * @param {string} src
+ * @param {Element | null} root
+ */
+function show(img, src, root) {
+  let row = /** @type {Element | null} */ (img);
+  while (root && row && row.parentElement !== root) row = row.parentElement;
+  if (root && row && getComputedStyle(root).overflowAnchor !== 'auto') {
+    const box = row;
+    const was = box.getBoundingClientRect().height;
+    img.addEventListener(
+      'load',
+      () => {
+        const r = box.getBoundingClientRect();
+        const grew = r.height - was;
+        if (grew && r.bottom - grew <= root.getBoundingClientRect().top) root.scrollTop += grew;
+      },
+      { once: true },
+    );
+  }
+  img.src = src;
+}
+
+/**
+ * A picture that could not be fetched becomes a Retry button in its place.
+ * @param {HTMLImageElement} img
+ * @param {string} ref
+ * @param {Element | null} root
+ */
+function fetchInto(img, ref, root) {
   fetchImage?.(ref).then(
-    (im) => {
-      img.src = imageSrc(im);
-    },
+    (im) => show(img, imageSrc(im), root),
     () => {
-      img.dataset.failed = 'true';
+      const again = h(
+        'button',
+        {
+          type: 'button',
+          class: 'ez-btn',
+          'data-part': 'message-image-retry',
+          onclick: () => {
+            const focused = document.activeElement === again;
+            again.replaceWith(img);
+            if (focused) img.focus();
+            fetchInto(img, ref, root);
+          },
+        },
+        icon('reload'),
+        t('common.retry'),
+      );
+      img.replaceWith(again);
     },
   );
+}
+
 /**
- * Fetches the image of a reference once it comes near the screen, so a long history does not load every screenshot.
+ * Fetches the image of a reference once it comes within 800 pixels of what its scroller shows, so a long history does
+ * not load every screenshot but the reader rarely sees one arrive.
  * @param {HTMLImageElement} img
  * @param {string} ref
  */
 export function loadWhenNear(img, ref) {
-  if (typeof IntersectionObserver === 'undefined') return void fetchInto(img, ref);
-  nearby ??= new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        const ref = waiting.get(e.target);
-        if (!e.isIntersecting || ref === undefined) continue;
-        nearby?.unobserve(e.target);
-        waiting.delete(e.target);
-        fetchInto(/** @type {HTMLImageElement} */ (e.target), ref);
-      }
-    },
-    { rootMargin: '800px' },
-  );
+  if (typeof IntersectionObserver === 'undefined') return void fetchInto(img, ref, null);
   waiting.set(img, ref);
-  nearby.observe(img);
+  // the row is put on the page after it is built, and only then is its scroller known
+  queueMicrotask(() => {
+    const root = img.isConnected ? scrollerOf(img) : null;
+    let io = root ? observers.get(root) : windowObserver;
+    if (!io) {
+      io = new IntersectionObserver(
+        (entries, self) => {
+          for (const e of entries) {
+            const ref = waiting.get(e.target);
+            if (!e.isIntersecting || ref === undefined) continue;
+            self.unobserve(e.target);
+            waiting.delete(e.target);
+            fetchInto(/** @type {HTMLImageElement} */ (e.target), ref, root);
+          }
+        },
+        { root, rootMargin: '800px' },
+      );
+      if (root) observers.set(root, io);
+      else windowObserver = io;
+    }
+    io.observe(img);
+  });
 }
 
 /**

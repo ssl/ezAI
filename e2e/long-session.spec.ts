@@ -1,7 +1,7 @@
 // A long session opens on its newest page, at the bottom, and pages back as the reader scrolls up.
 import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
-import { dropSocket, holdRequests, hookSockets, login, releaseRequests } from './helpers.ts';
+import { dropSocket, holdRequests, hookSockets, login, releaseRequests, sentCount } from './helpers.ts';
 import { seedLongSession } from './long-session.ts';
 
 const PAGE = 50;
@@ -70,23 +70,23 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a long session opens on its newest page, already at the bottom: no frame shows the top, nothing scrolls past', async ({ page }) => {
-  // 1210 messages: the newest page holds a question with a picture, which loads after the first frame
-  const s = await seedLongSession(1210);
+  // 1204 messages: the last question has a picture, near enough to the bottom to load right after the first frame
+  const s = await seedLongSession(1204);
   try {
     const watched = await openAndWatch(page, s.id);
     expect(watched.fromBottom, 'the first frame with messages is at the bottom').toBeLessThan(2);
     expect(Math.max(...watched.gaps), 'and so is every frame after it: nothing eases down').toBeLessThan(2);
     const ids = await shownIds(page);
     expect(ids).toHaveLength(PAGE);
-    expect(ids.at(-1)).toBe('m1209');
-    expect(ids[0]).toBe(`m${1210 - PAGE}`);
+    expect(ids.at(-1)).toBe('m1203');
+    expect(ids[0]).toBe(`m${1204 - PAGE}`);
     await expect(page.locator(`${list} [data-part="message-image"]`)).toHaveCount(1);
     await expect
       .poll(() =>
         page.evaluate((sel) => {
           const el = document.querySelector<HTMLElement>(sel);
           const img = el?.querySelector<HTMLImageElement>('[data-part="message-image"]');
-          return !!img?.complete && !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+          return !!img?.naturalWidth && !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
         }, list),
       )
       .toBe(true);
@@ -124,6 +124,94 @@ test('scrolling up loads older pages above, keeps the message in view where it w
     await dropSocket(page);
     await expect.poll(() => shownIds(page)).toHaveLength(130);
     expect(Math.abs((await page.locator(list).evaluate((el) => el.scrollTop)) - top)).toBeLessThan(2);
+  } finally {
+    await s.drop();
+  }
+});
+
+/** Resolves once the page has drawn twice and run what was queued meanwhile, such as intersection observers. */
+const afterFrames = (page: Page) =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+
+for (const [who, anchor] of [
+  ['the browser keeps', 'auto'],
+  ['without scroll anchoring the app keeps', 'none'],
+] as const) {
+  test(`a picture in the history is fetched within 800 px of the list, before it shows; ${who} the reader's place`, async ({ page }) => {
+    // 130 messages: the newest page holds a question with a picture (m100) some screens above the bottom
+    const s = await seedLongSession(130);
+    try {
+      await hookSockets(page);
+      await page.goto(`/#/s/${s.id}`);
+      await expect.poll(() => shownIds(page)).toHaveLength(PAGE);
+      const img = page.locator(`${list} [data-id="${s.id}-m100"] [data-part="message-image"]`);
+      await expect(img).toHaveCount(1);
+      await page.locator(list).evaluate((el, a) => {
+        el.style.overflowAnchor = a;
+      }, anchor);
+      await afterFrames(page);
+      expect(await sentCount(page, '"sessions.image"'), 'far from the screen it waits').toBe(0);
+
+      // scrolled up to 400 px below the picture: it is fetched though not yet on screen
+      const was = await img.evaluate((pic) => {
+        const el = pic.closest<HTMLElement>('[data-part="messages"]');
+        if (!el) throw new Error('no message list');
+        el.scrollTop += pic.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 400;
+        const top = el.getBoundingClientRect().top;
+        const row = [...el.children].find((r) => r.getBoundingClientRect().top >= top);
+        row?.setAttribute('data-e2e-anchor', '');
+        return { row: row?.getBoundingClientRect().top ?? 0, height: pic.getBoundingClientRect().height };
+      });
+      await expect.poll(() => img.evaluate((pic) => (pic as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      await afterFrames(page);
+      expect(await sentCount(page, '"sessions.image"')).toBe(1);
+      const now = await img.evaluate((pic) => {
+        const el = pic.closest<HTMLElement>('[data-part="messages"]');
+        const row = el?.querySelector('[data-e2e-anchor]');
+        return {
+          row: row?.getBoundingClientRect().top ?? 0,
+          height: pic.getBoundingClientRect().height,
+          above: pic.getBoundingClientRect().bottom <= (el?.getBoundingClientRect().top ?? 0),
+        };
+      });
+      expect(now.above, 'it arrived before it came on screen').toBe(true);
+      expect(now.height, 'and it grew the list above the reader').toBeGreaterThan(was.height);
+      expect(Math.abs(now.row - was.row), 'the row the reader looks at stays put').toBeLessThan(1);
+    } finally {
+      await s.drop();
+    }
+  });
+}
+
+test('a picture that could not be fetched is a Retry button in its place, and a tap fetches it again', async ({ page }) => {
+  // the first sessions.image fails, as when the daemon is busy or the link drops
+  await page.addInitScript(() => {
+    let failed = false;
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      override send(data: Parameters<WebSocket['send']>[0]) {
+        const frame = typeof data === 'string' ? JSON.parse(data) : null;
+        if (frame?.op !== 'sessions.image' || failed) return super.send(data);
+        failed = true;
+        const reply = { id: frame.id, ok: false, error: { code: 'unavailable', message: 'busy' } };
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })));
+      }
+    };
+  });
+  const s = await seedLongSession(4);
+  try {
+    await hookSockets(page);
+    await page.goto(`/#/s/${s.id}`);
+    const retry = page.locator(`${list} [data-part="message-image-retry"]`);
+    const img = page.locator(`${list} [data-part="message-image"]`);
+    await expect(retry).toHaveText('Retry');
+    await expect(img).toHaveCount(0);
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(retry).toHaveCount(0);
+    await expect.poll(() => img.evaluate((pic) => (pic as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(img).toBeFocused();
+    expect(await sentCount(page, '"sessions.image"')).toBe(2);
   } finally {
     await s.drop();
   }

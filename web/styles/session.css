@@ -1179,10 +1179,20 @@
   display: block;
   object-fit: contain;
 }
-[data-part="message-image"]:not([src]) {
+[data-part="message-image"]:not([src]),
+[data-part="message-image-retry"] {
   width: 160px;
   height: 120px;
   background: var(--ez-surface-hover);
+}
+/* a picture that could not be fetched: the same box, and a tap fetches it again */
+[data-part="message-image-retry"] {
+  border-radius: var(--ez-radius-lg);
+  box-shadow: 0 0 0 1px var(--ez-border);
+  color: var(--ez-text-muted);
+}
+[data-part="message-image-retry"]:hover {
+  color: var(--ez-text);
 }
 [data-part="tool-output-slot"] > [data-part="message-images"] {
   margin: 4px 0;
