@@ -34,6 +34,7 @@ const launch = (userData: string, switches: string[] = []) =>
       EZAI_DESKTOP_CDP_PORT: String(CDP_PORT),
       // the app is single-instance per profile folder, and an installed ezAI may be running
       EZAI_DESKTOP_USER_DATA: userData,
+      EZAI_DESKTOP_HIDDEN: '1',
     },
   });
 

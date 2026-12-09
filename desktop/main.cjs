@@ -517,8 +517,12 @@ function openExternal(url) {
   if (isExternalUrl(url)) shell.openExternal(url).catch(() => {});
 }
 
+/** Tests run the app with no window on screen, no Dock icon and no focus taken. */
+const HIDDEN = process.env.EZAI_DESKTOP_HIDDEN === '1';
+
 function createWindow() {
   win = new BrowserWindow({
+    ...(HIDDEN ? { show: false, focusable: false } : {}),
     width: 1500,
     height: 940,
     minWidth: 900,
@@ -534,6 +538,8 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       additionalArguments: MAC ? ['--ezai-own-chrome'] : [],
+      // a hidden window keeps painting and running timers, so tests behave as on screen
+      ...(HIDDEN ? { backgroundThrottling: false } : {}),
     },
   });
   if (MAC) win.setWindowButtonVisibility(false);
@@ -617,14 +623,15 @@ function guardPermissions(ses, target) {
 }
 
 app.on('second-instance', () => {
-  if (!win) return;
+  if (!win || HIDDEN) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 });
 app.whenReady().then(async () => {
   if (!FIRST) return; // quitting; the first instance shows itself
-  if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
+  if (HIDDEN && MAC) app.setActivationPolicy('accessory');
+  else if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
   guardPermissions(session.defaultSession, 'app');
   const browserSession = session.fromPartition(BROWSER_PARTITION);
   guardPermissions(browserSession, 'browser');
