@@ -1,9 +1,30 @@
 // Command palette (⌘K / Ctrl+K): jump to a screen, an action or a session.
+import { NAV } from '../core/nav.js';
 import { h, icon, navigate, t } from '../core/ui.js';
 
 /**
  * @typedef {{ label: string, hint: string, icon: IconName, path: string }} PaletteItem
  */
+
+/**
+ * New session, every screen of the sidebar, then the sessions.
+ * @param {AppState} s
+ * @returns {PaletteItem[]}
+ */
+export const paletteItems = (s) => [
+  { label: t('nav.new'), hint: t('palette.action'), icon: 'plus', path: '/new' },
+  ...NAV.flat().map(
+    /** @returns {PaletteItem} */ ([key, path]) => ({ label: t(`nav.${key}`), hint: t('palette.screen'), icon: 'chevronRight', path }),
+  ),
+  ...s.sessions.map(
+    /** @returns {PaletteItem} */ (x) => ({
+      label: x.title || t('sidebar.untitled'),
+      hint: s.profiles.find((p) => p.id === x.profileId)?.label ?? '',
+      icon: 'chat',
+      path: `/s/${encodeURIComponent(x.id)}`,
+    }),
+  ),
+];
 
 /** @type {HTMLDialogElement | null} the open palette */
 let open = null;
@@ -13,22 +34,7 @@ export function openPalette(ctx) {
   // a redraw of the shell takes the dialog off the page without closing it
   if (open?.isConnected) return;
   const { state } = ctx;
-  const screens = ['files', 'routines', 'agents', 'accounts', 'models', 'usage', 'settings'];
-  /** @type {() => PaletteItem[]} */
-  const all = () => [
-    { label: t('nav.new'), hint: t('palette.action'), icon: 'plus', path: '/new' },
-    ...screens.map(
-      /** @returns {PaletteItem} */ (k) => ({ label: t(`nav.${k}`), hint: t('palette.screen'), icon: 'chevronRight', path: `/${k}` }),
-    ),
-    ...state.get().sessions.map(
-      /** @returns {PaletteItem} */ (s) => ({
-        label: s.title || t('sidebar.untitled'),
-        hint: state.get().profiles.find((p) => p.id === s.profileId)?.label ?? '',
-        icon: 'chat',
-        path: `/s/${encodeURIComponent(s.id)}`,
-      }),
-    ),
-  ];
+  const all = () => paletteItems(state.get());
   /** @type {PaletteItem[]} */
   let items = [];
   let index = 0;
