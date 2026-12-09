@@ -1,8 +1,24 @@
-# ezAI
+<p align="center">
+  <img src="desktop/assets/icon.png" alt="ezAI" width="112">
+</p>
 
-<img src="web/apple-touch-icon.png" alt="" width="64">
+<h1 align="center">ezAI</h1>
 
-One app for all your AI: Claude, ChatGPT, Google, any API key and local models. It runs on your own computer, works offline with a local model, and you can carry on from your phone.
+<p align="center">
+  One app for all your AI: Claude, ChatGPT, Google, any API key and local models.<br>
+  On your own computer, offline with a local model, and from your phone.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> &nbsp;&middot;&nbsp;
+  <a href="#accounts">Accounts</a> &nbsp;&middot;&nbsp;
+  <a href="docs/architecture.md">Architecture</a> &nbsp;&middot;&nbsp;
+  <a href="docs/security.md">Security</a>
+</p>
+
+<p align="center">
+  <img src="docs/demo.gif" alt="ezAI: a chat, a code session with an approval, moving a session to another account, and the settings pages" width="880">
+</p>
 
 ## What it does
 
