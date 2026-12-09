@@ -223,3 +223,42 @@ test('a failed bind offers Retry and is tried again by itself; a later bind clea
   await expect(err).toHaveText('');
   await expect.poll(binds).toBe(7);
 });
+
+test('a view not found while its bind waits, but changed meanwhile, is bound once more', async ({ page }) => {
+  // a view held in a dialog: the daemon answers not_found only after the tab already changed
+  await page.addInitScript(() => {
+    type W = { bindReplies: string[]; binds: number; tabsListener?: (info: unknown) => void };
+    const w = window as unknown as W & { ezaiDesktop: { browser: { onTabs: (cb: (info: unknown) => void) => () => void } } };
+    Object.assign(w, { bindReplies: ['not_found'], binds: 0 });
+    w.ezaiDesktop.browser.onTabs = (cb) => {
+      w.tabsListener = cb;
+      return () => {};
+    };
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      override send(data: Parameters<WebSocket['send']>[0]) {
+        const frame = typeof data === 'string' ? JSON.parse(data) : null;
+        if (frame?.op !== 'browser.bind') return super.send(data);
+        w.binds++;
+        const code = w.bindReplies.shift() ?? 'ok';
+        const reply =
+          code === 'ok'
+            ? { id: frame.id, ok: true, result: { url: 'about:blank', tabId: 'tab1' } }
+            : { id: frame.id, ok: false, error: { code, message: 'desktop browser view not found' } };
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })), 1_000);
+      }
+    };
+  });
+  const binds = () => page.evaluate(() => (window as unknown as { binds: number }).binds);
+  await page.reload();
+  await startSession(page, 'held view');
+  const sid = (await page.evaluate(() => location.hash)).replace('#/s/', '');
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect.poll(binds).toBe(1);
+  await page.evaluate((s) => {
+    const w = window as unknown as { tabsListener?: (info: unknown) => void };
+    w.tabsListener?.({ sid: s, active: 'tab1', tabs: [{ id: 'tab1', url: 'about:blank', title: 'answer true' }] });
+  }, sid);
+  await expect.poll(binds).toBe(2);
+  await expect(page.locator('[data-part="browser-error"]')).toHaveText('');
+});

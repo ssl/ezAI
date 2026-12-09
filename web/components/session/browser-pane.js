@@ -325,10 +325,16 @@ function desktopPane(d, client, sid, close) {
     if (failed.has('')) return void start();
     for (const id of [...failed]) bindTab(id);
   }
+  /** Tabs with a bind on its way, and those of them that changed meanwhile and are worth another try. */
+  const inFlight = new Set();
+  const again = new Set();
   /** @param {string} id */
   async function bindTab(id) {
+    if (inFlight.has(id)) return void again.add(id);
     if (bound.has(id)) return;
     bound.add(id);
+    inFlight.add(id);
+    let retry = false;
     await connecting(async () => {
       try {
         const a = await d.attach(sid, id);
@@ -338,11 +344,16 @@ function desktopPane(d, client, sid, close) {
         succeeded(id);
       } catch (e) {
         bound.delete(id);
-        // the tab or the session went away meanwhile: nothing the user can act on
-        if (/** @type {RequestError | null} */ (e)?.code !== 'not_found') fail(id, e);
-        else succeeded(id);
+        // a view held in a dialog is not found until it is answered, which changes the tab while this bind still waits
+        if (/** @type {RequestError | null} */ (e)?.code === 'not_found') {
+          retry = again.has(id) && tabs.some((x) => x.id === id);
+          succeeded(id);
+        } else fail(id, e);
       }
     });
+    inFlight.delete(id);
+    again.delete(id);
+    if (retry && !disposed) return bindTab(id);
     scheduleAgain();
   }
   /** Id of the page dialog on the stage, 0 for none. */
