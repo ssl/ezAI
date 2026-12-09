@@ -18,6 +18,7 @@ import { mountSidebar } from './components/sidebar.js';
 import { skillsView } from './components/skills.js';
 import { usageView } from './components/usage.js';
 import { forgetSession } from './core/drafts.js';
+import { setImageFetcher } from './core/images.js';
 import { createSettingsSync } from './core/settings-sync.js';
 import { createStore, splitToken, tokenStore } from './core/store.js';
 import { applyTheme, createState, h, icon, loadI18n, route, startRouter, t } from './core/ui.js';
@@ -38,6 +39,7 @@ async function boot() {
   const signedIn = await signIn(wsUrl, fromHash.token);
   if (!signedIn || typeof signedIn === 'string') return showLogin(config, signedIn ?? undefined);
   const client = signedIn;
+  setImageFetcher((ref) => client.request('sessions.image', { ref }));
   const store = createStore(config.store ?? 'daemon', client);
   const state = createState(
     /** @type {AppState} */ ({

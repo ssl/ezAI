@@ -57,6 +57,49 @@ export async function fileToImage(file) {
 /** @param {ImagePayload} i */
 export const imageSrc = (i) => `data:${i.mediaType};base64,${i.data}`;
 
+/** @type {((ref: string) => Promise<ImagePayload>) | null} */
+let fetchImage = null;
+/** How an image that history sent as a reference is fetched. @param {(ref: string) => Promise<ImagePayload>} f */
+export const setImageFetcher = (f) => {
+  fetchImage = f;
+};
+/** @type {WeakMap<Element, string>} */
+const waiting = new WeakMap();
+/** @type {IntersectionObserver | null} */
+let nearby = null;
+/** @param {HTMLImageElement} img @param {string} ref */
+const fetchInto = (img, ref) =>
+  fetchImage?.(ref).then(
+    (im) => {
+      img.src = imageSrc(im);
+    },
+    () => {
+      img.dataset.failed = 'true';
+    },
+  );
+/**
+ * Fetches the image of a reference once it comes near the screen, so a long history does not load every screenshot.
+ * @param {HTMLImageElement} img
+ * @param {string} ref
+ */
+export function loadWhenNear(img, ref) {
+  if (typeof IntersectionObserver === 'undefined') return void fetchInto(img, ref);
+  nearby ??= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const ref = waiting.get(e.target);
+        if (!e.isIntersecting || ref === undefined) continue;
+        nearby?.unobserve(e.target);
+        waiting.delete(e.target);
+        fetchInto(/** @type {HTMLImageElement} */ (e.target), ref);
+      }
+    },
+    { rootMargin: '800px' },
+  );
+  waiting.set(img, ref);
+  nearby.observe(img);
+}
+
 /**
  * Shows an image at full size in a modal dialog; Escape, the button and a click anywhere close it.
  * @param {string} src

@@ -3,6 +3,7 @@ import type {
   AgentTask,
   EventName,
   EventPayloads,
+  ImageData,
   MessagePage,
   PendingApproval,
   PermissionMode,
@@ -10,6 +11,7 @@ import type {
   SessionGoal,
   SessionInfo,
   SessionKind,
+  SessionMessage,
   SessionStatus,
 } from '../../../../protocol/index.ts';
 import type { App, Client, StopMode } from '../../core/app.ts';
@@ -154,6 +156,31 @@ export function messagePage(ctx: SessionsCtx, id: string, window: MessageWindow)
   const page = ctx.store.messagePage(id, window);
   if (!page) throw new ProtoErr('not_found', 'unknown message');
   return page;
+}
+
+/** Images longer than this in base64 go out as a reference to a client that asks for `imageRefs`. */
+const INLINE_IMAGE = 8_192;
+
+/** The messages with their larger images replaced by a reference that `imageByRef` resolves: `sessionId/messageId/part[/image]`. */
+export function withImageRefs(sid: string, messages: SessionMessage[]): SessionMessage[] {
+  const slim = (im: ImageData, ref: string): ImageData => (im.data.length > INLINE_IMAGE ? { mediaType: im.mediaType, data: '', ref } : im);
+  return messages.map((m) => ({
+    ...m,
+    parts: m.parts.map((p, i) => {
+      if (p.type === 'image') return { ...p, ...slim(p, `${sid}/${m.id}/${i}`) };
+      if (p.type === 'tool_result' && p.images?.length)
+        return { ...p, images: p.images.map((im, j) => slim(im, `${sid}/${m.id}/${i}/${j}`)) };
+      return p;
+    }),
+  }));
+}
+
+export function imageByRef(ctx: SessionsCtx, ref: string): ImageData {
+  const [sid = '', mid = '', part = '', image] = ref.split('/');
+  const p = ctx.store.message(sid, mid)?.parts[Number(part)];
+  const im = p?.type === 'image' ? p : p?.type === 'tool_result' && image !== undefined ? p.images?.[Number(image)] : undefined;
+  if (!im?.data) throw new ProtoErr('not_found', 'unknown image');
+  return { mediaType: im.mediaType, data: im.data };
 }
 
 /** The client is told when the running turn still uses another mode than the one the session is set to. */

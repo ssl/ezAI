@@ -10,7 +10,7 @@ export const PAGE = 50;
  * @param {string} id
  * @param {string | null} oldest
  */
-export const windowParams = (id, oldest) => (oldest ? { id, from: oldest } : { id, limit: PAGE });
+export const windowParams = (id, oldest) => (oldest ? { id, from: oldest, imageRefs: true } : { id, limit: PAGE, imageRefs: true });
 
 /**
  * Starts fetching when the top is less than a screen away, so the reader rarely has to wait for it.
@@ -70,7 +70,7 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     /** @type {MessagePage} */
     let page;
     try {
-      page = await client.request('sessions.messages', { id, before, ...(all ? {} : { limit: PAGE }) });
+      page = await client.request('sessions.messages', { id, before, imageRefs: true, ...(all ? {} : { limit: PAGE }) });
     } catch {
       if (at !== generation || disposed) return;
       failed = true;

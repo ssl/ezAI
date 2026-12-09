@@ -247,7 +247,7 @@ const isErrorCode = oneOf<ErrorCode>({
 const isWireError = obj<WireError>({ code: opt(isErrorCode), message: isString });
 const isEngine = oneOf<Engine>({ 'claude-code': true, codex: true, acp: true });
 const isPermissionMode = among(PERMISSION_MODES);
-const isImage = obj<ImageData>({ mediaType: isString, data: isString });
+const isImage = obj<ImageData>({ mediaType: isString, data: isString, ref: opt(isString) });
 
 const isMessagePart = variants<'type', MessagePart>('type', {
   text: obj({ type: exactly('text'), text: isString, parentToolUseId: opt(isString) }),

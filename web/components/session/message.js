@@ -1,4 +1,4 @@
-import { imageSrc, openLightbox } from '../../core/images.js';
+import { imageSrc, loadWhenNear, openLightbox } from '../../core/images.js';
 import { h, t } from '../../core/ui.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -7,22 +7,24 @@ import { renderMarkdown } from './markdown.js';
  * @returns {HTMLImageElement}
  */
 export function imageEl(im) {
-  const src = imageSrc(im);
-  return h('img', {
+  /** @type {HTMLImageElement} */
+  const img = h('img', {
     'data-part': 'message-image',
-    src,
+    src: im.ref ? null : imageSrc(im),
     alt: t('session.image'),
     loading: 'lazy',
     // an image opens like a button, also from the keyboard
     role: 'button',
     tabindex: '0',
-    onclick: () => openLightbox(src),
+    onclick: () => img.src && openLightbox(img.src),
     onkeydown: (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      openLightbox(src);
+      if (img.src) openLightbox(img.src);
     },
   });
+  if (im.ref) loadWhenNear(img, im.ref);
+  return img;
 }
 
 /**

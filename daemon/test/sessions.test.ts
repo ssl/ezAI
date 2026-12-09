@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import type { SessionMessage } from '../../protocol/index.ts';
 import { MAX_INPUT } from '../src/host/protocol.ts';
+import { withImageRefs } from '../src/modules/sessions/context.ts';
 import { connect, must, partText, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines, within } from './helpers.ts';
 
 useFakeEngines({ chat: true });
@@ -496,6 +498,50 @@ test('sessions.get with limit gives the newest messages and hasMore; sessions.me
     ids.slice(1),
   );
   assert.equal(from.hasMore, true);
+});
+
+test('with imageRefs history sends large images as a reference that sessions.image resolves; small ones stay inline', async () => {
+  const big = { mediaType: 'image/png', data: 'A'.repeat(20_000) };
+  const small = { mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+  const s = await create({ prompt: 'look', images: [big, small] });
+  await idle(s.id);
+  const parts = (m: SessionMessage[]) => m.flatMap((x) => x.parts).flatMap((p) => (p.type === 'image' ? [p] : []));
+  const plain = parts((await c.request('sessions.get', { id: s.id, limit: 10 })).messages);
+  assert.deepEqual(
+    plain.map((p) => p.data.length),
+    [20_000, small.data.length],
+    'without imageRefs everything comes inline, as before',
+  );
+  const [ref, inline] = parts((await c.request('sessions.get', { id: s.id, limit: 10, imageRefs: true })).messages);
+  assert.equal(ref?.data, '');
+  assert.match(ref?.ref ?? '', new RegExp(`^${s.id}/`));
+  assert.deepEqual(inline, { type: 'image', ...small });
+  assert.deepEqual(await c.request('sessions.image', { ref: ref?.ref ?? '' }), big);
+  const paged = parts((await c.request('sessions.messages', { id: s.id, limit: 10, imageRefs: true })).messages);
+  assert.equal(paged[0]?.data, '');
+  for (const bad of [`${s.id}/nope/0`, 'nope', `${s.id}/${ref?.ref?.split('/')[1]}/9`])
+    assert.equal((await c.raw('sessions.image', { ref: bad })).error?.code, 'not_found', bad);
+});
+
+test('withImageRefs also slims the screenshots of a tool result, each by its own reference', () => {
+  const shot = { mediaType: 'image/png', data: 'B'.repeat(10_000) };
+  const [m] = withImageRefs('s1', [
+    {
+      id: 'm1',
+      role: 'assistant',
+      createdAt: '',
+      parts: [
+        { type: 'text', text: 'hi' },
+        { type: 'tool_result', toolUseId: 't', content: '', images: [shot, shot] },
+      ],
+    },
+  ]);
+  const res = m?.parts[1];
+  assert.equal(m?.parts[0]?.type, 'text');
+  assert.deepEqual(res?.type === 'tool_result' ? res.images : null, [
+    { mediaType: 'image/png', data: '', ref: 's1/m1/1/0' },
+    { mediaType: 'image/png', data: '', ref: 's1/m1/1/1' },
+  ]);
 });
 
 test('paging refuses a cursor of another session, an unknown session and a limit below 1', async () => {

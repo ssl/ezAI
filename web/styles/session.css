@@ -1178,6 +1178,11 @@
   display: block;
   object-fit: contain;
 }
+[data-part="message-image"]:not([src]) {
+  width: 160px;
+  height: 120px;
+  background: var(--ez-surface-hover);
+}
 [data-part="tool-output-slot"] > [data-part="message-images"] {
   margin: 4px 0;
 }

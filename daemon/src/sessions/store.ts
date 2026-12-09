@@ -324,6 +324,12 @@ export class SessionStore {
     return { messages: found.map((r) => this.fromMsgRow(r)), hasMore };
   }
 
+  /** One message of the session, or null. */
+  message(sid: string, mid: string): SessionMessage | null {
+    const r = row<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE id = ? AND session_id = ?`, mid, sid);
+    return r ? this.fromMsgRow(r) : null;
+  }
+
   private fromMsgRow(r: MsgRow): SessionMessage {
     return {
       id: r.id,

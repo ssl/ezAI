@@ -10,6 +10,7 @@ import type {
   FileEntry,
   FileReadResult,
   HelloResult,
+  ImageData,
   LocalModel,
   McpServer,
   McpServerInfo,
@@ -164,6 +165,7 @@ export interface OpResults {
   'sessions.mcp': { alive: boolean; servers: SessionMcpServer[] };
   'sessions.mcpToggle': Empty;
   'sessions.messages': MessagePage;
+  'sessions.image': ImageData;
   'sessions.rewind': RewindResult;
   'sessions.send': Empty;
   'sessions.stopTask': Empty;

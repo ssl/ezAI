@@ -266,6 +266,8 @@ export type MessagePart =
 export interface ImageData {
   mediaType: string;
   data: string;
+  /** Set instead of `data` (then empty) in history fetched with `imageRefs`; `sessions.image` returns the image. */
+  ref?: string;
 }
 
 /** A subagent or background task of a Claude Code session; it lives as long as the session's Claude Code process. */
