@@ -175,7 +175,17 @@ test('API account: Custom asks for the protocol and takes an address of its own'
   await expect(page.locator('[data-part="api-base-url"]')).toHaveValue('');
   await page.locator('[data-part="api-probe"]').click();
   await expect(page.locator('[data-part="account-status"]')).toHaveText('Enter the base URL first.');
+  // only Chat Completions can switch thinking off
+  const thinking = page.locator('[data-part="field"]:has([data-part="api-thinking"])');
+  await expect(thinking).toHaveJSProperty('hidden', false);
   await choose(page, 'api-protocol', 'anthropic');
+  await expect(thinking).toHaveJSProperty('hidden', true);
+  await choose(page, 'api-protocol', 'openai');
+  await expect(thinking).toHaveJSProperty('hidden', false);
+  await choose(page, 'api-protocol', 'anthropic');
+  await expect(thinking).toHaveJSProperty('hidden', true);
+  await page.locator('[data-part="api-advanced"] summary').click();
+  await choose(page, 'api-images', 'yes');
   await page.locator('[data-part="api-base-url"]').fill(API_STUB_URL);
   await page.locator('[data-part="api-key"]').fill(API_STUB_KEY);
   await page.locator('[data-part="api-probe"]').click();
@@ -183,6 +193,17 @@ test('API account: Custom asks for the protocol and takes an address of its own'
   await page.locator('[data-part="api-save"]').click();
   await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
   await expect(row(page, 'e2e-custom')).toContainText('API');
+  const added = (await daemonRequest('profiles.get', { id: 'e2e-custom' })) as Profile;
+  expect([added.api?.protocol, added.api?.images, added.api?.thinking]).toEqual(['anthropic', true, undefined]);
+
+  // the editor does not offer it either, so a save sends no thinking the daemon would refuse
+  await row(page, 'e2e-custom').locator('[data-part="profile-edit"]').click();
+  const sheet = page.locator('[data-part="sheet"]');
+  await expect(sheet.locator('[data-part="api-base-url"]')).toBeVisible();
+  await expect(sheet.locator('[data-part="field"]:has([data-part="api-thinking"])')).toBeHidden();
+  await sheet.locator('[data-part="profile-save"]').click();
+  await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+  await page.locator('[data-part="sheet-close"]').click();
   await removeAccount(page, 'e2e-custom');
 });
 
@@ -225,6 +246,7 @@ test('API account: images and thinking are set in the editor and reset to the de
   await page.reload();
   await row(page, 'e2e-qwen').locator('[data-part="profile-edit"]').click();
   const sheet = page.locator('[data-part="sheet"]');
+  await expect(sheet.locator('[data-part="field"]:has([data-part="api-thinking"])')).toBeVisible();
   await choose(page, 'api-images', 'yes');
   await choose(page, 'api-thinking', 'off');
   await sheet.locator('[data-part="profile-save"]').click();
