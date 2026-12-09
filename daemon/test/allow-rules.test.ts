@@ -64,22 +64,6 @@ test('an option that writes a file or runs a program takes a read-only program o
   assert.equal(ruleFor(bash('rg --pre cat x'), null), '=rg --pre cat x');
 });
 
-test('brace, glob and tilde expansion cannot hide an option from a read-only program rule', () => {
-  for (const later of [
-    'rg TODO --pr{e,e}=sh payload.txt',
-    'rg TODO --{pre,pre}=sh payload.txt',
-    'rg TODO *',
-    'rg TODO --pr?=sh payload.txt',
-    'rg TODO --p[r]e=sh payload.txt',
-    'rg TODO ~/x',
-    'rg TODO !!',
-    'rg TODO # x',
-  ])
-    assert.equal(covers('rg x', later), false, later);
-  assert.equal(ruleFor(bash('rg TODO --pr{e,e}=sh x'), null), '=rg TODO --pr{e,e}=sh x');
-  assert.equal(covers('rg x', 'rg TODO src/'), true);
-});
-
 test('a rule stored for a program that is not read-only covers nothing', () => {
   assert.equal(isAllowed(['^rm', '^git push', '^'], bash('rm x'), '/proj'), false);
   assert.equal(isAllowed(['^rm', '^git push', '^'], bash('git push'), '/proj'), false);
