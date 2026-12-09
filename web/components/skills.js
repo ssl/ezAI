@@ -142,7 +142,7 @@ export function skillsView(_params, outlet, ctx) {
     const skill = o.skill;
     editSheet({
       part: 'skill',
-      formPart: o.part,
+      parts: { form: o.part, save: 'skill-save', cancel: 'skill-cancel', remove: 'skill-delete', enabled: 'skill-enabled-input' },
       title: o.title,
       saveLabel: o.saveLabel,
       body: o.body,

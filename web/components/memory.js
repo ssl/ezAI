@@ -148,6 +148,13 @@ export function memoryView(_params, outlet, ctx) {
     );
     editSheet({
       part: 'memory',
+      parts: {
+        form: 'memory-form',
+        save: 'memory-save',
+        cancel: 'memory-cancel',
+        remove: 'memory-delete',
+        enabled: 'memory-enabled-input',
+      },
       title: b ? t('memory.editTitle') : t('memory.newTitle'),
       saveLabel: t(b ? 'common.save' : 'memory.create'),
       body: [field(t('memory.f.title'), title), field(t('memory.f.text'), text)],

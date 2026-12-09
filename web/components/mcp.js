@@ -117,7 +117,7 @@ export function mcpView(_params, outlet, ctx) {
   let alive = true;
   const err = pageError();
   // the rows are rebuilt on every redraw; a node of its own announces a finished check once
-  const announce = h('p', { role: 'status', 'data-part': 'mcp-test-status' });
+  const announce = h('p', { class: 'ez-sr', role: 'status', 'data-part': 'mcp-test-status' });
   const listBox = rowList('mcp-list', h('p', { class: 'ez-faint' }, t('common.loading')));
   const page = pageShell(ctx, {
     key: 'mcp',
@@ -375,6 +375,7 @@ export function mcpView(_params, outlet, ctx) {
     paint();
     editSheet({
       part: 'mcp',
+      parts: { form: 'mcp-form', save: 'mcp-save', cancel: 'mcp-cancel', remove: 'mcp-delete', enabled: 'mcp-enabled-input' },
       title: s ? t('mcp.editTitle') : t('mcp.newTitle'),
       saveLabel: t(s ? 'common.save' : 'mcp.create'),
       body: [field(t('mcp.f.name'), name, { hint: t('mcp.f.nameHint') }), field(t('mcp.f.transport'), transport), local, remote],

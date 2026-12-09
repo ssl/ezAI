@@ -132,6 +132,7 @@ export function promptsView(_params, outlet, ctx) {
     );
     editSheet({
       part: 'prompt',
+      parts: { form: 'prompt-form', save: 'prompt-save', cancel: 'prompt-cancel', remove: 'prompt-delete' },
       title: p ? t('prompts.editTitle') : t('prompts.newTitle'),
       saveLabel: t(p ? 'common.save' : 'prompts.create'),
       body: [
