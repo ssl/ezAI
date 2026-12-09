@@ -76,6 +76,17 @@ class FakeNode {
       this.childNodes.push(child);
     }
   }
+  /** @param {...FakeNode} nodes */
+  prepend(...nodes) {
+    for (const node of nodes.reverse()) this.insertBefore(node, this.childNodes[0] ?? null);
+  }
+  /** @param {...FakeNode} nodes */
+  after(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const next = parent.childNodes[parent.childNodes.indexOf(this) + 1] ?? null;
+    for (const node of nodes) parent.insertBefore(node, next);
+  }
   /** @param {...(FakeNode | string)} nodes */
   replaceChildren(...nodes) {
     this.childNodes = [];
@@ -141,6 +152,10 @@ class FakeElement extends FakeNode {
     this.attributes[name] = value;
     if (name === 'hidden') this.hidden = true;
     if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-(\w)/g, (_, c) => String(c).toUpperCase())] = value;
+  }
+  /** @param {string} name */
+  removeAttribute(name) {
+    delete this.attributes[name];
   }
   /**
    * @param {string} type
