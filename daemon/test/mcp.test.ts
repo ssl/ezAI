@@ -100,6 +100,11 @@ test('create, update and delete, each told with mcp.updated; names and fields ar
   assert.equal(off.enabled, false);
   assert.deepEqual(off.args, [FAKE_MCP]);
   assert.deepEqual(off.env, ['FAKE_MCP_TOKEN'], 'secrets stay when the update does not name them');
+  assert.equal((await c.raw('mcp.update', { id: s.id, headers: { A: 'b' } })).error?.code, 'bad_request');
+  assert.equal(
+    (await c.raw('mcp.update', { id: s.id, transport: 'http', url: 'https://example.com', env: {} })).error?.code,
+    'bad_request',
+  );
 
   const http = await c.request('mcp.update', {
     id: s.id,
@@ -123,6 +128,8 @@ test('create, update and delete, each told with mcp.updated; names and fields ar
   assert.equal(await code({ name: 'x', transport: 'sse', url: 'not a url' }), 'bad_request');
   assert.equal(await code({ name: 'x', transport: 'http', url: 'https://example.com', headers: { 'Bad Header': 'v' } }), 'bad_request');
   assert.equal(await code({ name: 'x', transport: 'ws' }), 'bad_request');
+  assert.equal(await code(stdio({ name: 'x', headers: { A: 'b' } })), 'bad_request', 'headers belong to http and sse');
+  assert.equal(await code({ name: 'x', transport: 'sse', url: 'https://example.com', env: {} }), 'bad_request', 'env belongs to stdio');
   assert.equal(await code(stdio({ name: 'x', scope: ['ghost'] })), 'not_found');
   assert.equal(await code(stdio({ name: 'x', scope: [] })), 'bad_request');
 

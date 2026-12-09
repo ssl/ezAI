@@ -181,12 +181,16 @@ export const mcpModule: Module = {
       return out;
     };
 
-    /** Whether build takes any value from the secret store: a null value, or names left as they are on the same transport. */
+    /** env belongs to a stdio server, headers to an http or sse one; the other map would be dropped without a word. */
+    const checkMaps = (p: Partial<Fields>, transport: McpTransport) => {
+      if (transport === 'stdio' && p.headers !== undefined) throw new ProtoErr('bad_request', 'headers: only for http and sse');
+      if (transport !== 'stdio' && p.env !== undefined) throw new ProtoErr('bad_request', 'env: only for stdio');
+    };
+
+    /** Whether build takes any value from the secret store: a null value on the same transport (checkMaps ran). */
     const keepsStored = (p: Partial<Fields>, cur: McpServer): boolean => {
       if ((p.transport ?? cur.transport) !== cur.transport) return false;
-      const given = cur.transport === 'stdio' ? p.env : p.headers;
-      const names = cur.transport === 'stdio' ? cur.env : cur.headers;
-      return given === undefined ? !!names?.length : Object.values(given).includes(null);
+      return Object.values((cur.transport === 'stdio' ? p.env : p.headers) ?? {}).includes(null);
     };
 
     interface Built {
@@ -273,6 +277,7 @@ export const mcpModule: Module = {
         if (all().length >= MCP_LIMITS.servers) throw new ProtoErr('bad_request', `at most ${MCP_LIMITS.servers} MCP servers`);
         tooMany(p);
         checkName(p.name);
+        checkMaps(p, p.transport);
         const b = build(p, null, { env: {}, headers: {} });
         const scope = checkScope(app, p.scope) ?? JSON.stringify('all');
         const sid = app.newId();
@@ -311,6 +316,7 @@ export const mcpModule: Module = {
         tooMany(p);
         const name = p.name ?? cur.name;
         checkName(name, cur.id);
+        checkMaps(p, p.transport ?? cur.transport);
         const touchesSecrets = p.env !== undefined || p.headers !== undefined || (p.transport && p.transport !== cur.transport);
         // new values replace lost ones: the stored entry is read only when a value is kept
         const stored = touchesSecrets && keepsStored(p, cur) ? await readValues(cur) : { env: {}, headers: {} };
