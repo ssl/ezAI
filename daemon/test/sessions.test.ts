@@ -519,7 +519,10 @@ test('with imageRefs history sends large images as a reference that sessions.ima
   assert.deepEqual(await c.request('sessions.image', { ref: ref?.ref ?? '' }), big);
   const paged = parts((await c.request('sessions.messages', { id: s.id, limit: 10, imageRefs: true })).messages);
   assert.equal(paged[0]?.data, '');
-  for (const bad of [`${s.id}/nope/0`, 'nope', `${s.id}/${ref?.ref?.split('/')[1]}/9`])
+  // a message is found only in its own session
+  const other = await create({ prompt: 'other' });
+  await idle(other.id);
+  for (const bad of [`${s.id}/nope/0`, 'nope', `${s.id}/${ref?.ref?.split('/')[1]}/9`, `${other.id}/${ref?.ref?.split('/')[1]}/0`])
     assert.equal((await c.raw('sessions.image', { ref: bad })).error?.code, 'not_found', bad);
 });
 
@@ -576,7 +579,8 @@ test('sessions.get hands the streaming text to every asker, also one that had th
     assert.equal(page.messages[0]?.role, 'user');
     assert.equal(late.eventsOf('session.delta', (e) => e.sid === s.id).length, 0);
     await late.request('sessions.get', { id: s.id, limit: 10 });
-    await late.waitEvent('session.delta', (e) => e.sid === s.id);
+    // marked, so the client shows it at once instead of as streaming chunks
+    assert.equal((await late.waitEvent('session.delta', (e) => e.sid === s.id)).catchUp, true);
   } finally {
     late.close();
   }
@@ -587,5 +591,7 @@ test('sessions.get hands the streaming text to every asker, also one that had th
   const deltas = c.eventsOf('session.delta', mine);
   assert.equal(deltas.length, had.length, 'one more than the chunks after the first');
   assert.equal(deltas.at(-1)?.text, had.map((d) => d.text).join(''));
+  assert.equal(deltas.at(-1)?.catchUp, true);
+  assert.ok(had.every((d) => d.catchUp === undefined));
   await idle(s.id);
 });
