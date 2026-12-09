@@ -13,7 +13,7 @@
   "badgeShadows": "Prompt, in plaats van het commando",
   "f": {
     "name": "Naam",
-    "nameHint": "Kleine letters, cijfers, - en _.",
+    "nameHint": "Kleine letters, cijfers, - en _",
     "namePlaceholder": "bijv. review",
     "description": "Beschrijving",
     "descriptionPlaceholder": "Staat naast /naam in de lijst",

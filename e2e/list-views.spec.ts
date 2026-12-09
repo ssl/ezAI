@@ -810,7 +810,7 @@ test.describe('edit sheet', () => {
     await lab(page, { 'prompts.list': [{ value: [] }] });
     await mount(page, '/components/prompts.js', 'promptsView');
     await part(page, 'prompts-new').click();
-    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('Lower-case letters, digits, - and _.');
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('Lower-case letters, digits, - and _');
     await expect(page.getByRole('textbox', { name: 'Text' })).toHaveAccessibleDescription('$ARGUMENTS: the text after the name');
   });
 });

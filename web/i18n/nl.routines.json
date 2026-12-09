@@ -26,7 +26,7 @@
     "prompt": "Prompt",
     "namePlaceholder": "Ochtendoverzicht",
     "promptPlaceholder": "Wat moet er elke keer gebeuren?",
-    "cwdHint": "Leeg: de standaardmap van het account."
+    "cwdHint": "Leeg: de standaardmap van het account"
   },
   "presets": {
     "morning": "Dagelijks 08:00",
