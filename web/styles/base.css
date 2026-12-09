@@ -70,12 +70,12 @@
   --ez-s5: 24px;
   --ez-s6: 32px;
   --ez-s7: 48px;
-  --ez-radius-hair: 1px;
-  --ez-radius-xs: 4px;
-  --ez-radius-sm: 8px;
-  --ez-radius-xl: 14px;
-  --ez-radius-2xl: 16px;
-  --ez-radius-3xl: 20px;
+  --ez-radius-hair: calc(var(--ez-radius) * 0.1);
+  --ez-radius-xs: calc(var(--ez-radius) * 0.4);
+  --ez-radius-sm: calc(var(--ez-radius) * 0.8);
+  --ez-radius-xl: calc(var(--ez-radius) * 1.4);
+  --ez-radius-2xl: calc(var(--ez-radius) * 1.6);
+  --ez-radius-3xl: calc(var(--ez-radius) * 2);
   --ez-z-raised: 1;
   --ez-z-ring: 2;
   --ez-z-rail: 5;
