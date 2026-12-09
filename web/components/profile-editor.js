@@ -246,7 +246,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
           ...choices.nodes,
           group(t('accounts.api.key'), keyBox),
         ].filter((n) => n !== null),
-      /** @returns {ApiUpdate} only what changed, so an untouched address is not checked again */
+      /** @returns {ApiUpdate} the models, images and thinking, and an address only when it changed, so an untouched one is not checked again */
       value() {
         /** @type {ApiUpdate} */
         const out = {

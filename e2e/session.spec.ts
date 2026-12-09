@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
+  allAnswered,
   boxOf,
   choose,
   dropSocket,
@@ -15,6 +16,12 @@ import {
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
+
+/** Every request the page sent has its answer, and what the answers set off has been drawn. */
+async function settled(page: Page) {
+  await allAnswered(page);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 
 test('session: context meter, effort and browser setting keep their value (browser always available)', async ({ page }) => {
   await startSession(page, 'pills');
@@ -321,7 +328,7 @@ test('a reconnect leaves the reader where they were, and the focus where it was'
   await dropSocket(page);
   await expect(messages).not.toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('line 149');
-  await page.waitForTimeout(500);
+  await settled(page);
   expect(await top()).toBe(0);
   await expect(page.locator('[data-part="jump-latest"]')).toBeVisible();
   await expect(page.locator('[data-part="jump-latest"]')).toBeFocused();
@@ -332,8 +339,8 @@ test('a reconnect leaves the reader where they were, and the focus where it was'
   await expect.poll(gap).toBeLessThan(2);
   await dropSocket(page);
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('line 149');
-  await page.waitForTimeout(300);
-  await expect.poll(gap).toBeLessThan(2);
+  await settled(page);
+  expect(await gap()).toBeLessThan(2);
 });
 
 test('an answer that comes back after leaving a session does not paint over the next one', async ({ page }) => {
@@ -467,13 +474,21 @@ test('on a narrow screen with a mouse a long message keeps its width once the da
 });
 
 test('back to a session that is still streaming, the reply so far shows at once, and an export does not repeat it', async ({ page }) => {
+  let second = false;
+  page.on('websocket', (ws) =>
+    ws.on('framereceived', (f) => {
+      if (String(f.payload).includes('"] the begin"')) second = true;
+    }),
+  );
+  await page.reload();
   // [long]: the reply comes in three chunks a second apart
   await startSession(page, '[long] the beginning stays');
   const streaming = page.locator('[data-part="message-assistant"][data-streaming="true"]');
   await expect(streaming).toContainText('Echo: [long');
   await page.goto('/#/new');
   await expect(page.locator('[data-part="ns-prompt"]')).toBeVisible();
-  await page.waitForTimeout(1200); // the second chunk arrives while the session is not on screen
+  // the second chunk arrives while the session is not on screen
+  await expect.poll(() => second).toBe(true);
   await page.goBack();
   await expect(streaming).toContainText('Echo: [long] the begin', { timeout: 700 });
   await page.locator('[data-part="session-actions"]').click();

@@ -159,9 +159,18 @@ const smallFields = (page: Page) =>
 test('on a phone no text field is small enough for iOS to zoom in on it, and nothing scrolls sideways', async ({ page }) => {
   await startSession(page, 'hi');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: hi');
-  for (const path of ['', '#/new', '#/files', '#/memory', '#/prompts', '#/settings', '#/accounts']) {
+  const shown: Record<string, string> = {
+    '': 'composer-input',
+    '#/new': 'ns-prompt',
+    '#/files': 'file-tree',
+    '#/memory': 'memory-new',
+    '#/prompts': 'prompts-new',
+    '#/settings': 'settings-language',
+    '#/accounts': 'account-add',
+  };
+  for (const [path, part] of Object.entries(shown)) {
     if (path) await page.goto(`/${path}`);
-    await page.waitForTimeout(300);
+    await expect(page.locator(`[data-part="${part}"]`)).toBeVisible();
     expect(await smallFields(page), path || 'session').toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path || 'session').toBe(true);
   }

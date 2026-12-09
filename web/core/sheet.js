@@ -104,12 +104,12 @@ export function openSheet({
       confirmLabel: t('common.discard'),
       danger: true,
     });
-  /** Escape, the close button and a click beside the sheet ask first when something was typed. */
+  /** Escape, the close button and a click beside the sheet wait for a save on its way, then ask first when something was typed. */
   async function ask() {
     if (asking) return;
-    if (!guard?.()) return close();
     asking = true;
-    const ok = await confirmDiscard();
+    const s = saving?.();
+    const ok = (s && (await s)) || closed || !guard?.() || (await confirmDiscard());
     asking = false;
     if (ok) close();
   }

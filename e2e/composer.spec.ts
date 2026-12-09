@@ -164,16 +164,21 @@ test('new chat screen: Enter picks the highlighted suggestion before it sends', 
 });
 
 test('new chat screen: the field that lost and got back the focus keeps its suggestions', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/#/new');
   await choose(page, 'ns-profile', 'personal');
   await setFolder(page, e2eInfo().work);
   const ta = page.locator('[data-part="ns-prompt"]');
+  // the blur's timer runs only when the test says so, after the suggestions are up
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
   await ta.focus();
   await ta.blur();
   await ta.focus();
   await ta.pressSequentially('/com');
-  await page.waitForTimeout(200); // past the blur delay
-  await expect(page.locator('[data-part="suggest-item"]', { hasText: '/compact' })).toBeVisible();
+  const item = page.locator('[data-part="suggest-item"]', { hasText: '/compact' });
+  await expect(item).toBeVisible();
+  await page.clock.runFor(1_000);
+  await expect(item).toBeVisible();
   await ta.press('Enter');
   await expect(ta).toHaveValue(/^\/compact/);
   await expect(page).toHaveURL(/#\/new/);
