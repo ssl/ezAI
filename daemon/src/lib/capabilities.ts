@@ -24,7 +24,10 @@ function codexWire(p: Pick<ProfileConfig, 'preset' | 'wireApi'>): boolean {
   return (p.wireApi ?? presetOf(p.preset ?? 'custom').wireApi ?? 'responses') === 'responses';
 }
 
-export function kindsOf(p: Pick<ProfileConfig, 'type' | 'preset' | 'codeProtocol' | 'wireApi'>, model: ModelFacts | null): Kinds {
+export function kindsOf(
+  p: Pick<ProfileConfig, 'type' | 'preset' | 'codeProtocol' | 'wireApi' | 'images'>,
+  model: ModelFacts | null,
+): Kinds {
   switch (p.type) {
     case 'claude':
       return { chat: { ok: true, images: true }, code: { ok: true, images: true } };
@@ -36,7 +39,8 @@ export function kindsOf(p: Pick<ProfileConfig, 'type' | 'preset' | 'codeProtocol
       return { chat: { ok: true, images }, code: agentCode(model, images) };
     }
     case 'api': {
-      const images = model?.images ?? presetOf(p.preset ?? 'custom').images;
+      // the user's word first: a local server often says nothing about images, or the wrong thing
+      const images = p.images ?? model?.images ?? presetOf(p.preset ?? 'custom').images;
       const chat = { ok: true, images };
       if (p.codeProtocol === 'anthropic') return { chat, code: agentCode(model, images) };
       // Codex takes no images

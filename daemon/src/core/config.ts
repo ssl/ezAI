@@ -23,6 +23,8 @@ export interface ProfileConfig {
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
   models?: string[]; // added by hand
+  images?: boolean; // the user's word on images, over the model list
+  thinking?: boolean; // false: chat asks for no thinking
 }
 
 export interface Config {
@@ -116,6 +118,8 @@ const CONFIG_SCHEMA: Schema = S.obj(
           codeBaseUrl: S.optStr(),
           wireApi: S.optStr({ enum: WIRE_APIS }),
           models: strings,
+          images: S.optBool(),
+          thinking: S.optBool(),
         },
         true,
       ),

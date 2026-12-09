@@ -158,7 +158,12 @@ export class ApiChatRuntime implements Runtime {
       if (t.protocol === 'anthropic') {
         res = await post({ model: input.model, max_tokens: t.maxTokens, system, messages: anthropicMessages(turns), stream: true });
       } else {
-        const body = { model: input.model, messages: [{ role: 'system', content: system }, ...openaiMessages(turns)], stream: true };
+        const body = {
+          model: input.model,
+          messages: [{ role: 'system', content: system }, ...openaiMessages(turns)],
+          stream: true,
+          ...(t.thinking === false ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        };
         res = await post({ ...body, stream_options: { include_usage: true } });
         // some OpenAI-compatible servers refuse stream_options; then the turn has no token counts
         if (res.status === 400) {

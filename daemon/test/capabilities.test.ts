@@ -50,6 +50,14 @@ test('api: preset images by default, model facts first, no images through Codex'
   assert.deepEqual(kindsOf({ type: 'api', preset: 'custom', codeProtocol: 'anthropic' }, null), { chat: ok(false), code: ok(false) });
 });
 
+test('api: the account setting on images wins over the model list and the preset', () => {
+  const vllm = { type: 'api', preset: 'vllm', codeProtocol: 'openai' } as const;
+  const claude = { type: 'api', preset: 'anthropic', codeProtocol: 'anthropic' } as const;
+  assert.deepEqual(kindsOf({ ...vllm, images: true }, null), { chat: ok(true), code: ok(false) });
+  assert.deepEqual(kindsOf({ ...vllm, images: true }, { images: false }).chat, ok(true));
+  assert.deepEqual(kindsOf({ ...claude, images: false }, { images: true }), { chat: ok(false), code: ok(false) });
+});
+
 test('api through Codex: no code client for Chat Completions only providers, whatever the model', () => {
   const noCode = { ok: false, reason: 'no_code_client', images: false };
   for (const preset of ['mistral', 'gemini', 'together'] as const)
