@@ -1,6 +1,6 @@
 // What the web app asks of the desktop bridge, against a recording stand-in for `window.ezaiDesktop`.
 import { expect, type Page, test } from '@playwright/test';
-import { login, startSession } from './helpers.ts';
+import { hookSockets, login, startSession } from './helpers.ts';
 
 type Call = { name: string; args: unknown[] };
 type Recorded = Window & { __desktopCalls?: Call[] };
@@ -261,4 +261,105 @@ test('a view not found while its bind waits, but changed meanwhile, is bound onc
   }, sid);
   await expect.poll(binds).toBe(2);
   await expect(page.locator('[data-part="browser-error"]')).toHaveText('');
+});
+
+test('a tab closed after its bind failed, or while it failed, loses its error and is not tried again', async ({ page }) => {
+  await page.addInitScript(() => {
+    type W = { bindReplies: string[]; bindDelay: number; replies: number; tabsListener?: (info: unknown) => void };
+    const w = window as unknown as W & { ezaiDesktop: { browser: { onTabs: (cb: (info: unknown) => void) => () => void } } };
+    Object.assign(w, { bindReplies: ['unavailable'], bindDelay: 0, replies: 0 });
+    w.ezaiDesktop.browser.onTabs = (cb) => {
+      w.tabsListener = cb;
+      return () => {};
+    };
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      override send(data: Parameters<WebSocket['send']>[0]) {
+        const frame = typeof data === 'string' ? JSON.parse(data) : null;
+        if (frame?.op !== 'browser.bind') return super.send(data);
+        const code = w.bindReplies.shift() ?? 'ok';
+        const reply =
+          code === 'ok'
+            ? { id: frame.id, ok: true, result: { url: 'about:blank', tabId: frame.params.tabId } }
+            : { id: frame.id, ok: false, error: { code, message: 'desktop app not reachable over CDP' } };
+        setTimeout(() => {
+          w.replies++;
+          this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) }));
+        }, w.bindDelay);
+      }
+    };
+  });
+  await page.clock.install();
+  await page.reload();
+  await startSession(page, 'closed tab');
+  const sid = (await page.evaluate(() => location.hash)).replace('#/s/', '');
+  const showTabs = (ids: string[]) =>
+    page.evaluate(
+      ({ sid, ids }) => {
+        const w = window as unknown as { tabsListener?: (info: unknown) => void };
+        w.tabsListener?.({ sid, active: ids[0], tabs: ids.map((id) => ({ id, url: 'about:blank', title: id })) });
+      },
+      { sid, ids },
+    );
+  const replies = () => page.evaluate(() => (window as unknown as { replies: number }).replies);
+  const attaches = async (tab: string) => (await calls(page, 'attach')).filter((a) => a[1] === tab).length;
+  const err = page.locator('[data-part="browser-error"]');
+  const link = page.locator('[data-part="browser-link"]');
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect(err).toHaveText(/not reachable over CDP/);
+  await expect(link).toBeVisible();
+
+  // closed after the failure
+  await showTabs(['tab2']);
+  await expect(err).toHaveText('');
+  await expect(link).toBeHidden();
+  const tab1 = await attaches('tab1');
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => attaches('tab2')).toBe(1);
+  expect(await attaches('tab1')).toBe(tab1);
+
+  // closed while its bind was on its way, which then failed; the page's time moves only when the test says so
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  await page.evaluate(() => Object.assign(window, { bindReplies: ['unavailable'], bindDelay: 1_000 }));
+  await showTabs(['tab2', 'tab3']);
+  await expect.poll(() => attaches('tab3')).toBe(1);
+  const before = await replies();
+  await showTabs(['tab2']);
+  await page.clock.runFor(1_000);
+  await expect.poll(replies).toBe(before + 1);
+  await expect(link).toBeHidden();
+  await expect(err).toHaveText('');
+  await page.clock.fastForward(60_000);
+  await page.clock.runFor(1_000);
+  expect(await attaches('tab3')).toBe(1);
+  await expect(link).toBeHidden();
+});
+
+test('after a first attach that failed, a reconnect attaches again at once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __desktopCalls: Call[]; ezaiDesktop: { browser: { attach: (...a: unknown[]) => Promise<unknown> } } };
+    const tabs = { active: 'tab1', tabs: [{ id: 'tab1', url: 'about:blank', title: '' }] };
+    let first = true;
+    w.ezaiDesktop.browser.attach = (...args) => {
+      w.__desktopCalls.push({ name: 'attach', args });
+      if (first && args.length === 1) {
+        first = false;
+        return Promise.reject(new Error('the window is not ready'));
+      }
+      return Promise.resolve({ ...tabs, tabId: 'tab1', targetId: 'target1', cdpPort: 1 });
+    };
+  });
+  await page.clock.install();
+  await hookSockets(page);
+  await startSession(page, 'attach again');
+  await page.locator('[data-part="browser-toggle"]').click();
+  const starts = async () => (await calls(page, 'attach')).filter((a) => a.length === 1).length;
+  await expect.poll(starts).toBe(1);
+  await expect(page.locator('[data-part="browser-link"]')).toBeVisible();
+  // from here on only the reconnect's own timer runs, not the pane's next try
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  await page.evaluate(() => (window as unknown as { __e2eSockets: { sockets: WebSocket[] } }).__e2eSockets.sockets.at(-1)?.close());
+  await page.clock.runFor(1_000);
+  await expect.poll(starts).toBe(2);
+  expect(await calls(page, 'tabs')).toEqual([]);
 });
