@@ -16,14 +16,15 @@ const covers = (first: string, later: string): boolean => {
 };
 
 test('a read-only program is remembered by name', () => {
-  assert.equal(ruleFor(bash('ls -la'), '/proj'), '^ls');
+  assert.equal(ruleFor(bash('ls -l'), '/proj'), '^ls');
   // without a folder its files could be anywhere, so only that command line is remembered
-  assert.equal(ruleFor(bash('ls -la'), null), '=ls -la');
+  assert.equal(ruleFor(bash('ls -l'), null), '=ls -l');
   assert.equal(ruleFor(bash('echo hi'), null), '^echo');
-  assert.equal(covers('ls -la', 'ls'), true);
-  assert.equal(covers('ls -la', 'ls src'), true);
-  assert.equal(covers('ls -la', 'lsblk'), false);
-  assert.equal(covers('ls -la', 'rm -rf ~'), false);
+  assert.equal(ruleFor(bash('ls -RL .'), '/proj'), '=ls -RL .');
+  assert.equal(covers('ls -l', 'ls'), true);
+  assert.equal(covers('ls -l', 'ls src'), true);
+  assert.equal(covers('ls -l', 'lsblk'), false);
+  assert.equal(covers('ls -l', 'rm -rf ~'), false);
   assert.equal(covers('ls', '/tmp/ls'), false);
   for (const program of ['cat a', 'pwd', 'grep x a', 'rg x', 'head a', 'tail a', 'wc a', 'which ls', 'echo hi'])
     assert.equal(ruleFor(bash(program), '/proj')?.startsWith('^'), true, program);
@@ -207,7 +208,9 @@ test('a read-only program rule covers files inside the working folder only, outs
     `cat ${proj}/src/a.ts`,
     'cat "src/a.ts"',
     'ls',
-    'ls -la src',
+    'ls -l src',
+    'ls -lhtd src',
+    'ls --color=never -1 src',
     'grep -n TODO src/a.ts',
     'grep -m3 -A2 x src/a.ts',
     'tail -n20 src/a.ts',
@@ -260,6 +263,21 @@ test('a read-only program rule covers files inside the working folder only, outs
     'rg -uu x',
     'rg --no-ignore-vcs x',
     'wc --files0-from=src/a.ts',
+    'ls -RL .',
+    'ls -laR .',
+    'ls -la',
+    'ls -a src',
+    'ls -A',
+    'ls -f src',
+    'ls -L out',
+    'ls -lH src',
+    'ls --recursive .',
+    'ls --rec .',
+    'ls --all',
+    'ls --almost-all',
+    'ls --dereference -R .',
+    'ls --deref src',
+    'ls --dereference-command-line-symlink-to-dir src',
   ])
     assert.equal(allowed(command), false, command);
   // the folder a request says it runs in counts too
@@ -337,8 +355,8 @@ test('an exact command from a request that names its folder holds in that folder
   assert.equal(isAllowed([scope], bash('rm out.txt'), '/proj'), false);
   assert.equal(isAllowed([must(ruleFor(bash('rm out.txt'), '/proj'))], inDir('rm out.txt', '/proj/b'), '/proj'), false);
   // a read-only program holds in the session's folder only
-  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -la', '/proj/b'), '/proj'), true);
-  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -la', '/elsewhere'), '/proj'), false);
+  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -l', '/proj/b'), '/proj'), true);
+  assert.equal(isAllowed([must(ruleFor(inDir('ls', '/proj/a'), '/proj'))], inDir('ls -l', '/elsewhere'), '/proj'), false);
 });
 
 test('a browser page load is remembered for its origin, shared by navigate and new_tab', () => {
@@ -381,7 +399,7 @@ test('describeRule words what ruleFor would store, and is null when nothing woul
     kind: 'command',
     label: 'rm out.txt',
   });
-  assert.deepEqual(describeRule(bash('ls -la src'), '/proj'), { kind: 'program', label: 'ls', folder: '/proj' });
+  assert.deepEqual(describeRule(bash('ls -l src'), '/proj'), { kind: 'program', label: 'ls', folder: '/proj' });
   assert.deepEqual(describeRule(bash('echo hi'), '/proj'), { kind: 'program', label: 'echo' });
   assert.deepEqual(describeRule(bash('git status --short'), '/proj'), { kind: 'command', label: 'git status --short' });
   assert.deepEqual(describeRule({ tool: 'Edit', input: { file_path: '/proj/a.ts' } }, '/proj'), { kind: 'path', label: '/proj' });

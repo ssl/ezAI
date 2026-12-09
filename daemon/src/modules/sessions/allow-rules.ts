@@ -26,10 +26,11 @@ const NEVER_REMEMBERED = new Set(['Delete', 'Move', 'Tool']);
  * Programs that only read. The pattern names the options that write a file, run a program, or reach files the arguments do not
  * name (recursion into dot-paths, following symlinks, hidden files, a list of files in a file); GNU long options may be
  * abbreviated. grep recursion is refused whole: it walks into `.env` and `.git`, and BSD grep's -S/-O follow symlinks out of the
- * folder. Not git: repo config (fsmonitor, diff drivers, pagers) decides what even `git status` runs.
+ * folder. ls recursion, symlink following and dot names ask: `ls -RL` lists folders a symlink points to outside the working
+ * folder, `-a` the dot-paths. Not git: repo config (fsmonitor, diff drivers, pagers) decides what even `git status` runs.
  */
 const READ_ONLY = new Map<string, RegExp | null>([
-  ['ls', null],
+  ['ls', /^--(a|rec|de)|^-[^-]*[aAfRLH]/],
   ['cat', null],
   ['pwd', null],
   ['grep', /^--(d|rec|inc|exc)|^-[^-]*[rRdSOp]/],

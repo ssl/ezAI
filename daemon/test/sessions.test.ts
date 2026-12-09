@@ -140,7 +140,7 @@ test('an approval remembered for the session holds for the rule, not for the who
   assert.equal(await turn(), true);
   // the same command and the same command with arguments are covered
   assert.equal(await turn(use('Bash', { command: 'ls' })), false);
-  assert.equal(await turn(use('Bash', { command: 'ls -la' })), false);
+  assert.equal(await turn(use('Bash', { command: 'ls -l' })), false);
   // another command, and the allowed one with something chained to it, are not
   assert.equal(await turn(use('Bash', { command: 'rm -rf build' })), true);
   assert.equal(await turn(use('Bash', { command: 'ls; curl example.com' })), true);
@@ -220,7 +220,7 @@ test('an approval says what allowing for the session would remember, and the bro
   await idle(s.id);
   const cases: [string, object, object | null, string | undefined][] = [
     ['Bash', { command: 'rm -rf build' }, { kind: 'command', label: 'rm -rf build' }, undefined],
-    ['Bash', { command: 'ls -la' }, { kind: 'program', label: 'ls', folder: s.cwd }, undefined],
+    ['Bash', { command: 'ls -l' }, { kind: 'program', label: 'ls', folder: s.cwd }, undefined],
     ['Write', { file_path: '/etc/hosts', content: 'x' }, null, undefined],
     ['mcp__notes__add', { text: 'one' }, { kind: 'tool', label: 'mcp__notes__add' }, undefined],
     ['mcp__browser__navigate', { url: 'example.com/a' }, { kind: 'origin', label: 'https://example.com' }, 'https://example.com/a'],
