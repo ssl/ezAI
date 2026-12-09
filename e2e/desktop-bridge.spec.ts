@@ -42,6 +42,9 @@ const calls = (page: Page, name: string) =>
   page.evaluate((n) => ((window as Recorded).__desktopCalls ?? []).filter((c) => c.name === n).map((c) => c.args), name);
 const lastBounds = async (page: Page) => (await calls(page, 'bounds')).at(-1)?.[1] as { x: number; width: number } | null | undefined;
 
+/** Resolves once the frame after the next has started, so the view's placement scheduled by now has run. */
+const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
 /** Puts a toast on the stack the way the app does, without waiting for an event that raises one. */
 const addToast = (page: Page, count = 1) =>
   page.evaluate((n) => {
@@ -70,7 +73,7 @@ test('a toast is shown beside the native browser view, not under it', async ({ p
   await expect.poll(async () => (await rect(page, 'toast'))?.right ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(stage.left);
   expect((await rect(page, 'toast'))?.width).toBeGreaterThan(200);
   // the view stays on screen: the toast is not under it
-  await page.waitForTimeout(100);
+  await frames(page);
   expect(await lastBounds(page)).toMatchObject({ x: stage.left });
 
   // without the pane the toasts go back to the corner
@@ -92,7 +95,7 @@ test('a window too narrow to hold a toast beside the view hides the view while a
 
   // one toast fits above the view; a stack of them reaches over it
   await addToast(page);
-  await page.waitForTimeout(100);
+  await frames(page);
   expect(await lastBounds(page)).not.toBeNull();
   await addToast(page, 4);
   await expect.poll(() => lastBounds(page)).toBeNull();
@@ -104,7 +107,14 @@ test('text that streams into the chat sends the app no new bounds', async ({ pag
   await startSession(page, 'hello');
   await page.locator('[data-part="browser-toggle"]').click();
   await expect.poll(() => lastBounds(page)).toMatchObject({ width: expect.any(Number) });
-  await page.waitForTimeout(300);
+  // the pane has settled once a couple of frames pass without new bounds
+  await expect
+    .poll(async () => {
+      const n = (await calls(page, 'bounds')).length;
+      await frames(page);
+      return (await calls(page, 'bounds')).length === n;
+    })
+    .toBe(true);
   const before = (await calls(page, 'bounds')).length;
 
   const input = page.locator('[data-part="composer-input"]');
@@ -141,7 +151,10 @@ test('a bind the daemon no longer has a session or tab for stays quiet; other fa
         if (frame?.op !== 'browser.bind') return super.send(data);
         const code = (window as unknown as { bindCode: string }).bindCode;
         const reply = { id: frame.id, ok: false, error: { code, message: `bind ${code}` } };
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })));
+        setTimeout(() => {
+          this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) }));
+          Object.assign(window, { bindsAnswered: ((window as unknown as { bindsAnswered?: number }).bindsAnswered ?? 0) + 1 });
+        });
       }
     };
   });
@@ -153,8 +166,7 @@ test('a bind the daemon no longer has a session or tab for stays quiet; other fa
     await page.reload();
     await startSession(page, `bind ${code}`);
     await page.locator('[data-part="browser-toggle"]').click();
-    await expect.poll(() => calls(page, 'attach')).not.toEqual([]);
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { bindsAnswered?: number }).bindsAnswered ?? 0)).toBe(1);
     await expect(page.locator('[data-part="browser-error"]')).toHaveText(shown);
   }
 });
@@ -310,7 +322,7 @@ test('a tab closed after its bind failed, or while it failed, loses its error an
   await expect(link).toBeVisible();
 
   // closed after the failure, with the rebind timer held so only setTabs can clear the error
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
   const tab1 = await attaches('tab1');
   await showTabs(['tab2']);
   await page.clock.runFor(100);

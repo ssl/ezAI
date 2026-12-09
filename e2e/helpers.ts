@@ -78,22 +78,31 @@ export async function startSession(page: Page, prompt: string, profile = 'person
   await expect(page).toHaveURL(/#\/s\//);
 }
 
-type SocketHooks = { sockets: WebSocket[]; held: string; queue: [WebSocket, string][]; sent: string[] };
+type SocketHooks = { sockets: WebSocket[]; held: string; queue: [WebSocket, string][]; sent: string[]; open: Map<WebSocket, Set<unknown>> };
 type Hooked = Window & { __e2eSockets: SocketHooks };
 
 /** Reloads the page with a hook on its connection to the daemon, for `dropSocket`, `holdRequests` and `sentCount`. */
 export async function hookSockets(page: Page) {
   await page.addInitScript(() => {
-    const hooks: SocketHooks = { sockets: [], held: '', queue: [], sent: [] };
+    const hooks: SocketHooks = { sockets: [], held: '', queue: [], sent: [], open: new Map() };
     Object.assign(window, { __e2eSockets: hooks });
     const Real = window.WebSocket;
     window.WebSocket = class extends Real {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
         hooks.sockets.push(this);
+        const open = new Set<unknown>();
+        hooks.open.set(this, open);
+        this.addEventListener('message', (e) => {
+          if (typeof e.data === 'string') open.delete(JSON.parse(e.data).id);
+        });
       }
       override send(data: Parameters<WebSocket['send']>[0]) {
-        if (typeof data === 'string') hooks.sent.push(data);
+        if (typeof data === 'string') {
+          hooks.sent.push(data);
+          const id = JSON.parse(data).id;
+          if (id !== undefined) hooks.open.get(this)?.add(id);
+        }
         if (hooks.held && typeof data === 'string' && data.includes(hooks.held)) {
           hooks.queue.push([this, data]);
           return;
@@ -109,6 +118,18 @@ export async function hookSockets(page: Page) {
 /** How many frames sent so far contain `text`, such as an op name. */
 export const sentCount = (page: Page, text: string) =>
   page.evaluate((t) => (window as unknown as Hooked).__e2eSockets.sent.filter((d) => d.includes(t)).length, text);
+
+/** Resolves once every request on the newest connection has its answer. */
+export const allAnswered = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const hooks = (window as unknown as Hooked).__e2eSockets;
+        const ws = hooks.sockets.at(-1);
+        return ws ? (hooks.open.get(ws)?.size ?? 0) : 0;
+      }),
+    )
+    .toBe(0);
 
 /** Keeps back every request whose frame contains `text`, so it stays unanswered; '' lets new ones through again. */
 export const holdRequests = (page: Page, text: string) =>

@@ -756,16 +756,18 @@ test.describe('settings', () => {
 
 test.describe('usage', () => {
   test('a burst of usage reports asks for the summary once', async ({ page }) => {
+    await page.clock.install();
     await lab(page, { 'system.stats': [{ hold: true }] });
     await mount(page, '/components/usage.js', 'usageView');
     await expect.poll(async () => (await calls(page, 'usage.summary')).length).toBe(1);
-    for (let i = 0; i < 5; i++) await emit(page, 'session.usage');
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
     await page.evaluate(() => {
       const { lab } = window as unknown as LabWindow;
       const state = lab.ctx.state as { set(patch: object): void };
+      for (let i = 0; i < 5; i++) for (const fn of lab.listeners['session.usage'] ?? []) fn({});
       for (let i = 0; i < 5; i++) state.set({});
     });
-    await page.waitForTimeout(900);
+    await page.clock.runFor(60_000);
     expect(await calls(page, 'usage.summary')).toHaveLength(2);
   });
 
