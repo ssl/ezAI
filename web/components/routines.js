@@ -318,6 +318,7 @@ export function routinesView(_params, outlet, ctx) {
     conc.value = r?.concurrency ?? 'skip';
     editSheet({
       part: 'routine',
+      parts: { form: 'routine-form', save: 'routine-save', cancel: 'routine-cancel', remove: 'routine-delete' },
       title: r ? t('routines.editTitle') : t('routines.newTitle'),
       saveLabel: t(r ? 'common.save' : 'routines.create'),
       body: [

@@ -69,6 +69,46 @@ test('rowSwitch: flips back and reports when the request fails', async () => {
   assert.equal(failed.length, 1);
 });
 
+test('rowSwitch: a failed flip leaves a newer one alone, and the last failed one shows what the daemon has', async () => {
+  /** @type {Array<{ on: boolean, settle: (ok: boolean) => void }>} */
+  const calls = [];
+  const input = /** @type {HTMLInputElement & { listeners: Record<string, Array<() => Promise<void>>> }} */ (
+    /** @type {unknown} */ (
+      rowSwitch({
+        part: 'x-toggle',
+        label: 'On: x',
+        checked: true,
+        toggle: (on) =>
+          new Promise((resolve, reject) => calls.push({ on, settle: (ok) => (ok ? resolve(undefined) : reject(new Error('nope'))) })),
+        fail: () => {},
+      })
+    )
+  );
+  input.checked = true; // the stand-in DOM keeps `checked` as an attribute
+  const flip = () => {
+    input.checked = !input.checked;
+    return input.listeners.change?.[0]?.();
+  };
+  const first = flip();
+  const second = flip();
+  const third = flip();
+  calls[0]?.settle(false);
+  await first;
+  assert.equal(input.checked, false, 'the last flip is still on its way');
+  calls[1]?.settle(true);
+  await second;
+  calls[2]?.settle(false);
+  await third;
+  assert.equal(input.checked, true, 'the daemon took the second flip');
+  const fourth = flip();
+  calls[3]?.settle(true);
+  await fourth;
+  const fifth = flip();
+  calls[4]?.settle(false);
+  await fifth;
+  assert.equal(input.checked, false, 'the daemon took the fourth flip');
+});
+
 test('removeItem: a "no" puts the focus back on the menu button; an error is reported', async () => {
   let focused = 0;
   /** @type {unknown[]} */

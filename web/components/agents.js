@@ -430,6 +430,7 @@ export function agentsView(_params, outlet, ctx) {
     mode.value = a?.permissionMode ?? 'accept-edits';
     editSheet({
       part: 'agent',
+      parts: { form: 'agent-form', save: 'agent-save', cancel: 'agent-cancel', remove: 'agent-delete' },
       title: a ? t('agents.editTitle') : t('agents.newTitle'),
       saveLabel: t(a ? 'common.save' : 'agents.create'),
       body: [

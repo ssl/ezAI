@@ -38,15 +38,6 @@
   display: grid;
   gap: var(--ez-s4);
 }
-/* read by assistive technology only: the rows under it are rebuilt on every redraw */
-[data-part="mcp-test-status"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 [data-part="mcp-vars"] {
   display: grid;
   gap: var(--ez-s2);

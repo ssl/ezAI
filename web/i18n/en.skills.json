@@ -15,7 +15,7 @@
   "noDescription": "No description",
   "f": {
     "name": "Name",
-    "nameHint": "Lower-case letters, digits and hyphens.",
+    "nameHint": "Lower-case letters, digits and hyphens",
     "namePlaceholder": "e.g. release-notes",
     "description": "Description",
     "descriptionPlaceholder": "e.g. Use when asked to write release notes.",
@@ -23,7 +23,7 @@
     "instructionsPlaceholder": "e.g. List the merged changes since the last tag, grouped by area.",
     "text": "SKILL.md",
     "path": "Folder",
-    "pathHint": "A folder with a SKILL.md.",
+    "pathHint": "A folder with a SKILL.md",
     "pathPlaceholder": "/Users/you/Projects/skills/release-notes",
     "browse": "Browse",
     "enabled": "Use in sessions"

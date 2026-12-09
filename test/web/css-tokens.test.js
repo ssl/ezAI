@@ -49,3 +49,10 @@ test('every --ez-* token a stylesheet reads is defined', () => {
   const missing = [...new Set([...all.matchAll(/var\((--ez-[\w-]+)/g)].map((m) => m[1]))].filter((n) => !defined.has(n));
   assert.deepEqual(missing, []);
 });
+
+test('the smaller and larger radii follow the theme radius', () => {
+  const base = sheets.find((s) => s.f === 'base.css')?.css ?? '';
+  const scale = [...base.matchAll(/(--ez-radius-(?:hair|xs|sm|xl|2xl|3xl))\s*:\s*([^;]+);/g)];
+  assert.equal(scale.length, 6);
+  for (const [, name, value] of scale) assert.match(value ?? '', /^calc\(var\(--ez-radius\) \* [\d.]+\)$/, `${name}`);
+});

@@ -45,7 +45,7 @@
 | API key | Claude Code or the Codex CLI for Code | yes | yes, except Mistral, Gemini and Together |
 | Local models | [Ollama](https://ollama.com), plus Claude Code for Code | yes | yes, if the model can use tools |
 
-Install only what you use. Add accounts under Accounts in the app.
+Install only what you use. Add accounts under Accounts in the app. To link a second Claude subscription, open its login link in a private window, or you get the subscription you are already signed in to.
 
 ## Install
 

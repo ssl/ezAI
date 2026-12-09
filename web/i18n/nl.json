@@ -161,7 +161,7 @@
       "nameRequired": "Vul eerst een naam in.",
       "start": "Loginlink ophalen",
       "starting": "Login starten…",
-      "step1": "Open de link, log in en plak de code.",
+      "step1": "Open de link, log in en plak de code. Gebruik voor een tweede abonnement een privévenster.",
       "openLink": "Loginpagina openen",
       "copy": "Link kopiëren",
       "copied": "Gekopieerd",
@@ -180,7 +180,7 @@
     "profile": {
       "label": "Naam",
       "env": "Omgevingsvariabelen",
-      "envHint": "NAAM=waarde, één per regel",
+      "envHint": "NAAM=waarde, één per regel, geen geheimen",
       "dirs": "Extra mappen",
       "dirsHint": "Eén pad per regel",
       "save": "Opslaan",

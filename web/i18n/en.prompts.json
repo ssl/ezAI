@@ -13,7 +13,7 @@
   "badgeShadows": "Prompt, instead of the command",
   "f": {
     "name": "Name",
-    "nameHint": "Lower-case letters, digits, - and _.",
+    "nameHint": "Lower-case letters, digits, - and _",
     "namePlaceholder": "e.g. review",
     "description": "Description",
     "descriptionPlaceholder": "Shown next to /name in the list",

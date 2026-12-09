@@ -26,7 +26,7 @@
     "prompt": "Prompt",
     "namePlaceholder": "Morning overview",
     "promptPlaceholder": "What should happen every time?",
-    "cwdHint": "Empty: the account's default folder."
+    "cwdHint": "Empty: the account's default folder"
   },
   "presets": {
     "morning": "Daily 08:00",

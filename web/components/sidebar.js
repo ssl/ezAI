@@ -1,33 +1,10 @@
 import { headroom, metered, usable, watchLimits } from '../core/accounts-data.js';
+import { NAV } from '../core/nav.js';
 import { safeDecode } from '../core/paths.js';
 import { keepFocus } from '../core/refocus.js';
 import { dial, h, icon, navigate, profileColorVar, t } from '../core/ui.js';
 import { openPalette } from './palette.js';
 import { openUpdatePanel } from './update-panel.js';
-
-/**
- * Menu in groups: the work itself, what every session is told, what feeds the work (subscriptions, models, usage), then settings.
- * @type {[key: string, href: string, icon: IconName][][]}
- */
-const NAV = [
-  [
-    ['files', '/files', 'folder'],
-    ['routines', '/routines', 'clock'],
-    ['agents', '/agents', 'code'],
-  ],
-  [
-    ['memory', '/memory', 'book'],
-    ['skills', '/skills', 'skill'],
-    ['mcp', '/mcp', 'plug'],
-    ['prompts', '/prompts', 'prompt'],
-  ],
-  [
-    ['accounts', '/accounts', 'users'],
-    ['models', '/models', 'cpu'],
-    ['usage', '/usage', 'chart'],
-  ],
-  [['settings', '/settings', 'settings']],
-];
 
 const currentPath = () => location.hash.replace(/^#/, '').split('?')[0] || '/';
 const mac = /Mac/.test(navigator.platform);

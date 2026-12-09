@@ -15,7 +15,7 @@
   "noDescription": "Geen beschrijving",
   "f": {
     "name": "Naam",
-    "nameHint": "Kleine letters, cijfers en streepjes.",
+    "nameHint": "Kleine letters, cijfers en streepjes",
     "namePlaceholder": "bijv. release-notes",
     "description": "Beschrijving",
     "descriptionPlaceholder": "bijv. Gebruik als er om release notes wordt gevraagd.",
@@ -23,7 +23,7 @@
     "instructionsPlaceholder": "bijv. Zet de gemergde wijzigingen sinds de laatste tag op een rij, per onderdeel.",
     "text": "SKILL.md",
     "path": "Map",
-    "pathHint": "Een map met een SKILL.md.",
+    "pathHint": "Een map met een SKILL.md",
     "pathPlaceholder": "/Users/jij/Projects/skills/release-notes",
     "browse": "Bladeren",
     "enabled": "Gebruiken in sessies"
