@@ -11,7 +11,7 @@ import { mcpStatusText } from './session/util.js';
  * @param {ViewContext} ctx
  * @param {Profile} p
  * @param {{ onSaved?: () => void }} [options] `onSaved` runs after a save went through
- * @returns {HTMLDivElement}
+ * @returns {{ el: HTMLDivElement, save: HTMLButtonElement }} the fields, and Save for the sheet's foot
  */
 export function profileEditor(ctx, p, { onSaved } = {}) {
   const { client, state } = ctx;
@@ -28,7 +28,10 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
     }
     return env;
   };
-  /** @param {HTMLElement} box */
+  /**
+   * @param {HTMLElement} box
+   * @returns {HTMLButtonElement} Save
+   */
   function build(box) {
     const isClaude = p.type === 'claude';
     /** @param {string} key ids are per account, so two editors never share one */
@@ -52,6 +55,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
         onclick: async () => {
           msg.className = 'ez-faint';
           msg.textContent = '';
+          saveBtn.disabled = true;
           try {
             /** @type {{ id: string, label: string, additionalDirectories: string[], env?: Record<string, string> } & ApiUpdate} */
             const body = {
@@ -72,6 +76,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
             msg.className = 'ez-error';
             msg.textContent = errText(e);
           }
+          saveBtn.disabled = false;
         },
       },
       t('settings.profile.save'),
@@ -98,7 +103,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
         isClaude ? fld(t('settings.profile.env'), env, t('settings.profile.envHint')) : null,
         fld(t('settings.profile.dirs'), dirs, t('settings.profile.dirsHint'), !isClaude),
         isClaude ? group(t('settings.profile.mcp'), mcp) : null,
-        h('div', { 'data-part': 'profile-actions' }, saveBtn, msg),
+        h('div', { 'data-part': 'profile-actions' }, msg),
       ].filter((n) => n !== null),
     );
     if (isClaude) {
@@ -134,6 +139,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
             mcp.replaceChildren(h('p', { class: 'ez-error' }, t('settings.profile.mcpError', { error: e?.message ?? '' })));
         });
     }
+    return saveBtn;
   }
   /**
    * @param {import('../../protocol/index.ts').ApiSettings} cur
@@ -258,7 +264,6 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
     if (!presets.list) presets.ready.then(() => box.isConnected && fillKey(box, fid, stored, done)).catch(() => {});
   }
 
-  const node = h('div', { 'data-part': 'profile-editor' });
-  build(node);
-  return node;
+  const el = h('div', { 'data-part': 'profile-editor' });
+  return { el, save: build(el) };
 }

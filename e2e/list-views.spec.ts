@@ -495,6 +495,19 @@ test.describe('accounts', () => {
     expect(await focused(page)).toBe('profile-edit work');
   });
 
+  test('Save in the account sheet is off while the save is on its way', async ({ page }) => {
+    await lab(page, { 'profiles.mcp': [{ value: [] }], 'profiles.update': [{ hold: true }] });
+    await mount(page, '/components/accounts-view.js', 'accountsView');
+    await page.locator('#lab [data-profile="work"] [data-part="profile-edit"]').click();
+    const save = page.locator('[data-part="sheet-foot"] [data-part="profile-save"]');
+    await save.click();
+    await expect(save).toBeDisabled();
+    await release(page, 'profiles.update', { value: PROFILES[1] });
+    await expect(page.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+    await expect(save).toBeEnabled();
+    expect(await calls(page, 'profiles.update')).toHaveLength(1);
+  });
+
   test('the account chip announces the list it opens', async ({ page }) => {
     await lab(page);
     const popup = await page.evaluate(async () => {

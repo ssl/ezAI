@@ -26,8 +26,7 @@ export function accountsView(_params, outlet, ctx) {
   function manage(p) {
     let guard = () => false;
     // what was just saved is not "unsaved" any more
-    const editor = profileEditor(ctx, p, { onSaved: () => (guard = dirtyGuard(editor)) });
-    const save = editor.querySelector('[data-part="profile-save"]');
+    const { el: editor, save } = profileEditor(ctx, p, { onSaved: () => (guard = dirtyGuard(editor)) });
     const result = h('p', { 'data-part': 'profile-test-result', 'aria-live': 'polite' });
     const test = h(
       'button',
@@ -98,7 +97,7 @@ export function accountsView(_params, outlet, ctx) {
         // an API account has no sign-in, only the test of its key and address
         sheetSection(p.type === 'api' ? '' : t('accounts.loginTitle'), h('div', { 'data-part': 'sheet-actions' }, test, relink), result),
       ],
-      foot: sheetFoot({ remove, cancelPart: 'profile-cancel', save: /** @type {HTMLElement} */ (save), onCancel: () => sheet.close() }),
+      foot: sheetFoot({ remove, cancelPart: 'profile-cancel', save, onCancel: () => sheet.close() }),
       // the list may have been redrawn under the sheet, which replaced the button that opened it
       onClose: () => controlIn(list, 'data-profile', p.id, 'profile-edit')?.focus(),
     });
