@@ -209,10 +209,11 @@ test('scope: all, a list of accounts, off; a removed account leaves every list',
   const extra = await c.request('profiles.add', { type: 'ollama', label: 'Gone soon' });
   const both = await c.request('mcp.update', { id: onlyB.id, scope: ['b', extra.id] });
   assert.deepEqual(both.scope, ['b', extra.id]);
+  // the create already sent only-b with one account
+  c.events.length = 0;
   await c.request('profiles.remove', { id: extra.id });
-  const told = await c.waitEvent('mcp.updated', (e) =>
-    e.servers.some((x) => x.id === onlyB.id && Array.isArray(x.scope) && x.scope.length === 1),
-  );
+  assert.deepEqual(must((await c.request('mcp.list')).find((x) => x.id === onlyB.id)).scope, ['b']);
+  const told = await c.waitEvent('mcp.updated', (e) => e.servers.some((x) => x.id === onlyB.id));
   assert.deepEqual(must(told.servers.find((x) => x.id === onlyB.id)).scope, ['b']);
   await clear();
 });
