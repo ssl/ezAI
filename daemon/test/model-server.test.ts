@@ -11,7 +11,7 @@ import type { TurnInput, TurnSink } from '../src/sessions/runtime.ts';
 
 const ME = 1000;
 const OLLAMA_UID = 996;
-const PASSWD = `root:x:0:0:root:/root:/bin/bash\nollama:x:${OLLAMA_UID}:${OLLAMA_UID}::/usr/share/ollama:/bin/false\nel:x:${ME}:${ME}::/home/el:/bin/bash\n`;
+const PASSWD = `root:x:0:0:root:/root:/bin/bash\nollama:x:${OLLAMA_UID}:${OLLAMA_UID}::/usr/share/ollama:/bin/false\nme:x:${ME}:${ME}::/home/me:/bin/bash\n`;
 
 /** Linux as seen through /proc: `port` on 127.0.0.1 held by `uid`. */
 const linux = (port: number, uid: number, passwd = PASSWD): ListenerIo & { reads: string[] } => {

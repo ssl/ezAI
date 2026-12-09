@@ -12,14 +12,14 @@ test('joinMeta: commas only between the parts that are there', () => {
 });
 
 test('shortPath: the home folder as ~, and the middle of a long path left out', () => {
-  assert.equal(shortPath('/Users/el'), '~');
-  assert.equal(shortPath('/home/el/work'), '~/work');
-  assert.equal(shortPath('/Users/el/a/b'), '~/a/b');
-  assert.equal(shortPath('/Users/el/Projects/ezAI/web'), '~/…/ezAI/web');
+  assert.equal(shortPath('/Users/me'), '~');
+  assert.equal(shortPath('/home/me/work'), '~/work');
+  assert.equal(shortPath('/Users/me/a/b'), '~/a/b');
+  assert.equal(shortPath('/Users/me/Projects/ezAI/web'), '~/…/ezAI/web');
   assert.equal(shortPath('/srv/a/b'), '/srv/a/b');
   assert.equal(shortPath('/srv/a/b/c'), '/…/b/c');
   // only a home at the start counts, and only a whole folder name
-  assert.equal(shortPath('/data/Users/el'), '/data/Users/el');
+  assert.equal(shortPath('/data/Users/me'), '/data/Users/me');
   assert.equal(shortPath('/Usersx/el/a'), '/Usersx/el/a');
 });
 
