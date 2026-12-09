@@ -161,7 +161,7 @@
       "nameRequired": "Enter a name first.",
       "start": "Get login link",
       "starting": "Starting the login…",
-      "step1": "Open the link, sign in, and paste the code.",
+      "step1": "Open the link, sign in, and paste the code. For a second subscription, use a private window.",
       "openLink": "Open login page",
       "copy": "Copy link",
       "copied": "Copied",
@@ -180,7 +180,7 @@
     "profile": {
       "label": "Name",
       "env": "Environment variables",
-      "envHint": "NAME=value, one per line",
+      "envHint": "NAME=value, one per line, no secrets",
       "dirs": "Extra directories",
       "dirsHint": "One path per line",
       "save": "Save",
