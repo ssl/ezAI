@@ -335,6 +335,13 @@
   color: var(--ez-text-faint);
   text-align: center;
 }
+/* iOS zooms into a field under 16px: the text box and its coloured copy grow together */
+@media (pointer: coarse), (max-width: 767px) {
+  [data-part="code-editor"] {
+    font-size: var(--ez-fs-touch);
+    line-height: 24px;
+  }
+}
 @media (max-width: 760px) {
   [data-part="files-view"] {
     grid-template-columns: 1fr;

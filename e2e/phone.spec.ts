@@ -1,6 +1,8 @@
 // The session screen on a phone: a narrow composer and a touch screen without hover.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { boxOf, login, startSession } from './helpers.ts';
+import { boxOf, e2eInfo, login, startSession } from './helpers.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -139,4 +141,45 @@ test('on a touch screen the message buttons sit beside the text instead of over 
   const copy = await boxOf(page.locator('[data-part="msg-copy"]').first());
   const reply = await boxOf(page.locator('[data-part="message-assistant"]').last());
   expect(copy.y, 'the copy button starts below the reply').toBeGreaterThanOrEqual(reply.y + reply.height);
+});
+
+/** Text fields on screen whose text is under 16px, which makes iOS zoom in when one gets the focus. */
+const smallFields = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('input, textarea, select, [contenteditable="true"]')]
+      .filter((el) => {
+        const type = el.getAttribute('type');
+        if (['checkbox', 'radio', 'range', 'hidden', 'file', 'color'].includes(type ?? '')) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && Number.parseFloat(getComputedStyle(el).fontSize) < 16;
+      })
+      .map((el) => el.dataset.part || el.getAttribute('name') || el.tagName.toLowerCase()),
+  );
+
+test('on a phone no text field is small enough for iOS to zoom in on it, and nothing scrolls sideways', async ({ page }) => {
+  await startSession(page, 'hi');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: hi');
+  for (const path of ['', '#/new', '#/files', '#/memory', '#/prompts', '#/settings', '#/accounts']) {
+    if (path) await page.goto(`/${path}`);
+    await page.waitForTimeout(300);
+    expect(await smallFields(page), path || 'session').toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path || 'session').toBe(true);
+  }
+});
+
+test('on a phone the file editor text box and its coloured copy stay the same size, at 16px', async ({ page }) => {
+  const { work } = e2eInfo();
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, 'phone-zoom.js'), 'const a = 1;\nconsole.log(a);\n');
+  await page.goto('/#/files');
+  await page.locator('[data-part="file-row"][data-name="phone-zoom.js"] [data-part="file-open"]').click();
+  const ta = page.locator('[data-part="editor-textarea"]');
+  await expect(ta).toBeVisible();
+  const style = (sel: string) =>
+    page.locator(sel).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return `${s.fontSize}/${s.lineHeight}`;
+    });
+  expect(await style('[data-part="editor-textarea"]')).toBe('16px/24px');
+  expect(await style('[data-part="editor-highlight"]')).toBe('16px/24px');
 });

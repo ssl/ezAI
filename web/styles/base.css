@@ -873,6 +873,11 @@ kbd {
     --ez-control-h: 40px;
   }
 }
+@media (pointer: coarse), (max-width: 767px) {
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"]) {
+    font-size: var(--ez-fs-touch);
+  }
+}
 /* a datalist input is a plain field: no native arrow */
 .ez-input::-webkit-calendar-picker-indicator {
   /* biome-ignore lint/complexity/noImportantStyles: the native picker icon cannot be hidden otherwise */
