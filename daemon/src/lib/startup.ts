@@ -177,12 +177,21 @@ export async function launchdUninstall({
   return had;
 }
 
-/** What launchd says about the job, null when it is not loaded (or in a dry run). */
-export async function launchdJob(launchctl: Launchctl = realLaunchctl): Promise<{ state?: string; pid?: string } | null> {
+/**
+ * What launchd says about the job, null when it is not loaded (or in a dry run). `keepAlive`: the job as loaded is started again
+ * after any exit (a plist from before `ezai stop`); the current one has `KeepAlive` → `SuccessfulExit` false instead.
+ */
+export async function launchdJob(
+  launchctl: Launchctl = realLaunchctl,
+): Promise<{ state?: string; pid?: string; keepAlive: boolean } | null> {
   try {
     const out = await launchctl(['print', `${domain()}/${LABEL}`]);
     if (!out) return null;
-    return { state: /state = (\S+)/.exec(out)?.[1], pid: /\bpid = (\d+)/.exec(out)?.[1] };
+    return {
+      state: /state = (\S+)/.exec(out)?.[1],
+      pid: /\bpid = (\d+)/.exec(out)?.[1],
+      keepAlive: /^\s*properties = .*\bkeepalive\b/m.test(out),
+    };
   } catch {
     return null;
   }

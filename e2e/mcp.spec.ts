@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { daemonRequest, login, startSession } from './helpers.ts';
+import { daemonRequest, holdRequests, hookSockets, login, releaseRequests, startSession } from './helpers.ts';
 
 const FAKE_MCP = join(import.meta.dirname, '..', 'daemon', 'test', 'fakes', 'fake-mcp.ts');
 const TOKEN = 'e2e-secret-token-4242';
@@ -68,4 +68,21 @@ test('mcp: add a stdio server with a secret, test it, scope it to one account', 
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: fake(stdio)');
   await startSession(page, 'which servers [mcp]', 'personal');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: none');
+});
+
+test('an editor opened while a flip of the switch is on its way starts from the flip, and saving keeps it', async ({ page }) => {
+  await daemonRequest('mcp.create', { name: 'flip', transport: 'stdio', command: 'echo', args: [], enabled: false, scope: 'all' });
+  await hookSockets(page);
+  await page.goto('/#/mcp');
+  const item = page.locator('[data-part="mcp-item"]', { hasText: 'flip' });
+  await expect(item).toHaveAttribute('data-enabled', 'false');
+  await holdRequests(page, '"mcp.update"');
+  await item.locator('[data-part="mcp-toggle"]').click();
+  await item.locator('[data-part="mcp-edit"]').click();
+  await expect(page.locator('[data-part="mcp-enabled-input"]')).toBeChecked();
+  await holdRequests(page, '');
+  await releaseRequests(page);
+  await page.locator('[data-part="mcp-save"]').click();
+  await expect(item).toHaveAttribute('data-enabled', 'true');
+  expect(((await daemonRequest('mcp.list')) as { name: string; enabled: boolean }[]).find((s) => s.name === 'flip')?.enabled).toBe(true);
 });

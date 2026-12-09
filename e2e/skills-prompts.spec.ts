@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { choose, daemonRequest, login, startSession } from './helpers.ts';
+import { choose, daemonRequest, holdRequests, hookSockets, login, releaseRequests, startSession } from './helpers.ts';
 
 /** The e2e daemon is shared: no skill or prompt may outlive this file's tests. */
 async function clear() {
@@ -106,4 +106,22 @@ test('prompts: one scoped to another account is not offered, and goes out as typ
   await page.locator('[data-part="composer-input"]').fill('/');
   await expect(suggestion(page, 'rename')).toBeVisible();
   await expect(suggestion(page, 'worky')).toHaveCount(0);
+});
+
+test('skills: an editor opened while a flip of the switch is on its way starts from the flip, and saving keeps it', async ({ page }) => {
+  await daemonRequest('skills.create', { name: 'flip-skill', description: 'Use when flipping', enabled: false, scope: 'all' });
+  await hookSockets(page);
+  await page.goto('/#/skills');
+  const item = page.locator('[data-part="skill-item"]', { hasText: 'flip-skill' });
+  await expect(item).toHaveAttribute('data-enabled', 'false');
+  await holdRequests(page, '"skills.update"');
+  await item.locator('[data-part="skill-toggle"]').click();
+  await item.locator('[data-part="skill-edit"]').click();
+  await expect(page.locator('[data-part="skill-enabled-input"]')).toBeChecked();
+  await holdRequests(page, '');
+  await releaseRequests(page);
+  await page.locator('[data-part="skill-save"]').click();
+  await expect(item).toHaveAttribute('data-enabled', 'true');
+  const { skills } = (await daemonRequest('skills.list')) as { skills: { name: string; enabled: boolean }[] };
+  expect(skills.find((s) => s.name === 'flip-skill')?.enabled).toBe(true);
 });

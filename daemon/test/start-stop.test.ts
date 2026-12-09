@@ -11,13 +11,14 @@ import { connect, killSessionHosts, sessionHostPids, type TestClient } from './h
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'ezai-start-stop-'));
-// never the real service files: `ezai stop` reads them
+// never the real service files or launchd: `ezai stop` reads them
 const env = () => ({
   ...process.env,
   EZAI_HOME: home,
   EZAI_SECRETS: 'file',
   EZAI_LAUNCHD_DIR: join(home, 'LaunchAgents'),
   EZAI_SYSTEMD_DIR: join(home, 'systemd'),
+  EZAI_LAUNCHD_DRYRUN: '1',
 });
 const started: ChildProcess[] = [];
 const clients: TestClient[] = [];

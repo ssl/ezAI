@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { uninstall } from '../src/commands/service.ts';
+import { stopCommand } from '../src/commands/stop.ts';
 import { instanceLockHolder } from '../src/lib/instance-lock.ts';
 import { type Launchctl, launchdInstall, plistPath } from '../src/lib/startup.ts';
 import { tempDir } from './helpers.ts';
@@ -43,7 +44,7 @@ async function supervisor(): Promise<{ child: ChildProcess; out: () => string; e
   const daemon = `
     import { appendFileSync } from 'node:fs';
     import { acquireInstanceLock } from ${JSON.stringify(lockModule)};
-    const lock = acquireInstanceLock(${JSON.stringify(home)});
+    const lock = acquireInstanceLock(${JSON.stringify(home)}, { supervisor: process.ppid });
     appendFileSync(${JSON.stringify(join(home, 'daemon-starts'))}, 'start\\n');
     for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => {
       appendFileSync(${JSON.stringify(join(home, 'daemon-got'))}, sig + '\\n');
@@ -76,6 +77,12 @@ async function supervisor(): Promise<{ child: ChildProcess; out: () => string; e
 }
 
 beforeEach(async () => {
+  // a stand-in left by the test before still holds the lock
+  for (const child of standIns.splice(0))
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    }
   await launchdInstall({ load: false });
   for (const name of ['stopped-by', 'daemon-starts', 'daemon-got', 'supervisor-got']) rmSync(join(home, name), { force: true });
 });
@@ -137,4 +144,41 @@ test('service uninstall with no running job signals nothing', async (t) => {
   assert.deepEqual(asked, ['print', 'bootout']);
   assert.equal(instanceLockHolder(home)?.pid, child.pid);
   assert.equal(existsSync(plistPath()), false);
+});
+
+/** launchctl print of the job: the plist from before `ezai stop` restarts after any exit, the current one only after a failure. */
+const printed = (pid: number | undefined, keepAlive: boolean) =>
+  `state = running\n\tpid = ${pid}\n${keepAlive ? '' : '\tsemaphores = {\n\t\tsuccessful exit => 0\n\t}\n'}\tproperties = ${keepAlive ? 'keepalive | ' : ''}runatload | inferred program\n`;
+
+test('ezai stop refuses while launchd runs ezAI under a job that starts it again after any exit, whatever the plist says now', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const errors: string[] = [];
+  t.mock.method(console, 'error', (line: string) => void errors.push(line));
+  const sup = await supervisor();
+  // the plist on disk is the current one, as Startup off and on leaves it; launchd still runs the job it loaded before
+  assert.equal(await stopCommand(home, async (args) => (args[0] === 'print' ? printed(sup.child.pid, true) : '')), 1);
+  assert.match(errors.join('\n'), /launchd starts ezAI again after it stops: run `ezai service install` first/);
+  assert.deepEqual(note('daemon-got'), []);
+  assert.ok(instanceLockHolder(home));
+  sup.child.kill('SIGINT');
+  await sup.exited;
+});
+
+test('ezai stop under a job that restarts only after a failure stops the supervisor and its daemon for good', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const sup = await supervisor();
+  assert.equal(await stopCommand(home, async (args) => (args[0] === 'print' ? printed(sup.child.pid, false) : '')), 0);
+  assert.equal(await sup.exited, 0);
+  assert.deepEqual(note('supervisor-got'), ['SIGINT']);
+  assert.deepEqual(note('daemon-got'), ['SIGINT']);
+  assert.deepEqual(note('daemon-starts'), ['start']);
+  assert.equal(instanceLockHolder(home), null);
+});
+
+test('ezai stop ignores a loaded job that is not the one running this ezAI', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const sup = await supervisor();
+  assert.equal(await stopCommand(home, async (args) => (args[0] === 'print' ? printed(1, true) : '')), 0);
+  assert.equal(await sup.exited, 0);
+  assert.deepEqual(note('daemon-got'), ['SIGINT']);
 });

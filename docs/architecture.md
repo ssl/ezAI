@@ -45,7 +45,7 @@ A host that has nothing left to do (no turn, no engine process, no background ta
 The supervisor passes the signal it gets on to the daemon: SIGINT stops it for good, SIGTERM leaves running turns in their hosts for the next daemon.
 
 * Started in a terminal: Ctrl-C.
-* Any way it was started: `ezai stop`. It sends SIGINT to the supervisor named in `daemon.lock` (to the daemon itself under `--foreground`) and waits until both are gone. The supervisor exits 0, so launchd and systemd do not start it again; with Startup on, ezAI starts at the next login. A service file from before `ezai stop` restarts ezAI after any exit, so `ezai stop` refuses then and says to write it again (Startup off and on, or `ezai service install`).
+* Any way it was started: `ezai stop`. It sends SIGINT to the supervisor named in `daemon.lock` (to the daemon itself under `--foreground`) and waits until both are gone. The supervisor exits 0, so launchd and systemd do not start it again; with Startup on, ezAI starts at the next login. A service from before `ezai stop` restarts ezAI after any exit, so `ezai stop` refuses then: on macOS it asks launchd how the running job was loaded and says to run `ezai service install`, which loads the job again (writing the plist alone, as Startup off and on does, changes nothing until then); on Linux it reads the unit and says to turn Startup off and on, which reloads it.
 * For good, also at the next login: on macOS `ezai service uninstall`, which sends the supervisor SIGINT and has launchd remove the job; on Linux `ezai stop`, then `systemctl --user disable ezai.service` (or Startup off in Settings).
 
 `systemctl --user stop` and `launchctl bootout` send SIGTERM, as a restart does, so they leave running turns for the next daemon.

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { ezaiHome } from '../core/config.ts';
 import { errText } from '../lib/errors.ts';
 import { instanceLockHolder } from '../lib/instance-lock.ts';
-import { plistPath, unitPath } from '../lib/startup.ts';
+import { defaultLaunchctl, type Launchctl, launchdJob, unitPath } from '../lib/startup.ts';
 
 /** How long the daemon and its supervisor get to be gone: more than the supervisor waits before it kills the daemon (10 s). */
 const WAIT_MS = 15_000;
@@ -18,10 +18,14 @@ function alive(pid: number): boolean {
 
 const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
 
-/** A service file from before `ezai stop` has the service manager start ezAI again after any exit. */
-function staleService(): string | null {
-  if (/<key>KeepAlive<\/key>\s*<true\/>/.test(read(plistPath())))
-    return `${plistPath()} starts ezAI again after it stops: run \`ezai service install\` first, which restarts ezAI and keeps its sessions`;
+/**
+ * A service from before `ezai stop` has the service manager start ezAI again after any exit. On macOS what counts is the job as
+ * launchd loaded it, and only when it is the one running this ezAI: a plist written again is not read until the job is loaded again.
+ */
+async function staleService(supervisor: number | undefined, launchctl: Launchctl): Promise<string | null> {
+  const job = supervisor ? await launchdJob(launchctl) : null;
+  if (job?.keepAlive && Number(job.pid) === supervisor)
+    return 'launchd starts ezAI again after it stops: run `ezai service install` first, which restarts ezAI and keeps its sessions';
   if (/^Restart=always$/m.test(read(unitPath())))
     return `${unitPath()} starts ezAI again after it stops: turn Startup off and on in Settings first`;
   return null;
@@ -31,13 +35,13 @@ function staleService(): string | null {
  * Stops ezAI for good, as Ctrl-C does: SIGINT to the supervisor of `ezai start` (or to a `--foreground` daemon), which passes it on.
  * The supervisor then exits 0, which launchd and systemd do not restart; ezAI starts again at the next login when Startup is on.
  */
-export async function stopCommand(home = ezaiHome()): Promise<number> {
+export async function stopCommand(home = ezaiHome(), launchctl: Launchctl = defaultLaunchctl()): Promise<number> {
   const holder = instanceLockHolder(home);
   if (!holder) {
     console.log('ezAI is not running');
     return 0;
   }
-  const stale = staleService();
+  const stale = await staleService(holder.supervisor, launchctl);
   if (stale) {
     console.error(stale);
     return 1;
