@@ -13,6 +13,7 @@ import {
   removeItem,
   rowList,
   rowSwitch,
+  switchShows,
 } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { confirmRemove, editSheet, field } from '../core/sheet.js';
@@ -159,7 +160,7 @@ export function memoryView(_params, outlet, ctx) {
       saveLabel: t(b ? 'common.save' : 'memory.create'),
       body: [field(t('memory.f.title'), title), field(t('memory.f.text'), text)],
       scope: scopeField('memory', state.get().profiles, b?.scope),
-      enabled: { label: t('memory.f.enabled'), checked: b?.enabled ?? true },
+      enabled: { label: t('memory.f.enabled'), checked: b ? switchShows(control(b.id, 'memory-toggle'), b.enabled) : true },
       remove: b ? { label: t('memory.delete'), run: () => remove(b) } : undefined,
       refocus: () => (b ? control(b.id, 'memory-edit') : null),
       submit: ({ scope, enabled }) => {

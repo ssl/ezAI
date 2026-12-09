@@ -16,6 +16,7 @@ import {
   rowList,
   rowSwitch,
   shortPath,
+  switchShows,
 } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { confirmRemove, editSheet, field, openSheet, sheetFoot } from '../core/sheet.js';
@@ -431,7 +432,7 @@ export function skillsView(_params, outlet, ctx) {
       saveLabel: t('common.save'),
       skill: s,
       scope: s.scope,
-      enabled: s.enabled,
+      enabled: switchShows(control(s.id, 'skill-toggle'), s.enabled),
       body: [
         h('p', { 'data-part': 'skill-sheet-folder', class: 'ez-mono ez-faint', title: s.folder }, shortPath(s.folder)),
         field(t('skills.f.text'), text),

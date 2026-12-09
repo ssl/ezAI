@@ -13,6 +13,7 @@ import {
   removeItem,
   rowList,
   rowSwitch,
+  switchShows,
 } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
@@ -380,7 +381,7 @@ export function mcpView(_params, outlet, ctx) {
       saveLabel: t(s ? 'common.save' : 'mcp.create'),
       body: [field(t('mcp.f.name'), name, { hint: t('mcp.f.nameHint') }), field(t('mcp.f.transport'), transport), local, remote],
       scope: scopeField('mcp', state.get().profiles, s?.scope),
-      enabled: { label: t('mcp.f.enabled'), checked: s?.enabled ?? true },
+      enabled: { label: t('mcp.f.enabled'), checked: s ? switchShows(control(s.id, 'mcp-toggle'), s.enabled) : true },
       remove: s ? { label: t('mcp.delete'), run: () => remove(s) } : undefined,
       refocus: () => (s ? control(s.id, 'mcp-edit') : null),
       submit: async ({ scope, enabled }) => {

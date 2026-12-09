@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { daemonRequest, login, startSession } from './helpers.ts';
+import { daemonRequest, holdRequests, hookSockets, login, releaseRequests, startSession } from './helpers.ts';
 
 /** The e2e daemon is shared: no block may outlive this file's tests. */
 async function clearMemory() {
@@ -104,4 +104,23 @@ test('memory: blocks are reordered and deleted from the row menu', async ({ page
   await page.locator('[data-part="memory-delete"]').click();
   await page.locator('[data-part="dialog-confirm"]').click();
   await expect(page.locator('[data-part="page-empty"][data-empty="memory"]')).toBeVisible();
+});
+
+test('an editor opened while a flip of the switch is on its way starts from the flip, and saving keeps it', async ({ page }) => {
+  await daemonRequest('memory.create', { title: 'Flip', text: 'Short messages.', enabled: false, scope: 'all' });
+  await hookSockets(page);
+  await page.goto('/#/memory');
+  const item = page.locator('[data-part="memory-item"]', { hasText: 'Flip' });
+  await expect(item).toHaveAttribute('data-enabled', 'false');
+  await holdRequests(page, '"memory.update"');
+  await item.locator('[data-part="memory-toggle"]').click();
+  await item.locator('[data-part="memory-edit"]').click();
+  await expect(page.locator('[data-part="memory-enabled-input"]')).toBeChecked();
+  await holdRequests(page, '');
+  await releaseRequests(page);
+  await page.locator('[data-part="memory-save"]').click();
+  await expect(item).toHaveAttribute('data-enabled', 'true');
+  expect(((await daemonRequest('memory.list')) as { title: string; enabled: boolean }[]).find((b) => b.title === 'Flip')?.enabled).toBe(
+    true,
+  );
 });

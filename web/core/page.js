@@ -182,6 +182,13 @@ export function rowSwitch({ part, label, checked, toggle, fail }) {
 }
 
 /**
+ * What a row's switch shows now, a flip still on its way included, so an editor opened right after a flip starts from it.
+ * @param {Element | null | undefined} el
+ * @param {boolean} fallback
+ */
+export const switchShows = (el, fallback) => (el instanceof HTMLInputElement ? el.checked : fallback);
+
+/**
  * The Delete item of a row's "…" menu. When the user says no, the focus goes back to the menu button.
  * @param {string} label
  * @param {() => Promise<boolean>} remove
