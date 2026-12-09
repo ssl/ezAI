@@ -426,7 +426,8 @@
     },
     "file": {
       "noCwd": "This session has no folder; use a full path.",
-      "missing": "{path} does not exist."
+      "missing": "{path} does not exist.",
+      "outside": "{path} is outside the folders ezAI may open (fileRoots in ~/.ezai/config.json)."
     },
     "todo": {
       "title": "Tasks",

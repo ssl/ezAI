@@ -82,7 +82,14 @@ export function createFileLinks({ client, messages, cwd, show, notice }) {
     try {
       await show(await locate(path));
     } catch (e) {
-      const text = missing(e) ? t('session.file.missing', { path }) : codeOf(e) === 'no_cwd' ? t('session.file.noCwd') : errMsg(e);
+      const text =
+        codeOf(e) === 'forbidden'
+          ? t('session.file.outside', { path })
+          : missing(e)
+            ? t('session.file.missing', { path })
+            : codeOf(e) === 'no_cwd'
+              ? t('session.file.noCwd')
+              : errMsg(e);
       notice(text, 'warning');
     }
   }

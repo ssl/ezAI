@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { E2E_DIR } from './env.ts';
 import { e2eInfo, login, startSession } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -488,4 +489,13 @@ test('editor: a link to another file in rendered markdown opens that file in a t
   await rendered.locator('a', { hasText: 'gone' }).click();
   await expect(pane.locator('[data-part="editor-saved"]')).not.toBeEmpty();
   expect(page.url()).toBe(session);
+});
+
+test('a file outside the folders ezAI may open says so instead of claiming it does not exist', async ({ page }) => {
+  // the run's folder holds the work folder, the only root, so a file next to it is outside every root
+  const outside = join(E2E_DIR, 'outside-e2e.txt');
+  writeFileSync(outside, 'x\n');
+  await openFromChat(page, outside);
+  await expect(page.getByText(`${outside} is outside the folders ezAI may open`)).toBeVisible();
+  await expect(page.getByText(`${outside} does not exist`)).toHaveCount(0);
 });

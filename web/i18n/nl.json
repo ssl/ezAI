@@ -426,7 +426,8 @@
     },
     "file": {
       "noCwd": "Deze sessie heeft geen map; geef een volledig pad.",
-      "missing": "{path} bestaat niet."
+      "missing": "{path} bestaat niet.",
+      "outside": "{path} staat buiten de mappen die ezAI mag openen (fileRoots in ~/.ezai/config.json)."
     },
     "todo": {
       "title": "Taken",
