@@ -1,7 +1,7 @@
 // The other tests run the sources, so only this one notices an import or a path that breaks in the build output.
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +14,8 @@ import { connect, killSessionHosts, must, partText, sessionHostPids, type TestCl
 // inside the package, so the build output finds package.json and node_modules, and away from the real daemon/dist
 const CACHE = join(PACKAGE_ROOT, 'node_modules', '.cache');
 mkdirSync(CACHE, { recursive: true });
-const OUT = mkdtempSync(join(CACHE, 'ezai-built-'));
+// resolved, as the paths the daemon starts its hosts with are (node_modules may be a link)
+const OUT = realpathSync(mkdtempSync(join(CACHE, 'ezai-built-')));
 const CLI = join(OUT, 'daemon', 'src', 'cli.js');
 const home = mkdtempSync(join(tmpdir(), 'ezai-built-'));
 let daemon: ChildProcess | undefined;
