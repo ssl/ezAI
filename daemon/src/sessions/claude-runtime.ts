@@ -147,10 +147,10 @@ export function sdkMcpServers(list: McpLaunch[]): Record<string, McpServerConfig
   );
 }
 
-/** One long-lived Claude Code process for one ezAI session (streaming input). */
 /** How long an interrupted turn may take to end with its result before the process is given up on. */
 export const INTERRUPT_GRACE_MS = 5000;
 
+/** One long-lived Claude Code process for one ezAI session (streaming input). */
 class ClaudeProcess {
   readonly key: string;
   interruptGraceMs = INTERRUPT_GRACE_MS;

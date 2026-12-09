@@ -38,8 +38,8 @@ before(async () => {
         { id: 'goo', label: 'Google', type: 'google', color: 3, linked: true },
         { id: 'cl', label: 'Claude', type: 'claude', color: 2, secretRef: 'keychain:ezai/agent-faults-cl' },
       );
-      // the stand-in never ends an interrupted turn: give up on it at once instead of after INTERRUPT_GRACE_MS
     },
+    // the stand-in never ends an interrupted turn: give up on it at once instead of after INTERRUPT_GRACE_MS
     { engines: { claudeCode: () => new ClaudeRuntime(undefined, { interruptGraceMs: 50 }) } },
   );
   await td.app.secrets.set('keychain:ezai/agent-faults-cl', 'dummy');
