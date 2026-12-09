@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fake, fakeDom } from './helpers.js';
+import { fake, fakeDom, message } from './helpers.js';
 
 const { el } = fakeDom();
 const { createOlderPages, nearTop, PAGE, windowParams } = await import('../../web/components/session/older-pages.js');
@@ -42,12 +42,13 @@ function pager(...answers) {
   });
   return { pages, messages, parked };
 }
-/** @param {string} id */
-const message = (id) => /** @type {SessionMessage} */ (/** @type {unknown} */ ({ id }));
 
 test('steps still parked are shown once the last older page is in, and not before', async () => {
-  const { pages, messages, parked } = pager({ messages: [message('m3')], hasMore: true }, { messages: [message('m1')], hasMore: false });
-  pages.reset({ messages: [message('m5')], hasMore: true });
+  const { pages, messages, parked } = pager(
+    { messages: [message({ id: 'm3' })], hasMore: true },
+    { messages: [message({ id: 'm1' })], hasMore: false },
+  );
+  pages.reset({ messages: [message({ id: 'm5' })], hasMore: true });
   await pages.older();
   assert.equal(parked.parentNode, null);
   await pages.older();
@@ -57,6 +58,6 @@ test('steps still parked are shown once the last older page is in, and not befor
 
 test('a history that fits on one page shows the parked steps at once', () => {
   const { pages, messages, parked } = pager();
-  pages.reset({ messages: [message('m1')], hasMore: false });
+  pages.reset({ messages: [message({ id: 'm1' })], hasMore: false });
   assert.equal(messages.childNodes[0], parked);
 });

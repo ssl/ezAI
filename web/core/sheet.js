@@ -8,6 +8,7 @@ import { guardLeave, h, icon, t } from './ui.js';
 /** @type {Sheet | null} the one open sheet */
 let current = null;
 let seq = 0;
+let hints = 0;
 
 const POPOVERS =
   '[data-part="choice-menu"], [data-part="model-picker"], [data-part="session-menu"], [data-part="folder-picker"], dialog[open]';
@@ -162,18 +163,21 @@ export function dirtyGuard(root, extra = () => '') {
 }
 
 /**
- * A labelled control with an optional hint line.
+ * A labelled control with an optional hint line, which a screen reader reads with the control.
  * @param {HChild} label
- * @param {HTMLElement} control
+ * @param {HTMLElement} control the input, or a box with the input and its buttons
  * @param {{ hint?: HChild, wide?: boolean, key?: string | null }} [options] `key` is the value of data-field
  */
 export function field(label, control, { hint = null, wide = false, key = null } = {}) {
+  const input = control.querySelector('input, textarea, select') ?? control;
+  const hintId = hint ? `ez-hint-${++hints}` : null;
+  if (hintId) input.setAttribute('aria-describedby', hintId);
   return h(
     'div',
     { 'data-part': 'field', 'data-field': key, 'data-wide': wide ? '' : null },
-    h('label', { class: 'ez-label', for: control.id || null }, label),
+    h('label', { class: 'ez-label', for: input.id || null }, label),
     control,
-    hint ? h('p', { 'data-part': 'field-hint' }, hint) : null,
+    hintId ? h('p', { 'data-part': 'field-hint', id: hintId }, hint) : null,
   );
 }
 /** @param {...HChild} nodes */

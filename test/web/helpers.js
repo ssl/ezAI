@@ -184,6 +184,10 @@ class FakeElement extends FakeNode {
       .slice(1)
       .filter((el) => tags.includes(el.tagName));
   }
+  /** @param {string} selector */
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
   /**
    * The elements below this one with that data-part.
    * @param {string} name

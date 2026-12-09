@@ -792,4 +792,12 @@ test.describe('edit sheet', () => {
     await expect(page.locator('[data-part="prompt-text-input"]')).toHaveValue('Review this twice');
     expect(await calls(page, 'prompts.delete')).toHaveLength(0);
   });
+
+  test('a field reads out its hint with the control', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [] }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    await part(page, 'prompts-new').click();
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('Lower-case letters, digits, - and _.');
+    await expect(page.getByRole('textbox', { name: 'Text' })).toHaveAccessibleDescription('$ARGUMENTS: the text after the name');
+  });
 });
