@@ -244,6 +244,7 @@ test('a turn stops only on purpose: not by Escape, not by a second tap right aft
   });
   const interrupts = () =>
     page.evaluate(() => (window as unknown as { __ops: string[] }).__ops.filter((op) => op === 'sessions.interrupt').length);
+  await page.clock.install();
   await page.reload();
   await page.goto('/#/new');
   await choose(page, 'ns-profile', 'personal');
@@ -254,12 +255,17 @@ test('a turn stops only on purpose: not by Escape, not by a second tap right aft
   const send = page.locator('[data-part="composer-send"]');
   await expect(send).toHaveAttribute('data-mode', 'stop');
   await ta.press('Escape');
+  // the page's clock moves only when the test says so, however slow the machine
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
   await ta.fill('and this');
   await send.click();
   await expect(send).toHaveAttribute('data-mode', 'stop');
   await send.click();
   expect(await interrupts()).toBe(0);
-  await page.waitForTimeout(1_100);
+  await page.clock.runFor(999);
+  await send.click();
+  expect(await interrupts()).toBe(0);
+  await page.clock.runFor(1);
   await send.click();
   await expect.poll(interrupts).toBe(1);
 });
