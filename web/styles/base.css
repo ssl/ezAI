@@ -135,6 +135,8 @@ body {
   height: 100%;
   margin: 0;
   overflow-x: clip;
+  /* a swipe that runs off a scroller does not move or bounce the page */
+  overscroll-behavior: none;
 }
 body {
   background: var(--ez-bg);

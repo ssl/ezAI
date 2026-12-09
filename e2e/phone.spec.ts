@@ -165,6 +165,10 @@ test('on a phone no text field is small enough for iOS to zoom in on it, and not
     expect(await smallFields(page), path || 'session').toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path || 'session').toBe(true);
   }
+  // a swipe along the session strip stays in the strip, and the page cannot be left zoomed in
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX)).toBe('none');
+  expect(await page.locator('[data-part="session-list"]').evaluate((el) => getComputedStyle(el).overscrollBehaviorX)).toBe('contain');
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /maximum-scale=1/);
 });
 
 test('on a phone the file editor text box and its coloured copy stay the same size, at 16px', async ({ page }) => {
