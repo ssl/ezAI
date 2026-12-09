@@ -155,7 +155,7 @@ export function emptyState(text, { key = null, actions = [] } = {}) {
  */
 export function rowSwitch({ part, label, checked, toggle, fail }) {
   let saved = checked;
-  let last = 0;
+  let pending = 0;
   const input = h('input', {
     class: 'ez-switch',
     type: 'checkbox',
@@ -165,15 +165,17 @@ export function rowSwitch({ part, label, checked, toggle, fail }) {
     checked,
     onchange: async () => {
       const on = input.checked;
-      const n = ++last;
+      pending += 1;
       try {
         await toggle(on);
         saved = on;
       } catch (e) {
-        // a newer flip is still on its way and decides
-        if (n === last) input.checked = saved;
         fail(e);
+      } finally {
+        pending -= 1;
       }
+      // while a flip is still on its way it decides; after the last one the switch shows what the daemon has
+      if (!pending) input.checked = saved;
     },
   });
   return input;

@@ -348,7 +348,8 @@ function desktopPane(d, client, sid, close) {
         if (/** @type {RequestError | null} */ (e)?.code === 'not_found') {
           retry = again.has(id) && tabs.some((x) => x.id === id);
           succeeded(id);
-        } else fail(id, e);
+        } else if (tabs.some((x) => x.id === id)) fail(id, e);
+        else succeeded(id); // closed while it was being bound
       }
     });
     inFlight.delete(id);

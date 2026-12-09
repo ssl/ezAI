@@ -75,7 +75,8 @@ export function filesView(_params, outlet, ctx) {
 
   // right pane
   const editor = h('section', { 'data-part': 'file-editor' });
-  outlet.append(h('div', { 'data-part': 'files-view' }, tree, editor));
+  // no visible title on this page, but a heading to find it by
+  outlet.append(h('h1', { class: 'ez-sr' }, t('nav.files')), h('div', { 'data-part': 'files-view' }, tree, editor));
 
   const isDirty = () => !!current?.editor.isDirty();
   const confirmDiscard = async () =>

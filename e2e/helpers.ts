@@ -78,13 +78,13 @@ export async function startSession(page: Page, prompt: string, profile = 'person
   await expect(page).toHaveURL(/#\/s\//);
 }
 
-type SocketHooks = { sockets: WebSocket[]; held: string; queue: [WebSocket, string][] };
+type SocketHooks = { sockets: WebSocket[]; held: string; queue: [WebSocket, string][]; sent: string[] };
 type Hooked = Window & { __e2eSockets: SocketHooks };
 
-/** Reloads the page with a hook on its connection to the daemon, for `dropSocket` and `holdRequests`. */
+/** Reloads the page with a hook on its connection to the daemon, for `dropSocket`, `holdRequests` and `sentCount`. */
 export async function hookSockets(page: Page) {
   await page.addInitScript(() => {
-    const hooks: SocketHooks = { sockets: [], held: '', queue: [] };
+    const hooks: SocketHooks = { sockets: [], held: '', queue: [], sent: [] };
     Object.assign(window, { __e2eSockets: hooks });
     const Real = window.WebSocket;
     window.WebSocket = class extends Real {
@@ -93,6 +93,7 @@ export async function hookSockets(page: Page) {
         hooks.sockets.push(this);
       }
       override send(data: Parameters<WebSocket['send']>[0]) {
+        if (typeof data === 'string') hooks.sent.push(data);
         if (hooks.held && typeof data === 'string' && data.includes(hooks.held)) {
           hooks.queue.push([this, data]);
           return;
@@ -104,6 +105,10 @@ export async function hookSockets(page: Page) {
   await page.reload();
   await expect(page.locator('[data-part="app"]')).toBeVisible();
 }
+
+/** How many frames sent so far contain `text`, such as an op name. */
+export const sentCount = (page: Page, text: string) =>
+  page.evaluate((t) => (window as unknown as Hooked).__e2eSockets.sent.filter((d) => d.includes(t)).length, text);
 
 /** Keeps back every request whose frame contains `text`, so it stays unanswered; '' lets new ones through again. */
 export const holdRequests = (page: Page, text: string) =>

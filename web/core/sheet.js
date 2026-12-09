@@ -16,11 +16,21 @@ const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
 /**
- * `onSubmit` wraps body and foot in a form. `guard` asks before typed text is thrown away.
+ * `onSubmit` wraps body and foot in a form. `guard` asks before typed text is thrown away; leaving waits for a `saving` save.
  * @param {SheetOptions} options
  * @returns {Sheet}
  */
-export function openSheet({ title, part = '', body = [], foot = [], onSubmit = null, formPart = null, guard = null, onClose = null }) {
+export function openSheet({
+  title,
+  part = '',
+  body = [],
+  foot = [],
+  onSubmit = null,
+  formPart = null,
+  guard = null,
+  saving = null,
+  onClose = null,
+}) {
   current?.close();
   const app = /** @type {HTMLElement | null} */ (document.querySelector('[data-part="app"]'));
   const opener = /** @type {HTMLElement | null} */ (document.activeElement);
@@ -136,8 +146,8 @@ export function openSheet({ title, part = '', body = [], foot = [], onSubmit = n
   if (app) app.inert = true;
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('ez:route', close);
-  // Back and links leave the view under the sheet, so they ask too
-  if (guard) unguard = guardLeave(() => !guard() || confirmDiscard());
+  // Back and links leave the view under the sheet, so they ask too; while a save is on its way they wait for it
+  if (guard) unguard = guardLeave(() => saving?.() ?? (!guard() || confirmDiscard()));
   current = api;
   queueMicrotask(() => {
     if (!closed && !el.contains(document.activeElement))
@@ -265,11 +275,14 @@ export function editSheet(o) {
       )
     : null;
   let guard = () => false;
+  /** @type {Promise<boolean> | null} true once saved */
+  let saving = null;
   const sheet = openSheet({
     title: o.title,
     part: o.part,
     formPart: parts.form,
     guard: () => guard(),
+    saving: () => saving,
     body: [
       ...o.body,
       o.scope?.node ?? null,
@@ -287,13 +300,17 @@ export function editSheet(o) {
         return;
       }
       save.disabled = true;
-      try {
-        await o.submit({ scope, enabled: enabled?.checked ?? true });
-      } catch (e) {
-        save.disabled = false;
-        msg.textContent = errText(e);
-        return;
-      }
+      saving = (async () => o.submit({ scope, enabled: enabled?.checked ?? true }))().then(
+        () => true,
+        (e) => {
+          save.disabled = false;
+          msg.textContent = errText(e);
+          return false;
+        },
+      );
+      const saved = await saving;
+      saving = null;
+      if (!saved) return;
       sheet.close();
       o.done?.();
     },

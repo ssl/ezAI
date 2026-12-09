@@ -260,6 +260,8 @@ interface SheetOptions {
   formPart?: string | null;
   /** True when closing would throw typed text away; the sheet then asks first. */
   guard?: (() => boolean) | null;
+  /** The save on its way, if any: leaving waits for it and stays when it resolves false. */
+  saving?: (() => Promise<boolean> | null) | null;
   onClose?: (() => void) | null;
 }
 interface Sheet {
