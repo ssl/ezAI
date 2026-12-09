@@ -1,6 +1,7 @@
 // The two browsers behind the side browser: ezAI's own headless Chrome and the CDP connection to the desktop app's views.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ezaiHome } from '../../core/config.ts';
 import { startCdpRelay } from './cdp-relay.ts';
 
@@ -86,6 +87,8 @@ export function createConnections(
 ): BrowserConnections {
   let ctxP: Promise<PWContext> | null = null;
   const desktops = new Map<number, Promise<PWBrowser>>(); // cdpPort -> connection to the desktop app
+  /** Ends the waits between tries, so `close` does not wait out the retries. */
+  const closing = new AbortController();
 
   return {
     headless() {
@@ -125,7 +128,9 @@ export function createConnections(
           for (let delay = firstDelayMs; !br; delay *= 2) {
             br = await connectOnce(port, attemptMs).catch(async (e) => {
               if (e instanceof Refused || Date.now() + delay > end) throw e;
-              await new Promise((r) => setTimeout(r, delay));
+              await sleep(delay, undefined, { signal: closing.signal }).catch(() => {
+                throw e;
+              });
               return undefined;
             });
           }
@@ -144,6 +149,7 @@ export function createConnections(
     },
 
     async close() {
+      closing.abort();
       if (ctxP) {
         const c = await ctxP.catch(() => null);
         await c?.close().catch(() => {});

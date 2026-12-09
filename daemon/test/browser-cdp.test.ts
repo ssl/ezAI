@@ -6,6 +6,7 @@ import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
+import { startCdpRelay } from '../src/modules/browser/cdp-relay.ts';
 import { createConnections } from '../src/modules/browser/connections.ts';
 import { closedPort, inTime, serve, sleep, type TestContext, until } from './browser-bench.ts';
 import { tempDir } from './helpers.ts';
@@ -80,9 +81,7 @@ test('a connection that stalls after the WebSocket opened is tried again, and th
   assert.deepEqual(gone, []);
 });
 
-test('a connection that keeps stalling fails once the retries are used up; a port nothing listens on fails at once', {
-  timeout: 30_000,
-}, async (t) => {
+test('a connection that keeps stalling fails once the retries are used up', { timeout: 30_000 }, async (t) => {
   const ep = await stallingEndpoint(t, 99);
   const conns = createConnections(() => {}, { attemptMs: 500, firstDelayMs: 100, retryMs: 1_000 });
   t.after(() => conns.close());
@@ -92,10 +91,59 @@ test('a connection that keeps stalling fails once the retries are used up; a por
   const before = ep.sockets();
   await assert.rejects(conns.desktop(ep.port));
   assert.ok(ep.sockets() > before);
+});
 
-  const started = Date.now();
-  await assert.rejects(conns.desktop(await closedPort()), /nothing listens/);
-  assert.ok(Date.now() - started < 1_000);
+test('a port nothing listens on fails at once, without the retries', { timeout: 30_000 }, async (t) => {
+  const conns = createConnections(() => {}, { attemptMs: 500, firstDelayMs: 100, retryMs: 20_000 });
+  t.after(() => conns.close());
+  await assert.rejects(inTime(conns.desktop(await closedPort()), 1_000, 'giving up'), /nothing listens/);
+});
+
+const browserEndpoint = async (): Promise<string> =>
+  (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json()).webSocketDebuggerUrl;
+
+/** 'open', or the HTTP status that refused the WebSocket, or the error code of a refused connection. */
+const opening = (ws: WebSocket): Promise<string | number> =>
+  new Promise((resolve) => {
+    ws.once('open', () => resolve('open'));
+    ws.once('unexpected-response', (req, res) => {
+      resolve(res.statusCode ?? 0);
+      req.destroy();
+    });
+    ws.once('error', (e) => resolve((e as { code?: string }).code ?? e.message));
+  });
+
+test("the relay refuses a WebSocket that comes with an Origin, as a web page's does", async (t) => {
+  const relay = await startCdpRelay(await browserEndpoint());
+  t.after(() => relay.close());
+  assert.equal(await opening(new WebSocket(relay.url, { origin: 'http://evil.example' })), 401);
+  const ws = new WebSocket(relay.url);
+  t.after(() => ws.terminate());
+  assert.equal(await opening(ws), 'open');
+});
+
+test('the relay takes one client: one of two that connect at once is closed, and later ones are refused', async (t) => {
+  const relay = await startCdpRelay(await browserEndpoint());
+  t.after(() => relay.close());
+  const clients = [new WebSocket(relay.url), new WebSocket(relay.url)];
+  t.after(() => {
+    for (const ws of clients) ws.terminate();
+  });
+  const closed = new Set<WebSocket>();
+  for (const ws of clients) ws.once('close', () => closed.add(ws));
+  assert.deepEqual(await Promise.all(clients.map(opening)), ['open', 'open']);
+  await until(() => closed.size > 0, 5_000, 'one client closed');
+  await sleep(200);
+  assert.equal(closed.size, 1);
+  const kept = clients.find((ws) => !closed.has(ws));
+  assert.equal(kept?.readyState, WebSocket.OPEN);
+  // the one kept is relayed to the browser
+  const reply = new Promise<{ id?: number; result?: { product?: string } }>((resolve) =>
+    kept?.once('message', (m) => resolve(JSON.parse(String(m)))),
+  );
+  kept?.send(JSON.stringify({ id: 1, method: 'Browser.getVersion' }));
+  assert.match((await reply).result?.product ?? '', /Chrome/);
+  assert.equal(await opening(new WebSocket(relay.url)), 'ECONNREFUSED');
 });
 
 test('a view held in a dialog or waiting on a page that never comes does not hold up the connection', { timeout: 60_000 }, async (t) => {
