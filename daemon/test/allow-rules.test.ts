@@ -270,6 +270,7 @@ test('a read-only program rule covers files inside the working folder only, outs
     'ls -A',
     'ls -f src',
     'ls -L out',
+    'ls -lL src',
     'ls -lH src',
     'ls --recursive .',
     'ls --rec .',

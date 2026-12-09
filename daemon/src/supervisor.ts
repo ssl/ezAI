@@ -125,15 +125,15 @@ export interface SuperviseOptions {
   backoffMs?: (failures: number) => number;
   /** A daemon that ran this long counts as healthy again: the next crash starts the backoff from the beginning. */
   stableMs?: number;
-  /** How long a daemon gets to stop, after SIGTERM or after it asked for a restart, before it is killed. */
+  /** How long a daemon gets to stop, after a signal or after it asked for a restart, before it is killed. */
   killGraceMs?: number;
 }
 
 export interface Supervisor {
   /** Resolves with the exit code for the supervisor process when it is done: after `stop`, after a daemon that never started, or to be relaunched. */
   done: Promise<number>;
-  /** Stops the daemon (SIGTERM) and ends the supervisor. */
-  stop(): void;
+  /** Passes the signal on to the daemon and ends the supervisor: SIGINT stops the daemon for good, SIGTERM leaves its sessions running for the next start. */
+  stop(signal?: 'SIGINT' | 'SIGTERM'): void;
 }
 
 interface Exit {
@@ -182,8 +182,8 @@ export function supervise(opts: SuperviseOptions): Supervisor {
   }
 
   /** Asks the daemon to stop and waits until it is gone, so its port is free again. */
-  async function end(child: { proc: ChildProcess; exited: Promise<Exit> }): Promise<void> {
-    child.proc.kill('SIGTERM');
+  async function end(child: { proc: ChildProcess; exited: Promise<Exit> }, signal: 'SIGINT' | 'SIGTERM' = 'SIGTERM'): Promise<void> {
+    child.proc.kill(signal);
     killAfterGrace(child);
     await child.exited;
   }
@@ -320,12 +320,12 @@ export function supervise(opts: SuperviseOptions): Supervisor {
 
   return {
     done: loop(),
-    stop() {
+    stop(signal = 'SIGTERM') {
       if (stopping) return;
       stopping = true;
       wake();
       // the loop may be waiting for this daemon's exit or its ready message
-      if (current) void end(current);
+      if (current) void end(current, signal);
     },
   };
 }

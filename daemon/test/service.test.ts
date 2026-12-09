@@ -1,9 +1,9 @@
-// `ezai service uninstall`: a fake launchctl and a stand-in daemon that holds the instance lock; the real launchd is never asked.
+// `ezai service uninstall`: a fake launchctl, the supervisor with a stand-in daemon that holds the instance lock; the real launchd is never asked.
 
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -16,6 +16,8 @@ const home = tempDir('service-home');
 process.env.EZAI_HOME = home;
 process.env.EZAI_LAUNCHD_DIR = tempDir('service-launchd');
 const lockModule = pathToFileURL(join(import.meta.dirname, '../src/lib/instance-lock.ts')).href;
+const supervisorModule = pathToFileURL(join(import.meta.dirname, '../src/supervisor.ts')).href;
+const note = (name: string) => (existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8').trim().split('\n') : []);
 
 const standIns: ChildProcess[] = [];
 /** A process that holds the lock like a daemon and notes the signal that stopped it. */
@@ -33,30 +35,76 @@ async function standIn(): Promise<ChildProcess> {
   return child;
 }
 
+/**
+ * What launchd runs: `supervise` as `ezai start` wires it, notes the signals it gets in `supervisor-got`, over a stand-in daemon that
+ * notes its starts and the signal that stopped it, and takes a moment to stop.
+ */
+async function supervisor(): Promise<{ child: ChildProcess; out: () => string; exited: Promise<number | null> }> {
+  const daemon = `
+    import { appendFileSync } from 'node:fs';
+    import { acquireInstanceLock } from ${JSON.stringify(lockModule)};
+    const lock = acquireInstanceLock(${JSON.stringify(home)});
+    appendFileSync(${JSON.stringify(join(home, 'daemon-starts'))}, 'start\\n');
+    for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => {
+      appendFileSync(${JSON.stringify(join(home, 'daemon-got'))}, sig + '\\n');
+      setTimeout(() => { lock.release(); process.exit(0); }, 200);
+    });
+    setInterval(() => {}, 1000);
+    process.send({ t: 'ready', rev: null, healthUrl: 'http://127.0.0.1:1/healthz' });`;
+  const script = `
+    import { appendFileSync } from 'node:fs';
+    import { supervise } from ${JSON.stringify(supervisorModule)};
+    const sup = supervise({
+      home: ${JSON.stringify(home)}, root: ${JSON.stringify(home)}, relaunchable: true, backoffMs: () => 10,
+      child: { cmd: process.execPath, args: ['--input-type=module', '-e', ${JSON.stringify(daemon)}] },
+      run: async () => ({ code: 0, stdout: '', stderr: '' }),
+      log: (line) => console.log(line),
+      onReady: () => console.log('ready'),
+    });
+    for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { appendFileSync(${JSON.stringify(join(home, 'supervisor-got'))}, sig + '\\n'); sup.stop(sig); });
+    sup.done.then((code) => process.exit(code));`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  standIns.push(child);
+  let out = '';
+  child.stdout.on('data', (d) => {
+    out += d;
+  });
+  const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
+  for (let i = 0; i < 100 && !out.includes('ready'); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.match(out, /ready/);
+  return { child, out: () => out, exited };
+}
+
 beforeEach(async () => {
   await launchdInstall({ load: false });
+  for (const name of ['stopped-by', 'daemon-starts', 'daemon-got', 'supervisor-got']) rmSync(join(home, name), { force: true });
 });
 after(() => {
   for (const child of standIns) child.kill('SIGKILL');
 });
 
-test('service uninstall stops the running daemon with SIGINT before launchd is told to boot it out', async (t) => {
+test('service uninstall gives the supervisor SIGINT before the bootout: the daemon stops for good and is not started again', async (t) => {
   t.mock.method(console, 'log', () => {});
-  const child = await standIn();
+  const sup = await supervisor();
   const asked: string[] = [];
-  let atBootout: { holder: unknown; stoppedBy: string | null } | null = null;
   const launchctl: Launchctl = async (args) => {
     asked.push(args[0] ?? '');
-    if (args[0] === 'print') return `state = running\n\tpid = ${child.pid}\n`;
+    if (args[0] === 'print') return `state = running\n\tpid = ${sup.child.pid}\n`;
+    // as launchd: SIGTERM to the job's process, and the job is gone once it exits
     if (args[0] === 'bootout') {
-      const file = join(home, 'stopped-by');
-      atBootout = { holder: instanceLockHolder(home), stoppedBy: existsSync(file) ? readFileSync(file, 'utf8') : null };
+      sup.child.kill('SIGTERM');
+      await sup.exited;
     }
     return '';
   };
   assert.equal(await uninstall(launchctl), 0);
   assert.deepEqual(asked, ['print', 'bootout']);
-  assert.deepEqual(atBootout, { holder: null, stoppedBy: 'SIGINT' });
+  assert.equal(instanceLockHolder(home), null);
+  assert.equal(await sup.exited, 0);
+  assert.deepEqual(note('supervisor-got'), ['SIGINT', 'SIGTERM']);
+  assert.deepEqual(note('daemon-got'), ['SIGINT']);
+  assert.deepEqual(note('daemon-starts'), ['start']);
+  assert.doesNotMatch(sup.out(), /unexpectedly/);
   assert.equal(existsSync(plistPath()), false);
 });
 

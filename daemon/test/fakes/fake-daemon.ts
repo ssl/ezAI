@@ -1,7 +1,8 @@
-// Stand-in for the daemon as the supervisor runs it. It does what the file `mode` in FAKE_DAEMON_DIR says and appends a line to `starts` at every start.
+// Stand-in for the daemon as the supervisor runs it. It does what the file `mode` in FAKE_DAEMON_DIR says, appends a line to `starts` at every
+// start and one to `signals` for every SIGINT or SIGTERM it gets.
 //   ok         listens, reports ready; GET /restart asks for a restart, /restart-supervisor too (supervisor code changed), /crash exits with 3,
 //              /restart-stuck asks for a restart and then does not exit
-//   deaf       like ok, but ignores SIGTERM
+//   deaf       like ok, but ignores SIGINT and SIGTERM
 //   unhealthy  like ok, but /healthz answers 500
 //   hang       never reports ready
 //   anything else: exits with 1 before it is ready
@@ -12,9 +13,11 @@ import { join } from 'node:path';
 const dir = process.env.FAKE_DAEMON_DIR ?? '';
 const mode = readFileSync(join(dir, 'mode'), 'utf8').trim();
 appendFileSync(join(dir, 'starts'), `${mode}\n`);
-process.on('SIGTERM', () => {
-  if (mode !== 'deaf') process.exit(0);
-});
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.on(signal, () => {
+    appendFileSync(join(dir, 'signals'), `${signal}\n`);
+    if (mode !== 'deaf') process.exit(0);
+  });
 
 if (mode === 'hang') setInterval(() => {}, 1000);
 else if (mode !== 'ok' && mode !== 'unhealthy' && mode !== 'deaf') process.exit(1);

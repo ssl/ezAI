@@ -51,10 +51,16 @@ export async function startCdpRelay(upstream: string, { probeWaitMs = PROBE_WAIT
     perMessageDeflate: false,
     verifyClient: ({ req }: { req: IncomingMessage }) => !req.headers.origin,
   });
-  await new Promise<void>((resolve, reject) => {
-    http.once('error', reject);
-    http.listen(0, '127.0.0.1', () => resolve());
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      http.once('error', reject);
+      http.listen(0, '127.0.0.1', () => resolve());
+    });
+  } catch (e) {
+    up.close();
+    wss.close();
+    throw e;
+  }
   const addr = http.address();
   const port = addr && typeof addr === 'object' ? addr.port : 0;
 

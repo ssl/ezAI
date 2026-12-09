@@ -47,23 +47,25 @@ async function install(): Promise<number> {
   return 0;
 }
 
+/**
+ * launchd stops its job with SIGTERM, which leaves running sessions for the next daemon; switched off, they end, as with Ctrl-C.
+ * So the job's process, the supervisor of `ezai start`, gets SIGINT first and passes it on to the daemon. It is stopping by then,
+ * so the SIGTERM of the bootout changes nothing, and the bootout keeps launchd from starting it again once it exits.
+ */
 export async function uninstall(launchctl: Launchctl = defaultLaunchctl()): Promise<number> {
-  if ((await launchdJob(launchctl))?.pid) await stopForGood();
+  const pid = Number((await launchdJob(launchctl))?.pid);
+  const daemon = pid ? instanceLockHolder(ezaiHome()) : null;
+  if (pid) {
+    try {
+      process.kill(pid, 'SIGINT');
+    } catch {}
+  }
   const had = await launchdUninstall({ unload: true, launchctl });
+  // the command ends once the daemon is gone
+  for (let i = 0; daemon && i < 100 && instanceLockHolder(ezaiHome())?.pid === daemon.pid; i++)
+    await new Promise((r) => setTimeout(r, 100));
   console.log(had ? `removed ${plistPath()}` : 'service was not installed');
   return 0;
-}
-
-/** launchd stops the daemon with SIGTERM, which leaves running sessions for the next daemon; switched off, they end, as with Ctrl-C. */
-async function stopForGood(): Promise<void> {
-  const holder = instanceLockHolder(ezaiHome());
-  if (!holder) return;
-  try {
-    process.kill(holder.pid, 'SIGINT');
-  } catch {
-    return;
-  }
-  for (let i = 0; i < 100 && instanceLockHolder(ezaiHome())?.pid === holder.pid; i++) await new Promise((r) => setTimeout(r, 100));
 }
 
 async function status(): Promise<number> {

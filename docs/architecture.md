@@ -12,7 +12,7 @@ supervisor            ezai start: starts the daemon, starts it again, rolls back
    └─ …
 ```
 
-* The **supervisor** (`daemon/src/supervisor.ts`) is small and rarely changes. It restarts the daemon when the daemon asks for it (an update), when the daemon exits on its own (a crash), and goes back to the previous commit when a new daemon does not come up.
+* The **supervisor** (`daemon/src/supervisor.ts`) is small and rarely changes. It restarts the daemon when the daemon asks for it (an update), when the daemon exits on its own (a crash), and goes back to the previous commit when a new daemon does not come up. It passes SIGINT and SIGTERM on to the daemon as they came.
 * The **daemon** holds no engine. For a code session it starts a **session host** (`daemon/src/host/`) and talks to it over a unix socket in `~/.ezai/hosts/` (or a short folder under the temporary directory when that path is too long for a socket).
 * A session host is started detached, so it does not end with the daemon. It numbers everything it reports (messages, tool calls, usage, the end of the turn) and keeps each event until the daemon has confirmed it.
 
@@ -36,9 +36,17 @@ The Startup switch in Settings (or `ezai service install` on macOS) has the serv
 | The daemon is away for a long time | goes on in its host, unless its unconfirmed output passes 128 MiB, which stops the turn; 30 minutes after the turn ends with no daemon, the host exits and leaves unconfirmed events in its spill file | stays open; the next daemon asks it again |
 | The session host crashes or is killed, also by shutting the machine down | cut off: noted and continued at the next start | lost with the turn |
 | An update changed the host protocol | the old host is stopped; the turn is noted and continued | lost with the turn |
-| Ctrl-C (SIGINT), `ezai service uninstall` (which sends the daemon SIGINT first) | ended: the hosts are stopped with the daemon | dropped |
+| Stopping for good: Ctrl-C (SIGINT), or SIGINT to the service (below) | ended: the hosts are stopped with the daemon | dropped |
 
 A host that has nothing left to do (no turn, no engine process, no background task) exits after 10 seconds and is started again for the next message.
+
+## Stopping for good
+
+The supervisor passes the signal it gets on to the daemon: SIGINT stops it for good, SIGTERM leaves running turns in their hosts for the next daemon.
+
+* Started in a terminal: Ctrl-C.
+* The macOS service: `ezai service uninstall`. It sends the supervisor SIGINT, then has launchd remove the job, so it is not started again.
+* The Linux service: `systemctl --user kill --kill-whom=main --signal=SIGINT ezai.service`, then `systemctl --user stop ezai.service`, so systemd does not start it again. `systemctl --user stop` on its own sends SIGTERM.
 
 ## Picking a host up again
 
@@ -69,7 +77,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 * A chat on Ollama or an API account has no provider session: its new turn sends the stored history again, and the text that had streamed before the cut is not in it.
 * What the engine was doing at the moment it was cut off may be half done (a command that was running, a file half written). The engine is told it was interrupted, not what completed.
 * A message that is sent again after a cut-off turn is a new turn for the engine: rewinding to that message is not possible.
-* Stopping ezAI (Ctrl-C, `ezai service uninstall`) ends running turns. They are not continued at the next start.
+* Stopping ezAI for good (see [Stopping for good](#stopping-for-good)) ends running turns. They are not continued at the next start.
 * Session hosts are per machine and per ezAI home; they do not survive a reboot.
 
 ## Files

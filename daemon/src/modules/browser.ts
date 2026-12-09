@@ -27,7 +27,7 @@ export const browserModule: Module = {
   name: 'browser',
   init(app: App) {
     // the callback only runs once a browser is up, long after `tabs` exists
-    const connections = createConnections((kind) => tabs.dropAll(kind === 'desktop'));
+    const connections = createConnections((kind) => tabs.dropAll(kind === 'desktop'), { channel: app.engines.browserChannel });
     const dialogs = createDialogs();
     const tabs = createTabs(app, () => connections.headless(), dialogs);
     app.onStop(() => connections.close());

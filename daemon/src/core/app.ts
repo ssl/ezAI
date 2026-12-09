@@ -54,7 +54,7 @@ export interface Module {
   init(app: App): void | Promise<void>;
 }
 
-/** 'stop' is for good (SIGTERM, Ctrl-C). 'detach' means a restart follows, so what can outlive the daemon process is left running. */
+/** 'stop' is for good (SIGINT: Ctrl-C, `ezai service uninstall`). 'detach' (SIGTERM, an update, a crash) leaves what can outlive the daemon process running for the next start. */
 export type StopMode = 'stop' | 'detach';
 
 export interface Logger {

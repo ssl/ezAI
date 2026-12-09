@@ -836,6 +836,12 @@ test('frames that do not match the protocol are refused when they are read', () 
   assert.equal(isHostFrame({ t: 'req', id: 1, method: 'env', params: {} }), true);
   assert.equal(isHostFrame({ t: 'req', id: 1, method: 'secrets', params: {} }), false);
   assert.equal(isHostFrame({ t: 'delta', messageId: 'm', part: 'audio', text: '' }), false);
+  const result = (image: object) => ({ type: 'tool_result', toolUseId: 't', content: '', images: [image] });
+  assert.equal(isHostFrame({ t: 'ev', seq: 1, ev: { t: 'tool', part: result({ mediaType: 'image/png', data: 'AA==' }) } }), true);
+  assert.equal(
+    isHostFrame({ t: 'ev', seq: 1, ev: { t: 'tool', part: result({ mediaType: 'image/png', data: '', ref: 's/m/0' }) } }),
+    false,
+  );
   const option = {
     id: 'qwen/qwen3-coder',
     label: 'Qwen3 Coder',

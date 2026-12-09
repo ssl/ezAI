@@ -247,7 +247,8 @@ const isErrorCode = oneOf<ErrorCode>({
 const isWireError = obj<WireError>({ code: opt(isErrorCode), message: isString });
 const isEngine = oneOf<Engine>({ 'claude-code': true, codex: true, acp: true });
 const isPermissionMode = among(PERMISSION_MODES);
-const isImage = obj<ImageData>({ mediaType: isString, data: isString, ref: opt(isString) });
+/** A reference stands in for an image only towards clients (`imageRefs`); between daemon and host an image is its data. */
+const isImage = obj<ImageData>({ mediaType: isString, data: isString, ref: (v): v is undefined => v === undefined });
 
 const isMessagePart = variants<'type', MessagePart>('type', {
   text: obj({ type: exactly('text'), text: isString, parentToolUseId: opt(isString) }),
