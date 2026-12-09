@@ -773,10 +773,41 @@ test.describe('edit sheet', () => {
       form?.requestSubmit();
       form?.requestSubmit();
     });
-    await page.waitForTimeout(100);
+    // a submit sends at once, so a second request would already be counted here
     expect(await calls(page, 'prompts.create')).toHaveLength(1);
     await release(page, 'prompts.create', { value: PROMPT });
     await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+  });
+
+  test('leaving while the save is on its way waits for it: no discard question, and a failed save keeps the page', async ({ page }) => {
+    await lab(page, { 'prompts.list': [{ value: [PROMPT] }], 'prompts.update': [{ hold: true }] });
+    await mount(page, '/components/prompts.js', 'promptsView');
+    const from = await page.evaluate(() => location.hash);
+    const sheet = page.locator('[data-part="sheet"]');
+    const leaveTo = (hash: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, hash);
+
+    await part(page, 'prompt-edit').click();
+    await page.locator('[data-part="prompt-text-input"]').fill('Review this twice');
+    await page.locator('[data-part="prompt-save"]').click();
+    await expect.poll(() => calls(page, 'prompts.update')).toHaveLength(1);
+    await leaveTo('#/usage');
+    await release(page, 'prompts.update', { error: 'disk full' });
+    await expect(page.locator('[data-part="sheet-msg"]')).toHaveText('disk full');
+    await expect(sheet).toHaveCount(1);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(from);
+
+    await page.locator('[data-part="prompt-save"]').click();
+    await expect.poll(() => calls(page, 'prompts.update')).toHaveLength(2);
+    await leaveTo('#/usage');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await release(page, 'prompts.update', { value: { ...PROMPT, text: 'Review this twice' } });
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/usage');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
   test('"Only these accounts" with none ticked asks for an account and sends nothing', async ({ page }) => {
