@@ -39,9 +39,6 @@ export function turnOffPreloading(dir: string): void {
   writeFileSync(file, JSON.stringify(prefs), { mode: 0o600 });
 }
 
-/** The installed Chrome first, Playwright's Chromium when there is none. Tests pick Playwright's full Chromium ('chromium'), never the machine's Chrome. */
-export const headlessLaunch = { channel: 'chrome' };
-
 /** How long one try to connect to the desktop app may take. */
 export const CDP_ATTEMPT_MS = 10_000;
 /** A failed try is tried again after 0.5 s, 1 s, 2 s, … until this much time has gone by. */
@@ -79,11 +76,11 @@ async function connectOnce(port: number, attemptMs: number): Promise<PWBrowser> 
 
 /**
  * `onGone` is told when the pages of one kind are gone: the headless browser closed, or the desktop app disconnected.
- * The times are for tests.
+ * `channel` is the Chrome to launch headless (`Engines.browserChannel`); the times are for tests.
  */
 export function createConnections(
   onGone: (kind: 'headless' | 'desktop') => void,
-  { attemptMs = CDP_ATTEMPT_MS, retryMs = CDP_RETRY_MS, firstDelayMs = CDP_FIRST_DELAY_MS } = {},
+  { channel = 'chrome', attemptMs = CDP_ATTEMPT_MS, retryMs = CDP_RETRY_MS, firstDelayMs = CDP_FIRST_DELAY_MS } = {},
 ): BrowserConnections {
   let ctxP: Promise<PWContext> | null = null;
   const desktops = new Map<number, Promise<PWBrowser>>(); // cdpPort -> connection to the desktop app
@@ -99,7 +96,6 @@ export function createConnections(
           mkdirSync(dir, { recursive: true, mode: 0o700 });
           turnOffPreloading(dir);
           const opts = { headless: true, viewport: VIEWPORT, deviceScaleFactor: 1 };
-          const { channel } = headlessLaunch;
           let ctx: PWContext;
           try {
             ctx = await chromium.launchPersistentContext(dir, { ...opts, channel });

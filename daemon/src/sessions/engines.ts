@@ -1,4 +1,4 @@
-// How the daemon reaches Claude Code, Ollama, API providers, skills.sh and GitHub; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub and the side browser's Chrome; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ApiTarget } from '../lib/api-presets.ts';
 import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '../lib/claude-control.ts';
@@ -21,6 +21,8 @@ export interface Engines {
   claudeMcp(env: () => Promise<Record<string, string>>): Promise<ControlMcp[]>;
   /** Where skills.sh and GitHub are; tests point them at a local stand-in. */
   skillHub: SkillHubUrls;
+  /** The Chrome the side browser launches headless: the installed one ('chrome'), Playwright's own Chromium when there is none. Tests pick Playwright's full Chromium ('chromium'), never the machine's Chrome. */
+  browserChannel: string;
 }
 
 export const defaultEngines: Engines = {
@@ -30,4 +32,5 @@ export const defaultEngines: Engines = {
   claudeModels: controlModels,
   claudeMcp: controlMcp,
   skillHub: SKILL_HUB_URLS,
+  browserChannel: 'chrome',
 };

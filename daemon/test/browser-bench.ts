@@ -7,7 +7,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type ServerResponse } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { headlessLaunch } from '../src/modules/browser/connections.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
 
 export interface BrowserBench {
@@ -20,8 +19,7 @@ export interface BrowserBench {
 
 export async function startBrowserBench(): Promise<BrowserBench> {
   // the Chromium of this checkout's Playwright, which preloads like Chrome does (the headless shell ignores the profile's preloading switch)
-  headlessLaunch.channel = 'chromium';
-  const td = await startTestDaemon();
+  const td = await startTestDaemon(undefined, { engines: { browserChannel: 'chromium' } });
   const c = await connect(td);
   // the browser ops answer only for sessions that exist; these tests need no turn, so a row is enough
   const at = new Date().toISOString();
