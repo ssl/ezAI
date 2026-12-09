@@ -84,6 +84,7 @@ const literalKeys = new Set([
 const DYNAMIC = [
   'conn.', // app.js: the status of the connection
   'sidebar.status.', // sidebar.js: the status of a session
+  'nav.files', // sidebar.js: t(`nav.${key}`), the menu label of a page without a title of its own
   ...['today', 'yesterday', 'earlier'].map((bucket) => `sidebar.${bucket}`), // sidebar.js: t(`sidebar.${bucket}`)
   'newSession.mode.', // PermissionMode
   'newSession.modeShort.', // PermissionMode
