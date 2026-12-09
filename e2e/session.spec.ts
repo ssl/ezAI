@@ -279,7 +279,8 @@ test('stopping a turn puts the waiting message in front of what is being typed',
   await input.press('Enter');
   await expect(page.locator('[data-part="queue-item"]')).toHaveCount(1);
   await input.fill('half typed');
-  await input.press('Escape');
+  await page.locator('[data-part="session-actions"]').click();
+  await page.locator('[data-part="session-menu"] button', { hasText: 'Interrupt' }).click();
   await expect(input).toHaveValue('waiting one\nhalf typed');
   await expect(page.locator('[data-part="queue-item"]')).toHaveCount(0);
 });
