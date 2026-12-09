@@ -1691,6 +1691,17 @@ a[data-file] {
 [data-part="browser-error"]:empty {
   display: none;
 }
+[data-part="browser-link"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+  color: var(--ez-text-muted);
+  font-size: var(--ez-fs-xs);
+}
+[data-part="browser-error"]:empty + [data-part="browser-link"] {
+  padding-top: 8px;
+}
 [data-part="browser-stage"] {
   flex: 1;
   min-height: 0;

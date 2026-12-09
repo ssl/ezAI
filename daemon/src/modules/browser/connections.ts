@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ezaiHome } from '../../core/config.ts';
+import { startCdpRelay } from './cdp-relay.ts';
 
 export type PWBrowser = import('playwright-core').Browser;
 export type PWContext = import('playwright-core').BrowserContext;
@@ -37,8 +38,49 @@ export function turnOffPreloading(dir: string): void {
   writeFileSync(file, JSON.stringify(prefs), { mode: 0o600 });
 }
 
-/** `onGone` is told when the pages of one kind are gone: the headless browser closed, or the desktop app disconnected. */
-export function createConnections(onGone: (kind: 'headless' | 'desktop') => void): BrowserConnections {
+/** How long one try to connect to the desktop app may take. */
+export const CDP_ATTEMPT_MS = 10_000;
+/** A failed try is tried again after 0.5 s, 1 s, 2 s, … until this much time has gone by. */
+export const CDP_RETRY_MS = 30_000;
+const CDP_FIRST_DELAY_MS = 500;
+
+/** Nothing listens on the port: the app is not running, so trying again would not help. */
+class Refused extends Error {}
+
+/** One try: the app's browser endpoint, through a relay of our own (cdp-relay.ts). */
+async function connectOnce(port: number, attemptMs: number): Promise<PWBrowser> {
+  const { chromium } = await import('playwright-core');
+  const started = Date.now();
+  let res: Response;
+  try {
+    res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(attemptMs) });
+  } catch (e) {
+    const code = (e as { cause?: { code?: string } })?.cause?.code;
+    if (code === 'ECONNREFUSED') throw new Refused(`nothing listens on 127.0.0.1:${port}`);
+    throw e;
+  }
+  const ws = ((await res.json()) as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl;
+  if (typeof ws !== 'string') throw new Error('the app did not name its browser endpoint');
+  const left = () => Math.max(1, attemptMs - (Date.now() - started));
+  const relay = await startCdpRelay(ws, { openMs: left() });
+  try {
+    const br = await chromium.connectOverCDP(relay.url, { timeout: left() });
+    br.on('disconnected', relay.close);
+    return br;
+  } catch (e) {
+    relay.close();
+    throw e;
+  }
+}
+
+/**
+ * `onGone` is told when the pages of one kind are gone: the headless browser closed, or the desktop app disconnected.
+ * The times are for tests.
+ */
+export function createConnections(
+  onGone: (kind: 'headless' | 'desktop') => void,
+  { attemptMs = CDP_ATTEMPT_MS, retryMs = CDP_RETRY_MS, firstDelayMs = CDP_FIRST_DELAY_MS } = {},
+): BrowserConnections {
   let ctxP: Promise<PWContext> | null = null;
   const desktops = new Map<number, Promise<PWBrowser>>(); // cdpPort -> connection to the desktop app
 
@@ -74,8 +116,17 @@ export function createConnections(onGone: (kind: 'headless' | 'desktop') => void
       let b = desktops.get(port);
       if (!b) {
         b = (async () => {
-          const { chromium } = await import('playwright-core');
-          const br = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 });
+          const end = Date.now() + retryMs;
+          let br: PWBrowser | undefined;
+          for (let delay = firstDelayMs; !br; delay *= 2) {
+            br = await connectOnce(port, attemptMs).catch(async (e) => {
+              if (e instanceof Refused || Date.now() + delay > end) throw e;
+              await new Promise((r) => setTimeout(r, delay));
+              return undefined;
+            });
+          }
+          // the app's panel shows a view's dialogs to the user; Playwright would dismiss those of a view no session has bound yet
+          for (const ctx of br.contexts()) ctx.on('dialog', () => {});
           br.on('disconnected', () => {
             desktops.delete(port);
             onGone('desktop');

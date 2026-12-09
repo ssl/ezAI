@@ -158,3 +158,68 @@ test('a bind the daemon no longer has a session or tab for stays quiet; other fa
     await expect(page.locator('[data-part="browser-error"]')).toHaveText(shown);
   }
 });
+
+test('a failed bind offers Retry and is tried again by itself; a later bind clears the error', async ({ page }) => {
+  // the daemon's answers to browser.bind are made up in the page, in the order of `bindReplies`
+  await page.addInitScript(() => {
+    type W = { bindReplies: string[]; bindDelay: number; binds: number };
+    const w = window as unknown as W;
+    Object.assign(w, { bindReplies: ['unavailable', 'unavailable'], bindDelay: 0, binds: 0 });
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      override send(data: Parameters<WebSocket['send']>[0]) {
+        const frame = typeof data === 'string' ? JSON.parse(data) : null;
+        if (frame?.op !== 'browser.bind') return super.send(data);
+        w.binds++;
+        const code = w.bindReplies.shift() ?? 'ok';
+        const reply =
+          code === 'ok'
+            ? { id: frame.id, ok: true, result: { url: 'about:blank', tabId: 'tab1' } }
+            : { id: frame.id, ok: false, error: { code, message: 'desktop app not reachable over CDP' } };
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })), w.bindDelay);
+      }
+    };
+  });
+  const binds = () => page.evaluate(() => (window as unknown as { binds: number }).binds);
+  await page.reload();
+  await startSession(page, 'bind retry');
+  await page.locator('[data-part="browser-toggle"]').click();
+  const err = page.locator('[data-part="browser-error"]');
+  const link = page.locator('[data-part="browser-link"]');
+  const retry = page.locator('[data-part="browser-retry"]');
+  await expect(err).toHaveText(/not reachable over CDP/);
+  await expect(retry).toBeVisible();
+  expect(await binds()).toBe(1);
+
+  // Retry: fails again, then a slow bind shows that it is connecting, and its success clears the error
+  await retry.click();
+  await expect.poll(binds).toBe(2);
+  await expect(err).toHaveText(/not reachable over CDP/);
+  await page.evaluate(() => Object.assign(window, { bindDelay: 1_500 }));
+  await retry.click();
+  await expect(page.locator('[data-part="browser-link-state"]')).toHaveText('Connecting…');
+  await expect(retry).toBeHidden();
+  await expect(err).toBeHidden();
+  await expect(err).toHaveText('');
+  await expect(link).toBeHidden();
+  expect(await binds()).toBe(3);
+
+  // without a click the pane tries again by itself
+  await page.evaluate(() => Object.assign(window, { bindDelay: 0, bindReplies: ['unavailable'] }));
+  await page.locator('[data-part="browser-close"]').click();
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect(err).toHaveText(/not reachable over CDP/);
+  await expect(err).toHaveText('', { timeout: 10_000 });
+  await expect(link).toBeHidden();
+  expect(await binds()).toBe(5);
+
+  // reopening the pane binds again
+  await page.evaluate(() => Object.assign(window, { bindReplies: ['unavailable'] }));
+  await page.locator('[data-part="browser-close"]').click();
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect(err).toHaveText(/not reachable over CDP/);
+  await page.locator('[data-part="browser-close"]').click();
+  await page.locator('[data-part="browser-toggle"]').click();
+  await expect(err).toHaveText('');
+  await expect.poll(binds).toBe(7);
+});

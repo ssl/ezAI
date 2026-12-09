@@ -422,3 +422,78 @@ test('desktop app: after a relaunch the browser tabs, the page shown and the ses
     site.close();
   }
 });
+
+test('desktop app: a view held in a dialog or on a slow page does not keep the daemon from connecting', async () => {
+  test.setTimeout(120_000);
+  let slow = false;
+  const site = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url !== '/confirm') return void res.end(`<title>${req.url}</title><p>plain</p>`);
+    const body = '<title>confirm</title><script>document.title = "answer " + confirm("Still there?")</script>';
+    // after the relaunch the page is still on its way when the daemon connects, and then holds a confirm
+    setTimeout(() => res.end(body), slow ? 1_500 : 0);
+  });
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+  const address = site.address();
+  const origin = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  const bound = (sid: string, tabId: string) =>
+    daemonRequest('browser.activate', { id: sid, tabId }).then(
+      () => true,
+      () => false,
+    );
+
+  let app = await launch(userData);
+  let sid = '';
+  try {
+    // this test's own hold on the app would dismiss every dialog itself
+    app.context().on('dialog', () => {});
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    await win.evaluate(() => {
+      location.hash = '#/new';
+    });
+    await win.locator('[data-part="ns-profile"]').click();
+    await win.locator('[data-part="choice-row"][data-value="personal"]').click();
+    await setFolder(win, e2eInfo().work);
+    await win.locator('[data-part="ns-prompt"]').fill('held view');
+    await win.locator('[data-part="ns-submit"]').click();
+    await expect(win.locator('[data-part="message-assistant"]').last()).toContainText('Echo: held view');
+    sid = (await win.evaluate(() => location.hash)).replace('#/s/', '');
+    await win.locator('[data-part="browser-toggle"]').click();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    const url = pane.locator('[data-part="browser-url"]');
+    await url.fill(`${origin}/plain`);
+    await url.press('Enter');
+    await expect(pane.locator('[data-part="browser-tab-select"]')).toHaveText(['/plain']);
+    await pane.locator('[data-part="browser-tab-new"]').click();
+    await url.fill(`${origin}/confirm`);
+    await url.press('Enter');
+    await pane.locator('[data-part="browser-dialog-cancel"]').click();
+    await expect(pane.locator('[data-part="browser-tab-select"]')).toHaveText(['/plain', 'answer false']);
+  } finally {
+    await app.close().catch(() => {});
+  }
+
+  slow = true;
+  try {
+    app = await launch(userData);
+    app.context().on('dialog', () => {});
+    const win = await app.firstWindow();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    await expect(pane).toBeVisible({ timeout: 20_000 });
+    const dlg = pane.locator('[data-part="browser-dialog"]');
+    // the daemon connected and has the other tab, well within the time one try is given
+    await expect.poll(() => bound(sid, 't1'), { timeout: 8_000 }).toBe(true);
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(pane.locator('[data-part="browser-error"]')).toHaveText('');
+    expect(await bound(sid, 't2')).toBe(false);
+    // once answered, the view is bound as well
+    await dlg.locator('[data-part="browser-dialog-ok"]').click();
+    await expect.poll(() => bound(sid, 't2'), { timeout: 10_000 }).toBe(true);
+    await expect(pane.locator('[data-part="browser-error"]')).toHaveText('');
+    await expect(pane.locator('[data-part="browser-link"]')).toBeHidden();
+  } finally {
+    await app.close().catch(() => {});
+    site.close();
+  }
+});

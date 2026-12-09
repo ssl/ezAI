@@ -3,6 +3,10 @@ import { h, icon, t } from '../../core/ui.js';
 
 /** The least width beside the stage, in px, that still holds a toast. */
 const TOAST_ROOM = 280;
+/** A bind that takes longer than this shows that it is still connecting. */
+const SLOW_BIND_MS = 1_000;
+/** After a failed bind the pane tries again by itself, waiting twice as long each time up to the last. */
+const REBIND_MS = [5_000, 10_000, 20_000, 30_000];
 let dialogIds = 0;
 
 /** @returns {EzaiDesktopBrowser | null} null in a normal browser tab */
@@ -93,6 +97,13 @@ function desktopPane(d, client, sid, close) {
   const fwd = btn('browser-forward', 'forward', t('browser.forward'), () => d.nav(sid, 'forward'));
   const reload = btn('browser-reload', 'reload', t('browser.reload'), () => d.nav(sid, 'reload'));
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'browser-error' });
+  const linkState = h('span', { 'data-part': 'browser-link-state' });
+  const retry = h(
+    'button',
+    { type: 'button', class: 'ez-btn', 'data-part': 'browser-retry', onclick: () => rebindNow() },
+    t('common.retry'),
+  );
+  const link = h('div', { 'data-part': 'browser-link', role: 'status', hidden: true }, linkState, retry);
   const stage = h('div', { 'data-part': 'browser-stage', 'data-mode': 'native' });
   const strip = h('div', { 'data-part': 'browser-tabs', role: 'tablist', 'aria-label': t('browser.tabs') });
   const el = h(
@@ -120,6 +131,7 @@ function desktopPane(d, client, sid, close) {
       close,
     ),
     err,
+    link,
     stage,
   );
 
@@ -255,21 +267,82 @@ function desktopPane(d, client, sid, close) {
   }
   /** @param {unknown} e */
   const bindError = (e) => t('browser.bindError', { msg: e instanceof Error ? e.message : String(e) });
+  /** Tabs whose last bind failed; '' when attaching to the app failed before there were tabs. @type {Set<string>} */
+  const failed = new Set();
+  let binding = 0,
+    slow = false,
+    rebindStep = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let slowTimer;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let rebindTimer;
+  function paintLink() {
+    const connecting = binding > 0 && (slow || failed.size > 0);
+    linkState.textContent = connecting ? t('conn.connecting') : '';
+    retry.hidden = connecting || !failed.size;
+    link.hidden = !connecting && !failed.size;
+    err.hidden = connecting; // the last failure is old news while the next try runs
+    if (!failed.size) err.textContent = '';
+  }
+  /** @param {string} id @param {unknown} e */
+  function fail(id, e) {
+    failed.add(id);
+    err.textContent = bindError(e);
+    if (!rebindTimer && !disposed) {
+      const ms = REBIND_MS[Math.min(rebindStep++, REBIND_MS.length - 1)];
+      rebindTimer = setTimeout(rebindNow, ms);
+    }
+  }
+  function succeeded(/** @type {string} */ id) {
+    failed.delete(id);
+    if (failed.size) return;
+    rebindStep = 0;
+    clearTimeout(rebindTimer);
+    rebindTimer = undefined;
+  }
+  /** @param {() => Promise<void>} fn */
+  async function connecting(fn) {
+    if (!binding++)
+      slowTimer = setTimeout(() => {
+        slow = true;
+        paintLink();
+      }, SLOW_BIND_MS);
+    paintLink();
+    try {
+      await fn();
+    } finally {
+      if (!--binding) {
+        clearTimeout(slowTimer);
+        slow = false;
+      }
+      paintLink();
+    }
+  }
+  function rebindNow() {
+    clearTimeout(rebindTimer);
+    rebindTimer = undefined;
+    if (disposed) return;
+    if (failed.has('')) return void start();
+    for (const id of [...failed]) bindTab(id);
+  }
   /** @param {string} id */
   async function bindTab(id) {
     if (bound.has(id)) return;
     bound.add(id);
-    try {
-      const a = await d.attach(sid, id);
-      await client.request('browser.bind', { id: sid, tabId: id, targetId: a.targetId, cdpPort: a.cdpPort });
-      // restored tabs are bound side by side: the daemon's first one is not necessarily the active one
-      if (id === active) client.request('browser.activate', { id: sid, tabId: id }).catch(() => {});
-      err.textContent = '';
-    } catch (e) {
-      bound.delete(id);
-      // the tab or the session went away meanwhile: nothing the user can act on
-      if (/** @type {RequestError | null} */ (e)?.code !== 'not_found') err.textContent = bindError(e);
-    }
+    await connecting(async () => {
+      try {
+        const a = await d.attach(sid, id);
+        await client.request('browser.bind', { id: sid, tabId: id, targetId: a.targetId, cdpPort: a.cdpPort });
+        // restored tabs are bound side by side: the daemon's first one is not necessarily the active one
+        if (id === active) client.request('browser.activate', { id: sid, tabId: id }).catch(() => {});
+        succeeded(id);
+      } catch (e) {
+        bound.delete(id);
+        // the tab or the session went away meanwhile: nothing the user can act on
+        if (/** @type {RequestError | null} */ (e)?.code !== 'not_found') fail(id, e);
+        else succeeded(id);
+      }
+    });
     scheduleAgain();
   }
   /** Id of the page dialog on the stage, 0 for none. */
@@ -339,6 +412,8 @@ function desktopPane(d, client, sid, close) {
     paintDialog();
     for (const tb of tabs) bindTab(tb.id);
     for (const id of [...bound]) if (!tabs.some((x) => x.id === id)) bound.delete(id);
+    for (const id of [...failed]) if (id && !tabs.some((x) => x.id === id)) succeeded(id);
+    paintLink();
     if (active && active !== was && bound.has(active)) client.request('browser.activate', { id: sid, tabId: active }).catch(() => {});
   }
   const offTabs = d.onTabs((info) => {
@@ -355,15 +430,20 @@ function desktopPane(d, client, sid, close) {
   });
 
   async function start() {
-    try {
-      setTabs(await d.attach(sid));
-    } catch (e) {
-      err.textContent = bindError(e);
-    }
+    await connecting(async () => {
+      try {
+        const info = await d.attach(sid);
+        succeeded('');
+        setTabs(info);
+      } catch (e) {
+        fail('', e);
+      }
+    });
     scheduleAgain();
   }
   const offRe = client.on('reconnected', () => {
     bound.clear();
+    if (failed.has('')) return void start();
     d.tabs(sid)
       .then(setTabs)
       .catch(() => {});
@@ -376,6 +456,8 @@ function desktopPane(d, client, sid, close) {
     wantTab: (tabId) => d.newTab(sid, '', tabId),
     dispose() {
       disposed = true;
+      clearTimeout(rebindTimer);
+      clearTimeout(slowTimer);
       ro.disconnect();
       for (const w of watchers) w.disconnect();
       document.documentElement.style.removeProperty('--toast-shift');
