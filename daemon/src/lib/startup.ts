@@ -86,7 +86,10 @@ ${Object.entries(env)
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>ThrottleInterval</key>
   <integer>10</integer>
   <key>StandardOutPath</key>
@@ -101,7 +104,7 @@ ${Object.entries(env)
 /** systemd's quoting: a word in double quotes with \ and " escaped, % doubled (it starts a specifier). */
 const sdWord = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
 
-/** `KillMode=process` stops only the supervisor, so code sessions in their own processes outlive a restart. */
+/** `KillMode=process` stops only the supervisor, so code sessions in their own processes outlive a restart. `Restart=on-failure`, as `KeepAlive` with `SuccessfulExit` false in the plist: the supervisor exits 0 when it was stopped for good and `RELAUNCH_EXIT` to be started again. */
 export function systemdUnit(): string {
   const { node, script, path } = serviceProgram();
   const env: Record<string, string> = { EZAI_SERVICE: 'systemd', PATH: path };
@@ -115,7 +118,7 @@ ExecStart=${[node, script, 'start'].map(sdWord).join(' ')}
 ${Object.entries(env)
   .map(([k, v]) => `Environment=${sdWord(`${k}=${v}`)}`)
   .join('\n')}
-Restart=always
+Restart=on-failure
 KillMode=process
 
 [Install]

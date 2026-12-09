@@ -59,7 +59,7 @@ npm link       # the ezai command
 ezai start     # prints the address to open
 ```
 
-`ezai start` runs in the terminal until you press Ctrl-C. To start ezAI when you log in instead, turn on Startup in Settings. `ezai desktop` opens the desktop app and `ezai doctor` checks your setup. New versions show an update button in the app.
+`ezai start` runs in the terminal until you press Ctrl-C. To start ezAI when you log in instead, turn on Startup in Settings; `ezai stop` stops it until the next login. `ezai desktop` opens the desktop app and `ezai doctor` checks your setup. New versions show an update button in the app.
 
 ## Use it from your phone
 

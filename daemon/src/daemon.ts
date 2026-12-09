@@ -71,6 +71,8 @@ export async function startDaemon(
     allowNonLoopback?: boolean;
     /** Runs every code session's engine in a process of its own, started with `entry`, so a turn survives a daemon restart. EZAI_SESSION_HOSTS=0 turns it off. */
     sessionHosts?: { entry?: string };
+    /** The pid of the supervisor that runs this daemon, noted in the instance lock for `ezai stop`. */
+    supervisor?: number;
   } = {},
 ): Promise<RunningDaemon> {
   const config = opts.config ?? loadConfig();
@@ -82,7 +84,7 @@ export async function startDaemon(
   // also when the config was handed in: the database, the token and the session sockets live in the home
   const home = ensureHome();
   // before the database is opened: a second daemon on this home must not migrate, recover sessions or reschedule routines
-  const lock = acquireInstanceLock(home);
+  const lock = acquireInstanceLock(home, { supervisor: opts.supervisor });
   let app: App | null = null;
   let http: StartedServer;
   const currentToken = mainTokenSource();

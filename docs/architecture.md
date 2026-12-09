@@ -16,7 +16,7 @@ supervisor            ezai start: starts the daemon, starts it again, rolls back
 * The **daemon** holds no engine. For a code session it starts a **session host** (`daemon/src/host/`) and talks to it over a unix socket in `~/.ezai/hosts/` (or a short folder under the temporary directory when that path is too long for a socket).
 * A session host is started detached, so it does not end with the daemon. It numbers everything it reports (messages, tool calls, usage, the end of the turn) and keeps each event until the daemon has confirmed it.
 
-One daemon runs per ezAI home. Before it opens the database a daemon takes `~/.ezai/daemon.lock`, a JSON file with its pid, its start time and a random id, and removes it when it stops. A second start on the same home, with or without the supervisor, exits with a message and a non-zero code and changes nothing. A lock whose process is gone (a crash, a kill) is taken over by the next start. The daemon holds the lock, not the supervisor, so a restart is the old daemon releasing it and the new one taking it.
+One daemon runs per ezAI home. Before it opens the database a daemon takes `~/.ezai/daemon.lock`, a JSON file with its pid, its start time, a random id and the pid of its supervisor, and removes it when it stops. A second start on the same home, with or without the supervisor, exits with a message and a non-zero code and changes nothing. A lock whose process is gone (a crash, a kill) is taken over by the next start. The daemon holds the lock, not the supervisor, so a restart is the old daemon releasing it and the new one taking it.
 
 Chat sessions run inside the daemon and have no tools that could be half done. A chat on Ollama or an API account is one streaming request per turn, with the whole history in it (`ollama-chat-runtime.ts`, `api-chat-runtime.ts`). A chat on a Claude subscription runs Claude Code through the Agent SDK with no tools, settings, MCP servers or skills, in `~/.ezai/chat`; that process stays in the daemon for 15 idle minutes like a code session's, so a daemon restart cuts its turn off and continues it on the same Claude session. ChatGPT and Google accounts have no chat: neither client can run a turn without tools.
 
@@ -26,7 +26,7 @@ Code sessions on API accounts use the engines that already exist: Anthropic-comp
 
 ## Starting at login
 
-The Startup switch in Settings (or `ezai service install` on macOS) has the service manager run `ezai start`, the supervisor above. On macOS that is a launchd agent, `~/Library/LaunchAgents/nl.ezai.daemon.plist`, with `KeepAlive`. On Linux it is a systemd user unit, `~/.config/systemd/user/ezai.service`, with `WorkingDirectory` set to the ezAI folder, `ExecStart` the node and CLI the service code picks, `Environment=EZAI_SERVICE=systemd` (so the supervisor knows something starts it again and may exit to get its own new code running), `Restart=always`, and `KillMode=process`, which stops only the supervisor on a restart so session hosts live on; it is enabled with `systemctl --user enable` and not started at once. Switching it off only unregisters it, so a daemon running under it keeps running. With "Open the desktop app too" the supervisor opens the app after the first daemon of a login is ready, and not again after an update or a crash.
+The Startup switch in Settings (or `ezai service install` on macOS) has the service manager run `ezai start`, the supervisor above. On macOS that is a launchd agent, `~/Library/LaunchAgents/nl.ezai.daemon.plist`, with `KeepAlive` for an exit other than 0. On Linux it is a systemd user unit, `~/.config/systemd/user/ezai.service`, with `WorkingDirectory` set to the ezAI folder, `ExecStart` the node and CLI the service code picks, `Environment=EZAI_SERVICE=systemd` (so the supervisor knows something starts it again and may exit with code 75 to get its own new code running; it exits 0 when it was stopped, which neither manager restarts), `Restart=on-failure`, and `KillMode=process`, which stops only the supervisor on a restart so session hosts live on; it is enabled with `systemctl --user enable` and not started at once. Switching it off only unregisters it, so a daemon running under it keeps running. With "Open the desktop app too" the supervisor opens the app after the first daemon of a login is ready, and not again after an update or a crash.
 
 ## What survives what
 
@@ -36,7 +36,7 @@ The Startup switch in Settings (or `ezai service install` on macOS) has the serv
 | The daemon is away for a long time | goes on in its host, unless its unconfirmed output passes 128 MiB, which stops the turn; 30 minutes after the turn ends with no daemon, the host exits and leaves unconfirmed events in its spill file | stays open; the next daemon asks it again |
 | The session host crashes or is killed, also by shutting the machine down | cut off: noted and continued at the next start | lost with the turn |
 | An update changed the host protocol | the old host is stopped; the turn is noted and continued | lost with the turn |
-| Stopping for good: Ctrl-C (SIGINT), or SIGINT to the service (below) | ended: the hosts are stopped with the daemon | dropped |
+| Stopping for good: Ctrl-C (SIGINT), `ezai stop` or `ezai service uninstall` (below) | ended: the hosts are stopped with the daemon | dropped |
 
 A host that has nothing left to do (no turn, no engine process, no background task) exits after 10 seconds and is started again for the next message.
 
@@ -45,8 +45,10 @@ A host that has nothing left to do (no turn, no engine process, no background ta
 The supervisor passes the signal it gets on to the daemon: SIGINT stops it for good, SIGTERM leaves running turns in their hosts for the next daemon.
 
 * Started in a terminal: Ctrl-C.
-* The macOS service: `ezai service uninstall`. It sends the supervisor SIGINT, then has launchd remove the job, so it is not started again.
-* The Linux service: `systemctl --user kill --kill-whom=main --signal=SIGINT ezai.service`, then `systemctl --user stop ezai.service`, so systemd does not start it again. `systemctl --user stop` on its own sends SIGTERM.
+* Any way it was started: `ezai stop`. It sends SIGINT to the supervisor named in `daemon.lock` (to the daemon itself under `--foreground`) and waits until both are gone. The supervisor exits 0, so launchd and systemd do not start it again; with Startup on, ezAI starts at the next login. A service file from before `ezai stop` restarts ezAI after any exit, so `ezai stop` refuses then and says to write it again (Startup off and on, or `ezai service install`).
+* For good, also at the next login: on macOS `ezai service uninstall`, which sends the supervisor SIGINT and has launchd remove the job; on Linux `ezai stop`, then `systemctl --user disable ezai.service` (or Startup off in Settings).
+
+`systemctl --user stop` and `launchctl bootout` send SIGTERM, as a restart does, so they leave running turns for the next daemon.
 
 ## Picking a host up again
 
@@ -84,7 +86,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 
 | Path | What |
 | --- | --- |
-| `~/.ezai/daemon.lock` | pid, start time and a random id of the daemon that runs on this home |
+| `~/.ezai/daemon.lock` | pid, start time and a random id of the daemon that runs on this home, and the pid of its supervisor |
 | `~/.ezai/desktop-opened` | when the supervisor of a login opened the desktop app; removed when it is stopped by a signal |
 | `~/.ezai/hosts/*.sock` | the socket of a session host; in `$TMPDIR/ezh-<hash>/` (or `/tmp/ezh-<hash>/`) instead when the path is too long for a socket |
 | `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events, next to its socket; read once by the next daemon and removed |

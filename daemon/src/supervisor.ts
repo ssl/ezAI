@@ -28,6 +28,9 @@ export type ChildMessage =
   /** It stops now and wants to be started again; `supervisor` when the supervisor's own code changed too. */
   | { t: 'restart'; supervisor?: boolean };
 
+/** The supervisor's exit code when it wants to be started again: the service manager restarts it on a failure only, so a clean exit 0 stays down. */
+export const RELAUNCH_EXIT = 75;
+
 const statePath = (home: string) => join(home, 'update-state.json');
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const RESULTS: readonly string[] = ['updated', 'rolled_back', 'preflight_failed', 'install_failed', 'rollback_failed'];
@@ -301,7 +304,7 @@ export function supervise(opts: SuperviseOptions): Supervisor {
           if (opts.relaunchable) {
             // the state file still says pending: the next supervisor checks the new daemon and rolls back if needed
             log('the update changed the supervisor: exiting to be started again');
-            return 0;
+            return RELAUNCH_EXIT;
           }
           stale = true;
         }

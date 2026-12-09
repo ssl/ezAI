@@ -8,6 +8,7 @@ import type { Run } from '../src/lib/run.ts';
 import {
   BUILD_TIMEOUT_MS,
   NPM_CI_TIMEOUT_MS,
+  RELAUNCH_EXIT,
   readUpdateState,
   type Supervisor,
   supervise,
@@ -229,7 +230,7 @@ test('an update of the supervisor itself: exits to be relaunched and leaves the 
   await until('start 1', () => starts().length >= 1);
   writeUpdateState(dir, pending());
   await hit(1, '/restart-supervisor');
-  assert.equal(await s.done, 0);
+  assert.equal(await s.done, RELAUNCH_EXIT);
   assert.deepEqual(starts(), ['ok']);
   assert.equal(readUpdateState(dir)?.pending, true);
 });

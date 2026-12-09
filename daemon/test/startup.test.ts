@@ -66,7 +66,8 @@ test('systemd: the unit runs the CLI from the package root, is enabled without s
   assert.match(unit, /^ExecStart="[^"]*node[^"]*" "[^"]*daemon\/src\/cli\.ts" "start"$/m);
   assert.match(unit, /^Environment="EZAI_SERVICE=systemd"$/m);
   assert.match(unit, /^Environment="PATH=[^"]*\/usr\/bin[^"]*"$/m);
-  assert.match(unit, /^Restart=always$/m);
+  // a supervisor stopped for good exits 0 and stays down; one that wants its new code running exits RELAUNCH_EXIT
+  assert.match(unit, /^Restart=on-failure$/m);
   assert.match(unit, /^KillMode=process$/m);
   assert.match(unit, /\[Install\]\nWantedBy=default\.target\n$/);
   assert.deepEqual(calls(), ['--user daemon-reload', '--user enable ezai.service']);
@@ -94,6 +95,7 @@ test('launchd: on writes the plist without loading it; off as the service remove
   assert.equal(plistPath(), join(launchd, `${LABEL}.plist`));
   assert.match(plist, /daemon\/src\/cli\.ts<\/string>\s*<string>start<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>/);
+  assert.match(plist, /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
   // the running ezAI is not this job: loading it now would start a second one
   assert.deepEqual(launchctlCalls, []);
   assert.deepEqual(await startupState('launchd', {}), { manager: 'launchd', atLogin: true, service: false });

@@ -11,6 +11,8 @@ export interface LockHolder {
   started: string | null;
   /** Tells two daemons in one process apart. */
   id: string;
+  /** The pid of the supervisor of `ezai start` that runs this daemon; absent for `--foreground`. */
+  supervisor?: number;
 }
 
 export interface InstanceLock {
@@ -70,7 +72,14 @@ function parseHolder(text: string | null): LockHolder | null {
     const raw: unknown = JSON.parse(text);
     if (!isRecord(raw) || !Number.isInteger(raw.pid) || typeof raw.pid !== 'number' || raw.pid <= 0 || typeof raw.id !== 'string')
       return null;
-    return { pid: raw.pid, started: typeof raw.started === 'string' ? raw.started : null, id: raw.id };
+    const supervisor =
+      Number.isInteger(raw.supervisor) && typeof raw.supervisor === 'number' && raw.supervisor > 0 ? raw.supervisor : undefined;
+    return {
+      pid: raw.pid,
+      started: typeof raw.started === 'string' ? raw.started : null,
+      id: raw.id,
+      ...(supervisor ? { supervisor } : {}),
+    };
   } catch {
     return null;
   }
@@ -83,9 +92,9 @@ export function instanceLockHolder(home: string): LockHolder | null {
 }
 
 /** Throws `AlreadyRunningError` when a live daemon holds the lock; takes over a lock whose process is gone. */
-export function acquireInstanceLock(home: string): InstanceLock {
+export function acquireInstanceLock(home: string, { supervisor }: { supervisor?: number } = {}): InstanceLock {
   const path = lockPath(home);
-  const me: LockHolder = { pid: process.pid, started: startedAt(process.pid), id: randomUUID() };
+  const me: LockHolder = { pid: process.pid, started: startedAt(process.pid), id: randomUUID(), ...(supervisor ? { supervisor } : {}) };
   const mine = `${path}.${me.id}`;
   const release = () => {
     if (parseHolder(readText(path))?.id === me.id) rmSync(path, { force: true });

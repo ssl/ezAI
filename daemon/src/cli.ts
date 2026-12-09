@@ -81,6 +81,7 @@ async function runDaemon(args: string[]): Promise<undefined> {
     port,
     allowNonLoopback: args.includes('--i-know'),
     sessionHosts: {},
+    ...(toSupervisor ? { supervisor: process.ppid } : {}),
     update: {
       autoCheck: true,
       ...(toSupervisor
@@ -260,6 +261,7 @@ export const COMMANDS: Record<string, Command> = {
 const USAGE = `usage: ezai [command]
 
   start [--port N] [--foreground]        run the daemon (the default)
+  stop                                   stop the daemon and end its sessions
   status                                 say whether the daemon runs
   open                                   open the app in the default browser
   desktop                                start the desktop app

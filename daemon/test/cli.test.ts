@@ -231,7 +231,7 @@ test('help, --help and -h print the commands a user runs and no internal one; --
   assert.deepEqual({ code: help.code, err: help.err }, { code: 0, err: '' });
   assert.match(help.out, /^usage: ezai \[command\]\n/);
   const listed = [...help.out.matchAll(/^ {2}([a-z]+)/gm)].map((m) => m[1]);
-  assert.deepEqual(listed, ['start', 'status', 'open', 'desktop', 'token', 'profile', 'service', 'doctor', 'help']);
+  assert.deepEqual(listed, ['start', 'stop', 'status', 'open', 'desktop', 'token', 'profile', 'service', 'doctor', 'help']);
   // every command it names exists
   const known = (await cli(['frobnicate'])).err;
   for (const name of listed.slice(0, -1)) assert.match(known, new RegExp(`\\b${name}\\b`), name);
