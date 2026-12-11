@@ -7,8 +7,54 @@ import { h, t } from '../core/ui.js';
 import { mcpStatusText } from './session/util.js';
 
 /**
- * @typedef {{ baseUrl?: string, codeBaseUrl?: string, wireApi?: CodexWireApi, models?: string[], images?: boolean | null, thinking?: boolean }} ApiUpdate
+ * @typedef {{ baseUrl?: string, codeBaseUrl?: string, wireApi?: CodexWireApi, codeProtocol?: ApiProtocol | 'none', models?: string[], images?: boolean | null, thinking?: boolean }} ApiUpdate
  */
+
+/**
+ * The engine of code sessions on a local or custom OpenAI-compatible server, with a line saying what the last test found.
+ * `auto` (add form only) leaves the choice to the test the daemon runs when the account is added.
+ * @param {(key: string) => string} fid
+ * @param {'auto' | ApiProtocol | 'none'} value
+ * @param {boolean} withAuto
+ */
+export function codeEngineField(fid, value, withAuto) {
+  /** @type {Array<'auto' | ApiProtocol | 'none'>} */
+  const values = withAuto ? ['auto', 'openai', 'anthropic', 'none'] : ['openai', 'anthropic', 'none'];
+  const select = selectField({
+    id: fid('code-engine'),
+    'data-part': 'api-code-engine',
+    'aria-label': t('accounts.api.codeEngine'),
+    options: values.map((v) => ({ value: v, label: t(`accounts.api.codeEngines.${v}`) })),
+    value,
+  });
+  const found = h('p', { class: 'ez-faint', 'data-part': 'api-code-found', 'aria-live': 'polite' });
+  return {
+    select,
+    found,
+    /**
+     * Shows a test's result and picks the engine it found; null: there was no model to test with.
+     * @param {ApiCodeCheck | null} check
+     */
+    show(check) {
+      found.className = 'ez-faint';
+      if (!check) {
+        found.textContent = t('accounts.api.codeNoModel');
+        return;
+      }
+      select.value = check.codeProtocol ?? 'none';
+      found.textContent = check.codeProtocol
+        ? t('accounts.api.codeFound', { engine: t(`accounts.api.codeEngines.${check.codeProtocol}`) })
+        : t('accounts.api.codeNone', { detail: check.detail ?? '' });
+    },
+    /** @param {string} text */
+    error(text) {
+      found.className = 'ez-error';
+      found.textContent = text;
+    },
+    /** @returns {ApiProtocol | 'none' | undefined} undefined: left to the test */
+    value: () => (select.value === 'auto' ? undefined : /** @type {ApiProtocol | 'none'} */ (select.value)),
+  };
+}
 
 /**
  * Images and thinking of an API account, in the add form and the editor. Thinking only shows where the server can switch it off
@@ -231,21 +277,69 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
     /** @param {ApiPreset[] | null} list */
     const canSwitch = (list) => !!list?.find((x) => x.id === cur.preset)?.thinkingSwitch && cur.protocol === 'openai';
     const choices = apiChoiceFields(fid, cur, canSwitch(presets.list));
-    // whether thinking can be switched comes with the presets
-    if (!presets.list) presets.ready.then((list) => choices.showThinking(canSwitch(list))).catch(() => {});
+    /** @param {ApiPreset[] | null} list */
+    const canPick = (list) => !!list?.find((x) => x.id === cur.preset)?.codeChoice && cur.protocol === 'openai';
+    const engineNow = cur.code === false ? 'none' : cur.codeProtocol;
+    const engine = codeEngineField(fid, engineNow, false);
+    const test = h(
+      'button',
+      {
+        class: 'ez-btn',
+        type: 'button',
+        'data-part': 'api-code-test',
+        onclick: async () => {
+          test.disabled = true;
+          engine.found.className = 'ez-faint';
+          engine.found.textContent = t('accounts.api.codeTesting');
+          try {
+            engine.show(await client.request('profiles.checkCode', { id: p.id }));
+          } catch (e) {
+            engine.error(errText(e));
+          }
+          test.disabled = false;
+        },
+      },
+      t('accounts.api.codeTest'),
+    );
+    const engineBox = h(
+      'div',
+      { 'data-part': 'api-code' },
+      h('div', { 'data-part': 'profile-actions' }, engine.select, test),
+      engine.found,
+    );
+    let pickable = canPick(presets.list);
+    /** @type {HTMLElement | null} the field around engineBox, once built */
+    let engineFld = null;
+    const showEngine = (/** @type {boolean} */ show) => {
+      pickable = show;
+      if (engineFld) engineFld.hidden = !show;
+    };
+    // whether thinking can be switched and the code engine picked comes with the presets
+    if (!presets.list)
+      presets.ready
+        .then((list) => {
+          choices.showThinking(canSwitch(list));
+          showEngine(canPick(list));
+        })
+        .catch(() => {});
     return {
       /**
        * @param {(title: string, node: HTMLElement, hint?: string, wide?: boolean) => HTMLElement} fld
        * @param {(title: string, node: HTMLElement) => HTMLElement} group
        */
-      nodes: (fld, group) =>
-        [
+      nodes: (fld, group) => {
+        engineFld = fld(t('accounts.api.codeEngine'), engineBox, t('accounts.api.codeEngineHint'), true);
+        const nodes = [
           fld(t('accounts.api.baseUrl'), baseUrl, undefined, true),
           codeBaseUrl ? fld(t('accounts.api.codeBaseUrl'), codeBaseUrl, undefined, true) : null,
           fld(t('accounts.api.manual'), manual, t('accounts.api.manualHint'), true),
+          engineFld,
           ...choices.nodes,
           group(t('accounts.api.key'), keyBox),
-        ].filter((n) => n !== null),
+        ].filter((n) => n !== null);
+        showEngine(pickable);
+        return nodes;
+      },
       /** @returns {ApiUpdate} the models, images and thinking, and an address only when it changed, so an untouched one is not checked again */
       value() {
         /** @type {ApiUpdate} */
@@ -258,6 +352,8 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
         };
         if (baseUrl.value.trim() !== cur.baseUrl) out.baseUrl = baseUrl.value.trim();
         if (codeBaseUrl && codeBaseUrl.value.trim() !== cur.codeBaseUrl) out.codeBaseUrl = codeBaseUrl.value.trim();
+        const picked = engine.value();
+        if (pickable && picked && picked !== engineNow) out.codeProtocol = picked;
         // Codex speaks only Responses now: an account once set to Chat Completions gets its code sessions back
         const presetWire = loadApiPresets(client).list?.find((x) => x.id === cur.preset)?.wireApi;
         if (cur.wireApi === 'chat' && presetWire && presetWire !== 'chat') out.wireApi = 'responses';

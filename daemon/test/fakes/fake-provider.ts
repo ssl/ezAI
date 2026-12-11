@@ -1,4 +1,5 @@
-// A stand-in API provider on loopback: /models, Anthropic Messages and OpenAI Chat Completions, both streaming. Routes match by
+// A stand-in API provider on loopback: /models, Anthropic Messages and OpenAI Chat Completions, both streaming, and the two
+// requests the code engine test makes (/responses, /v1/messages/count_tokens). Routes match by
 // suffix, so any base path works. Markers in the last user text pick a behaviour (see `reply`).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -24,6 +25,10 @@ export interface FakeProviderState {
   redirectTo: string | null;
   /** Only this exact path lists models, any other …/models is 404; null: any. */
   modelsPath: string | null;
+  /** /responses: 'ok' answers, 'role' refuses a developer message as vLLM 0.19 does, 'missing' is 404. */
+  responses: 'ok' | 'role' | 'missing';
+  /** Whether /v1/messages/count_tokens exists. */
+  countTokens: boolean;
 }
 export interface FakeProvider {
   url: string;
@@ -75,7 +80,23 @@ function lastUser(protocol: Protocol, body: Record<string, unknown>): { text: st
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function startFakeProvider(init: Partial<FakeProviderState> = {}): Promise<FakeProvider> {
-  const state: FakeProviderState = { key: null, models: { data: [] }, modelsStatus: 200, redirectTo: null, modelsPath: null, ...init };
+  const state: FakeProviderState = {
+    key: null,
+    models: { data: [] },
+    modelsStatus: 200,
+    redirectTo: null,
+    modelsPath: null,
+    responses: 'ok',
+    countTokens: true,
+    ...init,
+  };
+
+  function responses(res: ServerResponse, body: Record<string, unknown>) {
+    const input = Array.isArray(body.input) ? body.input.filter(isRecord) : [];
+    if (state.responses === 'role' && input.some((m) => m.role === 'developer'))
+      return json(res, 400, { error: { message: 'Unexpected message role.', type: 'BadRequestError', param: null, code: 400 } });
+    json(res, 200, { id: 'resp_1', object: 'response', status: 'completed', output: [] });
+  }
   const requests: FakeProviderRequest[] = [];
   const open = new Set<ServerResponse>();
 
@@ -207,11 +228,15 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
     const route: { protocol: Protocol | 'any'; run: (key: string | null) => unknown } | null =
       req.method === 'GET' && url.pathname.endsWith('/models')
         ? { protocol: 'any', run: () => models(res, url.pathname, url.searchParams) }
-        : req.method === 'POST' && url.pathname.endsWith('/v1/messages')
-          ? { protocol: 'anthropic', run: (key) => stream(res, 'anthropic', isRecord(body) ? body : {}, key) }
-          : req.method === 'POST' && url.pathname.endsWith('/chat/completions')
-            ? { protocol: 'openai', run: (key) => stream(res, 'openai', isRecord(body) ? body : {}, key) }
-            : null;
+        : req.method === 'POST' && url.pathname.endsWith('/responses') && state.responses !== 'missing'
+          ? { protocol: 'openai', run: () => responses(res, isRecord(body) ? body : {}) }
+          : req.method === 'POST' && url.pathname.endsWith('/v1/messages/count_tokens') && state.countTokens
+            ? { protocol: 'anthropic', run: () => json(res, 200, { input_tokens: 5 }) }
+            : req.method === 'POST' && url.pathname.endsWith('/v1/messages')
+              ? { protocol: 'anthropic', run: (key) => stream(res, 'anthropic', isRecord(body) ? body : {}, key) }
+              : req.method === 'POST' && url.pathname.endsWith('/chat/completions')
+                ? { protocol: 'openai', run: (key) => stream(res, 'openai', isRecord(body) ? body : {}, key) }
+                : null;
     if (!route) return json(res, 404, { error: { message: `no route ${req.method} ${url.pathname}` } });
     const key = presented(req, route.protocol);
     if (state.key !== null && key !== state.key) {

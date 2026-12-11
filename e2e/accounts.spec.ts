@@ -207,6 +207,49 @@ test('API account: Custom asks for the protocol and takes an address of its own'
   await removeAccount(page, 'e2e-custom');
 });
 
+const apiCtl = (o: object) => fetch(`${API_STUB_URL}/__ctl`, { method: 'POST', body: JSON.stringify(o) });
+
+test('API account: a vLLM server that refuses Codex runs code through Claude Code, and the editor tests it again', async ({ page }) => {
+  // like vLLM 0.19: no key, and a developer message on /responses is refused
+  await apiCtl({ key: null, responses: 'role' });
+  try {
+    await page.locator('[data-part="account-add"]').click();
+    await page.locator('[data-part="provider-option"][data-type="api"]').click();
+    await page.locator('[data-part="account-name"]').fill('E2E Box');
+    await choose(page, 'api-preset', 'vllm');
+    await page.locator('[data-part="api-base-url"]').fill(`${API_STUB_URL}/v1`);
+    await page.locator('[data-part="api-advanced"] summary').click();
+    await expect(page.locator('[data-part="api-code-engine"]')).toHaveAttribute('data-value', 'auto');
+    await page.locator('[data-part="api-probe"]').click();
+    const found = page.locator('[data-part="api-code-found"]');
+    await expect(found).toHaveText('Chat via Chat Completions · code via Claude Code (Messages API)');
+    await expect(page.locator('[data-part="api-code-engine"]')).toHaveAttribute('data-value', 'anthropic');
+    await page.locator('[data-part="api-save"]').click();
+    await expect(page.locator('[data-part="account-panel"]')).toBeHidden();
+    // a server of one's own is not paid per token
+    await expect(row(page, 'e2e-box')).toContainText('local');
+    const added = (await daemonRequest('profiles.get', { id: 'e2e-box' })) as Profile;
+    expect([added.api?.codeProtocol, added.api?.codeBaseUrl]).toEqual(['anthropic', API_STUB_URL]);
+
+    // the server answers neither engine any more: the test says so, and saving leaves the account to chat
+    await apiCtl({ responses: 'missing', countTokens: false });
+    await row(page, 'e2e-box').locator('[data-part="profile-edit"]').click();
+    const sheet = page.locator('[data-part="sheet"]');
+    await expect(sheet.locator('[data-part="api-code-engine"]')).toHaveAttribute('data-value', 'anthropic');
+    await sheet.locator('[data-part="api-code-test"]').click();
+    await expect(sheet.locator('[data-part="api-code-found"]')).toContainText('no code sessions');
+    await expect(sheet.locator('[data-part="api-code-engine"]')).toHaveAttribute('data-value', 'none');
+    await sheet.locator('[data-part="profile-save"]').click();
+    await expect(sheet.locator('[data-part="profile-editor-msg"]')).toHaveText('Saved.');
+    const saved = (await daemonRequest('profiles.get', { id: 'e2e-box' })) as Profile;
+    expect([saved.api?.code, saved.kinds.code.reason]).toEqual([false, 'no_code_api']);
+    await page.locator('[data-part="sheet-close"]').click();
+    await removeAccount(page, 'e2e-box');
+  } finally {
+    await apiCtl({ key: API_STUB_KEY, responses: 'ok', countTokens: true });
+  }
+});
+
 test('API account: Codex speaks only Responses, so there is no wire API to pick', async ({ page }) => {
   await page.locator('[data-part="account-add"]').click();
   await page.locator('[data-part="provider-option"][data-type="api"]').click();

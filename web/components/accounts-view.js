@@ -18,7 +18,7 @@ export function accountsView(_params, outlet, ctx) {
   const watch = watchLimits(client, () => alive && render());
   /** @param {Profile} p */
   const stateText = (p) =>
-    `${PROVIDER_NAMES[p.type] ?? p.type}, ${t(p.type === 'api' ? (usable(p) ? 'accounts.apiReady' : 'accounts.noKey') : usable(p) ? 'accounts.ready' : 'accounts.signedOut')}`;
+    `${PROVIDER_NAMES[p.type] ?? p.type}, ${t(p.type === 'api' ? (!usable(p) ? 'accounts.noKey' : p.api?.local ? 'accounts.apiLocal' : 'accounts.apiReady') : usable(p) ? 'accounts.ready' : 'accounts.signedOut')}`;
   /** @param {Profile} p */
   const canSignIn = (p) => panel.admin && (p.type === 'chatgpt' || p.type === 'google' || p.type === 'claude');
 

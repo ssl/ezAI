@@ -1,15 +1,25 @@
 // API accounts: their settings, the provider's model list (fetched and cached), the env their engine runs with, and the ops
 // that only concern them.
-import { API_PRESET_IDS, type ApiProbeResult, type ApiSettings, type CodexWireApi, type ModelOption } from '../../../../protocol/index.ts';
+import {
+  API_PRESET_IDS,
+  type ApiCodeCheck,
+  type ApiProbeResult,
+  type ApiProtocol,
+  type ApiSettings,
+  type CodexWireApi,
+  type ModelOption,
+} from '../../../../protocol/index.ts';
 import { S, type Schema } from '../../../../protocol/schema.ts';
 import { type App, ProtoErr } from '../../core/app.ts';
 import type { ProfileConfig } from '../../core/config.ts';
 import { migrate, row } from '../../core/db.ts';
+import { checkCode } from '../../lib/api-code-check.ts';
 import { type ApiModelInfo, fetchApiModels } from '../../lib/api-models.ts';
 import {
   API_PRESETS,
   type ApiInput,
   type ApiTarget,
+  hasCodeChoice,
   hasThinkingSwitch,
   normalizeBaseUrl,
   presetOf,
@@ -34,6 +44,7 @@ export const API_FIELDS: Record<string, Schema> = {
   protocol: S.optStr({ enum: ['anthropic', 'openai'] }),
   codeBaseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
   wireApi: S.optStr({ enum: WIRE_APIS }),
+  codeProtocol: S.optStr({ enum: ['anthropic', 'openai', 'none'] }),
 };
 export function cleanModels(models: string[]): string[] {
   return [...new Set(models.map((m) => m.trim()).filter(Boolean))];
@@ -49,6 +60,8 @@ export function apiSettingsOf(p: ProfileConfig): Omit<ApiSettings, 'keyStored'> 
     codeProtocol: p.codeProtocol ?? def.codeProtocol,
     codeBaseUrl: p.codeBaseUrl ?? def.codeBaseUrl,
     ...((p.codeProtocol ?? def.codeProtocol) === 'openai' ? { wireApi: p.wireApi ?? def.wireApi ?? 'responses' } : {}),
+    ...(def.local ? { local: true as const } : {}),
+    ...(p.code === false ? { code: false as const } : {}),
     models: p.models ?? [],
     ...(p.images !== undefined ? { images: p.images } : {}),
     ...(p.thinking === false ? { thinking: false } : {}),
@@ -74,7 +87,7 @@ export function envNamesModel(p: ProfileConfig): boolean {
 }
 
 /** A model from the provider's list, with what each kind can do with it. */
-export function apiOption(p: Pick<ProfileConfig, 'preset' | 'codeProtocol' | 'wireApi' | 'images'>, m: ApiModelInfo): ModelOption {
+export function apiOption(p: Pick<ProfileConfig, 'preset' | 'codeProtocol' | 'wireApi' | 'images' | 'code'>, m: ApiModelInfo): ModelOption {
   return {
     id: m.id,
     label: m.label,
@@ -129,6 +142,8 @@ export interface ApiAccounts {
   fetchModels(id: string): Promise<ApiModelInfo[]>;
   /** The cached list while fresh, else fetched; on failure the stale one (or null) and the error. */
   models(id: string, refresh: boolean): Promise<{ models: ApiModelInfo[] | null; error?: string }>;
+  /** Which code engine the account's server can carry, tested with its first model; null when it has no model to test with. */
+  checkCode(id: string): Promise<ApiCodeCheck | null>;
   /** Adds what the account's engine (Claude Code or Codex) needs to reach the provider. */
   env(p: ProfileConfig, env: Record<string, string>, model: string | undefined): Promise<Record<string, string>>;
 }
@@ -200,6 +215,17 @@ export function createApiAccounts(app: App, profiles: Profiles): ApiAccounts {
         return { models: cached?.models ?? null, error };
       }
     },
+    async checkCode(id) {
+      const p = profiles.get(id);
+      const t = await api.target(p);
+      if (!hasCodeChoice(p.preset ?? 'custom', t.protocol))
+        throw new ProtoErr('bad_request', 'only a local or custom OpenAI-compatible server has its code engine tested');
+      const listed = (await api.models(id, false)).models ?? [];
+      const model = listed[0]?.id ?? p.models?.[0];
+      if (!model) return null;
+      const def = presetOf(p.preset ?? 'custom');
+      return checkCode({ baseUrl: t.baseUrl, key: t.key, auth: def.auth, prefer: def.codeProtocol }, model);
+    },
     async env(p, env, model) {
       const def = presetOf(p.preset ?? 'custom');
       const key = await apiKey(p);
@@ -247,47 +273,94 @@ export interface ApiUpdate {
   baseUrl?: string;
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
+  codeProtocol?: ApiProtocol | 'none';
   models?: string[];
   /** null: back to what the model list and the preset say. */
   images?: boolean | null;
   thinking?: boolean;
 }
 
-/** The api fields an update would set on `cur`, checked; `changed` when where or how the engine connects changes. */
+/**
+ * The api fields an update would set on `cur`, checked; `changed` when where or how the engine connects changes, `engine` when code
+ * sessions move to another engine (or to none). A field in `fields` that is undefined is taken off the profile.
+ */
 export async function apiUpdate(
   app: App,
   cur: ProfileConfig,
   p: ApiUpdate,
 ): Promise<{
-  fields: Pick<ProfileConfig, 'baseUrl' | 'codeBaseUrl' | 'wireApi' | 'images' | 'thinking'>;
+  fields: Pick<ProfileConfig, 'baseUrl' | 'codeProtocol' | 'codeBaseUrl' | 'wireApi' | 'code' | 'images' | 'thinking'>;
   models?: string[];
   changed: boolean;
+  engine: boolean;
 }> {
   const now = apiSettingsOf(cur);
   const withKey = !!(cur.secretRef && (await app.secrets.has(cur.secretRef)));
-  if (p.wireApi !== undefined && now.codeProtocol !== 'openai')
+  if (p.codeProtocol !== undefined && !hasCodeChoice(now.preset, now.protocol))
+    throw new ProtoErr('bad_request', 'the engine of code sessions can only be picked for a local or custom OpenAI-compatible server');
+  const picked = p.codeProtocol === 'none' ? undefined : p.codeProtocol;
+  const codeProtocol = picked ?? now.codeProtocol;
+  const code = p.codeProtocol === undefined ? now.code : p.codeProtocol === 'none' ? false : undefined;
+  if (p.wireApi !== undefined && codeProtocol !== 'openai')
     throw new ProtoErr('bad_request', 'the wire API is only for accounts whose code sessions run through Codex');
   const baseUrl = p.baseUrl !== undefined ? normalizeBaseUrl(now.protocol, p.baseUrl, withKey) : now.baseUrl;
+  // a picked engine on a server with one address: its other API is found from the OpenAI base URL
+  const follows = now.codeBaseUrl === now.baseUrl || normalizeBaseUrl('anthropic', now.baseUrl, false) === now.codeBaseUrl;
   const codeBaseUrl =
     p.codeBaseUrl !== undefined
-      ? normalizeBaseUrl(now.codeProtocol, p.codeBaseUrl, withKey)
-      : p.baseUrl !== undefined && now.codeBaseUrl === now.baseUrl
-        ? normalizeBaseUrl(now.codeProtocol, baseUrl, withKey)
+      ? normalizeBaseUrl(codeProtocol, p.codeBaseUrl, withKey)
+      : (p.baseUrl !== undefined || codeProtocol !== now.codeProtocol) && (follows || picked !== undefined)
+        ? normalizeBaseUrl(codeProtocol, baseUrl, withKey)
         : now.codeBaseUrl;
-  const wireApi = p.wireApi ?? now.wireApi;
+  const wireApi = codeProtocol === 'openai' ? (p.wireApi ?? now.wireApi ?? 'responses') : undefined;
   // a field left out keeps its value; undefined in fields takes it away
   const choices = apiChoices(now, p);
   const images = p.images === undefined ? now.images : choices.images;
   const thinking = p.thinking === undefined ? now.thinking : choices.thinking;
+  const engine = codeProtocol !== now.codeProtocol || code !== now.code;
   return {
-    fields: { baseUrl, codeBaseUrl, ...(wireApi ? { wireApi } : {}), images, thinking },
+    fields: { baseUrl, codeProtocol, codeBaseUrl, wireApi, code, images, thinking },
     ...(p.models !== undefined ? { models: cleanModels(p.models) } : {}),
-    changed: baseUrl !== now.baseUrl || codeBaseUrl !== now.codeBaseUrl || wireApi !== now.wireApi,
+    changed: engine || baseUrl !== now.baseUrl || codeBaseUrl !== now.codeBaseUrl || wireApi !== now.wireApi,
+    engine,
   };
 }
 
-/** profiles.apiPresets and profiles.probeApi. */
-export function registerApiOps(app: App): void {
+type Resolved = ReturnType<typeof resolveApiSettings>;
+
+/** Where a not yet saved account lists its models. */
+function probeTarget(settings: Resolved, key: string | null): ApiTarget {
+  const def = presetOf(settings.preset);
+  return {
+    protocol: settings.protocol,
+    baseUrl: settings.baseUrl,
+    key,
+    auth: settings.protocol === 'openai' ? 'bearer' : def.auth,
+    images: def.images,
+    maxTokens: def.maxTokens,
+  };
+}
+
+/** The code engine test of a not yet saved account; undefined where the engine is not tested or the test could not run. */
+async function testCode(settings: Resolved, key: string | null, model: string | undefined): Promise<ApiCodeCheck | undefined> {
+  const def = presetOf(settings.preset);
+  if (!model || !hasCodeChoice(def.id, settings.protocol)) return undefined;
+  return checkCode({ baseUrl: settings.baseUrl, key, auth: def.auth, prefer: def.codeProtocol }, model).catch(() => undefined);
+}
+
+/**
+ * The settings of a new account whose code engine nobody picked: on a server that copies OpenAI's API, the one the test finds.
+ * Unchanged when the test cannot run (no model listed, server down): the preset's engine, as before tests.
+ */
+export async function withTestedCode(input: ApiInput, settings: Resolved, key: string | null): Promise<Resolved> {
+  if (input.codeProtocol !== undefined || !hasCodeChoice(settings.preset, settings.protocol)) return settings;
+  const models = await fetchApiModels(probeTarget(settings, key)).catch(() => []);
+  const code = await testCode(settings, key, models[0]?.id);
+  return code ? resolveApiSettings({ ...input, codeProtocol: code.codeProtocol ?? 'none' }, key !== null) : settings;
+}
+
+/** profiles.apiPresets, profiles.probeApi and profiles.checkCode. */
+export function registerApiOps(app: App, accounts: ApiAccounts): void {
   app.op('profiles.apiPresets', { scope: 'sessions', handler: () => API_PRESETS.map(publicPreset) });
 
   app.op('profiles.probeApi', {
@@ -298,21 +371,24 @@ export function registerApiOps(app: App): void {
     handler: async (p: ApiInput & { key?: string }): Promise<ApiProbeResult> => {
       const key = p.key ?? null;
       const settings = resolveApiSettings(p, key !== null);
-      const def = presetOf(settings.preset);
-      const target: ApiTarget = {
-        protocol: settings.protocol,
-        baseUrl: settings.baseUrl,
-        key,
-        auth: settings.protocol === 'openai' ? 'bearer' : def.auth,
-        images: def.images,
-        maxTokens: def.maxTokens,
-      };
+      let models: ApiModelInfo[];
       try {
-        const models = await fetchApiModels(target);
-        return { ok: true, models: models.map((m) => apiOption(settings, m)) };
+        models = await fetchApiModels(probeTarget(settings, key));
       } catch (e) {
         return { ok: false, models: [], error: errText(e) };
       }
+      const code = await testCode(settings, key, models[0]?.id);
+      // what each model can do with the engine the test found, not the one the caller sent
+      const tested = code ? resolveApiSettings({ ...p, codeProtocol: code.codeProtocol ?? 'none' }, key !== null) : settings;
+      return { ok: true, models: models.map((m) => apiOption(tested, m)), ...(code ? { code } : {}) };
     },
+  });
+
+  app.op('profiles.checkCode', {
+    scope: 'admin',
+    params: S.obj({ id: S.str({ minLength: 1, maxLength: 64 }) }),
+    audit: (p: { id: string }) => `test the code engines of ${p.id}`,
+    // only tests: the client saves what it shows through profiles.update
+    handler: ({ id }: { id: string }): Promise<ApiCodeCheck | null> => accounts.checkCode(id),
   });
 }

@@ -38,6 +38,7 @@ const openai = (
     needsKey: true,
     local: false,
     thinkingSwitch: false,
+    codeChoice: false,
     auth: 'bearer',
     maxTokens: MAX_TOKENS,
     ...o,
@@ -57,6 +58,7 @@ export const API_PRESETS: readonly ApiPresetDef[] = [
     needsKey: true,
     local: false,
     thinkingSwitch: false,
+    codeChoice: false,
     docs: 'https://docs.claude.com/en/api/overview',
     auth: 'x-api-key',
     images: true,
@@ -88,6 +90,7 @@ export const API_PRESETS: readonly ApiPresetDef[] = [
   openai('lmstudio', 'LM Studio', 'http://127.0.0.1:1234/v1', {
     needsKey: false,
     local: true,
+    codeChoice: true,
     docs: 'https://lmstudio.ai/docs/app/api',
     images: false,
   }),
@@ -95,16 +98,25 @@ export const API_PRESETS: readonly ApiPresetDef[] = [
     needsKey: false,
     local: true,
     thinkingSwitch: true,
+    codeChoice: true,
     docs: 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html',
     images: false,
   }),
   // protocol, base URL and wire API come from the user; the key is optional
-  openai('custom', 'Custom', '', { needsKey: false, thinkingSwitch: true, auth: 'x-api-key', docs: '', images: false }),
+  openai('custom', 'Custom', '', { needsKey: false, thinkingSwitch: true, codeChoice: true, auth: 'x-api-key', docs: '', images: false }),
 ];
 
 /** Whether thinking can be switched off for chat: the server takes `chat_template_kwargs`, which only Chat Completions carries. */
 export function hasThinkingSwitch(preset: ApiPresetId, protocol: ApiProtocol): boolean {
   return presetOf(preset).thinkingSwitch && protocol === 'openai';
+}
+
+/**
+ * Whether the code engine is the user's (or the test's) to pick: servers that copy OpenAI's API differ in which of Responses and
+ * Anthropic Messages they offer. Only from an OpenAI-style base URL, from which the Anthropic one is found by dropping '/v1'.
+ */
+export function hasCodeChoice(preset: ApiPresetId, protocol: ApiProtocol): boolean {
+  return presetOf(preset).codeChoice && protocol === 'openai';
 }
 
 export function presetOf(id: ApiPresetId): ApiPresetDef {
@@ -213,6 +225,8 @@ export interface ApiInput {
   baseUrl?: string;
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
+  /** Only where `hasCodeChoice`: the engine of code sessions, or 'none' when the server offers neither API. */
+  codeProtocol?: ApiProtocol | 'none';
 }
 
 /** The profile fields for a preset and what the user changed; protocol is the user's only for custom. */
@@ -224,12 +238,13 @@ export function resolveApiSettings(input: ApiInput, withKey: boolean): Omit<ApiS
   const rawBase = input.baseUrl ?? def.baseUrl;
   if (!rawBase.trim()) throw new ProtoErr('bad_request', 'a base URL is required');
   const baseUrl = normalizeBaseUrl(protocol, rawBase, withKey);
-  const codeProtocol = custom ? protocol : def.codeProtocol;
-  const codeBaseUrl = normalizeBaseUrl(
-    codeProtocol,
-    input.codeBaseUrl ?? (def.codeBaseUrl === def.baseUrl ? baseUrl : def.codeBaseUrl),
-    withKey,
-  );
+  if (input.codeProtocol !== undefined && !hasCodeChoice(def.id, protocol))
+    throw new ProtoErr('bad_request', 'the engine of code sessions can only be picked for a local or custom OpenAI-compatible server');
+  const picked = input.codeProtocol === 'none' ? undefined : input.codeProtocol;
+  const codeProtocol = picked ?? (custom ? protocol : def.codeProtocol);
+  // the same server: its Anthropic address is the OpenAI one without '/v1', which normalizeBaseUrl drops
+  const sameServer = def.codeBaseUrl === def.baseUrl || picked !== undefined;
+  const codeBaseUrl = normalizeBaseUrl(codeProtocol, input.codeBaseUrl ?? (sameServer ? baseUrl : def.codeBaseUrl), withKey);
   return {
     preset: def.id,
     protocol,
@@ -237,5 +252,6 @@ export function resolveApiSettings(input: ApiInput, withKey: boolean): Omit<ApiS
     codeProtocol,
     codeBaseUrl,
     ...(codeProtocol === 'openai' ? { wireApi: input.wireApi ?? def.wireApi ?? 'responses' } : {}),
+    ...(input.codeProtocol === 'none' ? { code: false as const } : {}),
   };
 }

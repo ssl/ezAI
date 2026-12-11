@@ -129,6 +129,14 @@ test('google: a session/new answer that names no session fails the turn with tha
   assert.match(await failure(s.id), /Antigravity: the answer to session\/new names no session/);
 });
 
+test('codex: a server that refuses the developer role says how to move code to Claude Code', async () => {
+  const s = await c.request('sessions.create', { kind: 'code', profileId: 'gpt', prompt: 'go [role]' });
+  assert.match(
+    await failure(s.id),
+    /refused Codex's instructions \(unexpected status 400.*Unexpected message role.*test the code engine again/s,
+  );
+});
+
 test('handover: a writer that hits its limit answers limit_reached', async () => {
   const s = await c.request('sessions.create', { kind: 'code', profileId: 'gpt', prompt: 'the word [limit] is in this transcript' });
   assert.equal(await ended(s.id), 'limit_reached');

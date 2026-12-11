@@ -10,7 +10,7 @@ import { h, profileColorVar, t } from '../core/ui.js';
  */
 function room(profile, windows) {
   if (!usable(profile)) return h('span', { 'data-part': 'room-note' }, t('accounts.signedOut'));
-  if (profile.type === 'ollama') return h('span', { 'data-part': 'room-note' }, t('accounts.localShort'));
+  if (profile.type === 'ollama' || profile.api?.local) return h('span', { 'data-part': 'room-note' }, t('accounts.localShort'));
   if (!metered(profile)) return h('span', { 'data-part': 'room-note' }, t('accounts.payShort'));
   const free = headroom(windows);
   if (free == null)

@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type {
+  ApiProtocol,
   CodexWireApi,
   KindAvailability,
   LimitWindow,
@@ -136,6 +137,7 @@ interface ProfileUpdate {
   baseUrl?: string;
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
+  codeProtocol?: ApiProtocol | 'none';
   models?: string[];
   images?: boolean | null;
   thinking?: boolean;
@@ -494,6 +496,7 @@ export const profilesModule: Module = {
         baseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
         codeBaseUrl: S.optStr({ minLength: 1, maxLength: URL_MAX }),
         wireApi: S.optStr({ enum: WIRE_APIS }),
+        codeProtocol: S.optStr({ enum: ['anthropic', 'openai', 'none'] }),
         models: MODELS_SCHEMA,
         images: { anyOf: [S.bool(), { type: 'null' }], optional: true },
         thinking: S.optBool(),
@@ -501,11 +504,14 @@ export const profilesModule: Module = {
       audit: (p: { id: string }) => `update profile ${p.id}`,
       handler: async (p: ProfileUpdate) => {
         const cur = svc.get(p.id);
-        const api = [p.baseUrl, p.codeBaseUrl, p.wireApi, p.models, p.images, p.thinking].some((x) => x !== undefined);
+        const api = [p.baseUrl, p.codeBaseUrl, p.wireApi, p.codeProtocol, p.models, p.images, p.thinking].some((x) => x !== undefined);
         if (api && cur.type !== 'api')
-          throw new ProtoErr('bad_request', 'base URLs, wire API, models, images and thinking are only for API accounts');
+          throw new ProtoErr('bad_request', 'base URLs, wire API, code engine, models, images and thinking are only for API accounts');
         // everything is checked before anything changes: the endpoint decides where the key goes
         const next = api ? await apiUpdate(app, cur, p) : null;
+        // a running code session would come back to an engine that cannot read its conversation
+        if (next?.engine && app.services.sessions?.runningOn(p.id))
+          throw new ProtoErr('conflict', 'a session is running on this account; stop it before its code engine changes');
         let env: Record<string, string> | undefined;
         if (p.env !== undefined) {
           if (cur.type !== 'claude') throw new ProtoErr('bad_request', 'env is only for claude profiles');
@@ -513,12 +519,10 @@ export const profilesModule: Module = {
         }
         const dirs = p.additionalDirectories !== undefined ? checkDirs(p.additionalDirectories) : undefined;
         if (next) {
-          const { images, thinking, ...fields } = next.fields;
-          Object.assign(cur, fields);
-          if (images === undefined) delete cur.images;
-          else cur.images = images;
-          if (thinking === undefined) delete cur.thinking;
-          else cur.thinking = thinking;
+          for (const [k, v] of Object.entries(next.fields) as [keyof typeof next.fields, unknown][]) {
+            if (v === undefined) delete cur[k];
+            else Object.assign(cur, { [k]: v });
+          }
           if (next.models?.length) cur.models = next.models;
           else if (next.models) delete cur.models;
         }
@@ -536,11 +540,12 @@ export const profilesModule: Module = {
         mcpCache.delete(p.id);
         modelCache.delete(p.id);
         if (next?.changed) app.bus.emit('profile.credentials', p.id);
+        if (next?.engine) app.bus.emit('profile.engine', p.id);
         return emitProfile(p.id);
       },
     });
 
-    registerApiOps(app);
+    registerApiOps(app, svc.api);
 
     app.op('profiles.limits', { scope: 'sessions', handler: () => svc.limits() });
 

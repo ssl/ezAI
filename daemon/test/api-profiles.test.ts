@@ -53,11 +53,16 @@ test('the preset list carries no internal fields', async () => {
     needsKey: true,
     local: false,
     thinkingSwitch: false,
+    codeChoice: false,
     docs: 'https://openrouter.ai/docs',
   });
   assert.deepEqual(
     presets.filter((p) => p.thinkingSwitch).map((p) => p.id),
     ['vllm', 'custom'],
+  );
+  assert.deepEqual(
+    presets.filter((p) => p.codeChoice).map((p) => p.id),
+    ['lmstudio', 'vllm', 'custom'],
   );
   const api = (await c.request('profiles.providers')).find((p) => p.type === 'api');
   assert.deepEqual(api, { type: 'api', name: 'API', installed: true, version: null, install: null, docs: '', images: true });
@@ -473,3 +478,72 @@ test('the Codex config refuses control characters; a label loses them', () => {
   assert.equal(codexLabel('a\nb\u0000c'), 'a b c');
   assert.match(codexConfig({ ...p, label: codexLabel('a\nb') }), /^name = "a b"$/m);
 });
+
+test('a vLLM-like server: the code engine is the one whose API answers, tested before and after adding', async () => {
+  const local = await startFakeProvider({ models: FAKE_MODELS, responses: 'role' });
+  try {
+    const baseUrl = `${local.url}/v1`;
+    // Codex's developer message is refused, the Anthropic route counts tokens: Claude Code on the address without /v1
+    const probed = await c.request('profiles.probeApi', { preset: 'vllm', baseUrl });
+    assert.equal(probed.ok, true);
+    assert.equal(probed.code?.codeProtocol, 'anthropic');
+    assert.equal(probed.code?.codeBaseUrl, local.url);
+    assert.deepEqual([probed.code?.responses, probed.code?.messages], [false, true]);
+    assert.match(probed.code?.detail ?? '', /^Responses: 400 Unexpected message role/);
+    assert.equal(probed.models[0]?.kinds?.code.ok, true);
+    const asked = local.requests.find((r) => r.path === '/v1/responses');
+    assert.ok(isDeveloperFirst(asked?.body));
+
+    // added without a pick: the daemon tests on its own
+    const p = await c.request('profiles.addApi', { preset: 'vllm', label: 'Box', baseUrl });
+    assert.deepEqual(
+      [p.api?.codeProtocol, p.api?.codeBaseUrl, p.api?.wireApi, p.api?.code, p.api?.local],
+      ['anthropic', local.url, undefined, undefined, true],
+    );
+
+    // a newer server takes developer messages: the test says Codex, and saving it moves code back to /v1
+    local.set({ responses: 'ok' });
+    const again = await c.request('profiles.checkCode', { id: p.id });
+    assert.deepEqual([again?.codeProtocol, again?.codeBaseUrl, again?.detail], ['openai', baseUrl, undefined]);
+    const codex = await c.request('profiles.update', { id: p.id, codeProtocol: 'openai' });
+    assert.deepEqual([codex.api?.codeProtocol, codex.api?.codeBaseUrl, codex.api?.wireApi], ['openai', baseUrl, 'responses']);
+
+    // neither API: chat only, and code says why
+    local.set({ responses: 'missing', countTokens: false });
+    const none = await c.request('profiles.checkCode', { id: p.id });
+    assert.equal(none?.codeProtocol, null);
+    assert.equal(none?.codeBaseUrl, undefined);
+    const chatOnly = await c.request('profiles.update', { id: p.id, codeProtocol: 'none' });
+    assert.equal(chatOnly.api?.code, false);
+    assert.deepEqual(chatOnly.kinds.code, { ok: false, reason: 'no_code_api', images: false });
+    assert.equal(chatOnly.kinds.chat.ok, true);
+    const back = await c.request('profiles.update', { id: p.id, codeProtocol: 'anthropic' });
+    assert.deepEqual([back.api?.code, back.api?.codeProtocol, back.api?.codeBaseUrl], [undefined, 'anthropic', local.url]);
+    await c.request('profiles.remove', { id: p.id });
+  } finally {
+    await local.close();
+  }
+});
+
+test('only a local or custom OpenAI-compatible server has its code engine picked or tested', async () => {
+  const p = await c.request('profiles.addApi', { preset: 'openai', label: 'Fixed', key: FAKE_KEY, baseUrl: `${fake.url}/v1` });
+  try {
+    assert.equal(p.api?.codeProtocol, 'openai');
+    assert.equal(fake.requests.filter((r) => r.path.endsWith('/responses')).length, 0);
+    assert.equal((await c.raw('profiles.update', { id: p.id, codeProtocol: 'anthropic' })).error?.code, 'bad_request');
+    assert.equal((await c.raw('profiles.checkCode', { id: p.id })).error?.code, 'bad_request');
+    assert.equal(
+      (await c.raw('profiles.addApi', { preset: 'openai', label: 'X', key: FAKE_KEY, codeProtocol: 'anthropic' })).error?.code,
+      'bad_request',
+    );
+    const probed = await c.request('profiles.probeApi', { preset: 'openai', baseUrl: `${fake.url}/v1`, key: FAKE_KEY });
+    assert.equal(probed.code, undefined);
+  } finally {
+    await c.request('profiles.remove', { id: p.id });
+  }
+});
+
+function isDeveloperFirst(body: unknown): boolean {
+  const input = typeof body === 'object' && body !== null && 'input' in body ? body.input : null;
+  return Array.isArray(input) && input[0]?.role === 'developer';
+}

@@ -22,6 +22,7 @@ export interface ProfileConfig {
   codeProtocol?: ApiProtocol;
   codeBaseUrl?: string;
   wireApi?: CodexWireApi;
+  code?: false; // the server offers no API a code engine can use
   models?: string[]; // added by hand
   images?: boolean; // the user's word on images, over the model list
   thinking?: boolean; // false: chat asks for no thinking
@@ -117,6 +118,7 @@ const CONFIG_SCHEMA: Schema = S.obj(
           codeProtocol: S.optStr({ enum: API_PROTOCOLS }),
           codeBaseUrl: S.optStr(),
           wireApi: S.optStr({ enum: WIRE_APIS }),
+          code: S.optBool(),
           models: strings,
           images: S.optBool(),
           thinking: S.optBool(),

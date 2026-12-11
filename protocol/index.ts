@@ -125,6 +125,8 @@ export interface ApiPreset {
   local: boolean;
   /** The server reads `chat_template_kwargs`, so chat can ask for no thinking (vLLM, llama.cpp; custom on OpenAI). */
   thinkingSwitch: boolean;
+  /** A local or custom OpenAI-compatible server: which engine runs code sessions is tested, not known (`profiles.checkCode`). */
+  codeChoice: boolean;
   docs: string;
 }
 /** The non-secret settings of an api profile. */
@@ -135,6 +137,10 @@ export interface ApiSettings {
   codeProtocol: ApiProtocol;
   codeBaseUrl: string;
   wireApi?: CodexWireApi;
+  /** A model server of the user's own (LM Studio, vLLM), not paid per token. */
+  local?: true;
+  /** false: the server offers no API a code engine can use, so the account only chats. */
+  code?: false;
   models: string[]; // added by hand
   /** Set by the user: the account's models take images, or not, whatever the model list says. */
   images?: boolean;
@@ -143,7 +149,7 @@ export interface ApiSettings {
   /** Whether a key is stored, also for providers where it is optional. */
   keyStored: boolean;
 }
-export type UnavailableReason = 'no_chat_client' | 'no_code_client' | 'no_tools' | 'context_small';
+export type UnavailableReason = 'no_chat_client' | 'no_code_client' | 'no_code_api' | 'no_tools' | 'context_small';
 export interface KindAvailability {
   ok: boolean;
   reason?: UnavailableReason;
@@ -197,11 +203,26 @@ export interface ModelOption {
   /** Absent: same as the profile's kinds. */
   kinds?: Record<SessionKind, KindAvailability>;
 }
+/** Which code engine an OpenAI-compatible server can carry: Codex needs its Responses API, Claude Code an Anthropic Messages API. */
+export interface ApiCodeCheck {
+  /** The engine to use: 'openai' (Codex), 'anthropic' (Claude Code), or null for none. */
+  codeProtocol: ApiProtocol | null;
+  /** Where that engine connects; absent when there is none. */
+  codeBaseUrl?: string;
+  /** Codex's request, a developer message on /responses, was taken. */
+  responses: boolean;
+  /** /v1/messages answered. */
+  messages: boolean;
+  /** What the server said to the engine that was not picked, or to both when none was. */
+  detail?: string;
+}
 /** Result of `profiles.probeApi`. */
 export interface ApiProbeResult {
   ok: boolean;
   models: ModelOption[];
   error?: string;
+  /** Only for a preset with `codeChoice`, once the server listed a model to test with. */
+  code?: ApiCodeCheck;
 }
 
 /** One subscription window of a profile, from the latest rate_limit_event. */

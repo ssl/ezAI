@@ -1,4 +1,4 @@
-// A `codex app-server` that misbehaves: [limit], [hang], [garbage] and [no-turn] in the prompt, and a folder called `no-thread` gets no thread.
+// A `codex app-server` that misbehaves: [limit], [role], [hang], [garbage] and [no-turn] in the prompt, and a folder called `no-thread` gets no thread.
 import { basename } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -17,6 +17,12 @@ function runTurn(turnId: string, text: string): void {
   if (text.includes('[hang]')) return;
   if (text.includes('[limit]')) {
     const error = { message: 'You hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' };
+    notify('turn/completed', { threadId, turn: { id: turnId, status: 'failed', error } });
+    return;
+  }
+  if (text.includes('[role]')) {
+    // vLLM 0.19's answer to Codex's developer message, as Codex reports it
+    const error = { message: 'unexpected status 400 Bad Request: {"error":{"message":"Unexpected message role.","code":400}}' };
     notify('turn/completed', { threadId, turn: { id: turnId, status: 'failed', error } });
     return;
   }

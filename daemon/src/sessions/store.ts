@@ -210,6 +210,24 @@ export class SessionStore {
     return rows<DbRow>(this.db, `SELECT ${COLS} FROM sessions ORDER BY updated_at DESC, rowid DESC`).map(fromDb);
   }
 
+  /**
+   * Code sessions of `profileId` lose their engine's conversation id and context, so the next turn starts the new engine with the
+   * history in its prompt; their place in the list stays. Returns their ids.
+   */
+  forgetEngine(profileId: string): string[] {
+    const ids = rows<{ id: string }>(
+      this.db,
+      "SELECT id FROM sessions WHERE profile_id = ? AND kind = 'code' AND (sdk_session_id IS NOT NULL OR context_used IS NOT NULL)",
+      profileId,
+    ).map((r) => r.id);
+    this.db
+      .prepare(
+        "UPDATE sessions SET sdk_session_id = NULL, context_used = NULL, context_window = NULL WHERE profile_id = ? AND kind = 'code'",
+      )
+      .run(profileId);
+    return ids;
+  }
+
   /** Always bumps updated_at. */
   patch(
     id: string,

@@ -179,7 +179,12 @@ export function watchLimits(client, onChange) {
  */
 export function windowsView(profile, windows) {
   if (profile.type === 'ollama') return h('p', { 'data-part': 'window-note' }, t('accounts.noLimit'));
-  if (profile.type === 'api') return h('p', { 'data-part': 'window-note' }, t(usable(profile) ? 'accounts.noLimitApi' : 'accounts.noKey'));
+  if (profile.type === 'api')
+    return h(
+      'p',
+      { 'data-part': 'window-note' },
+      t(!usable(profile) ? 'accounts.noKey' : profile.api?.local ? 'accounts.noLimit' : 'accounts.noLimitApi'),
+    );
   if (!usable(profile)) return h('p', { 'data-part': 'window-note' }, t('accounts.signedOut'));
   const now = Date.now();
   const shown = shownWindows(windows)
