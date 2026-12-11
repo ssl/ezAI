@@ -9,6 +9,7 @@ import type {
   Empty,
   FileEntry,
   FileReadResult,
+  FolderRoot,
   HelloResult,
   ImageData,
   LocalModel,
@@ -175,6 +176,10 @@ export interface OpResults {
   'settings.get': Settings;
   'settings.update': Settings;
 
+  /** The folders ezAI may open, the default first. */
+  'folders.get': FolderRoot[];
+  'folders.set': FolderRoot[];
+  'folders.create': FolderRoot[];
   'startup.get': StartupStatus;
   'startup.set': StartupStatus;
 

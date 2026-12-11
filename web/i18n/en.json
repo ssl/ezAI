@@ -89,6 +89,7 @@
     "promptRequired": "Enter a prompt first.",
     "start": "Start",
     "noToken": "This profile is not signed in. Sign it in under Accounts.",
+    "openFolders": "Folders in Settings",
     "effort": "Effort",
     "efforts": {
       "default": "Default",
@@ -127,7 +128,21 @@
       "about": "This installation",
       "audit": "Audit log",
       "appearance": "Appearance",
-      "startup": "Startup"
+      "startup": "Startup",
+      "folders": "Folders"
+    },
+    "folders": {
+      "lead": "The folders ezAI may open: sessions run in them, and the file browser shows them. A new session starts in the first one.",
+      "default": "default",
+      "missing": "does not exist",
+      "create": "Create",
+      "makeDefault": "Make default",
+      "remove": "Remove",
+      "removeNamed": "Remove {path}",
+      "keepOne": "Keep at least one folder",
+      "placeholder": "/path/to/folder or ~/folder",
+      "add": "Add folder",
+      "forbidden": "Only a device with admin rights can change the folders."
     },
     "language": "Language",
     "languages": {

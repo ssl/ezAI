@@ -4,6 +4,7 @@ import { agentsModule } from './agents.ts';
 import { browserModule } from './browser.ts';
 import { auditModule, settingsModule, storeModule } from './core-modules.ts';
 import { filesModule } from './files.ts';
+import { foldersModule } from './folders.ts';
 import { mcpModule } from './mcp.ts';
 import { memoryModule } from './memory.ts';
 import { modelsModule } from './models.ts';
@@ -33,6 +34,7 @@ export const MODULES: Module[] = [
   sessionsModule,
   themesModule,
   filesModule,
+  foldersModule,
   modelsModule,
   usageModule,
   tasksModule,

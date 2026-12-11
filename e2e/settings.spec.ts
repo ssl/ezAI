@@ -1,5 +1,7 @@
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { daemonRequest, login } from './helpers.ts';
+import { choose, daemonRequest, e2eInfo, login, setFolder } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -56,4 +58,53 @@ test('settings: start at login, and the desktop app with it only while that is o
   await expect(section.locator('[data-part="startup-state"]')).toHaveText('Not installed');
   await expect(desktop).toBeDisabled();
   await daemonRequest('startup.set', { openDesktop: false });
+});
+
+test('settings: folders are added, made the default and removed; a missing default is created from Settings', async ({ page }) => {
+  const { work } = e2eInfo();
+  const extra = join(work, 'e2e-folders');
+  const gone = join(work, 'e2e-gone');
+  mkdirSync(extra, { recursive: true });
+  mkdirSync(gone, { recursive: true });
+  try {
+    await page.goto('/#/settings');
+    const section = page.locator('[data-part="page-section"][data-section="folders"]');
+    const rows = section.locator('[data-part="folder-row"]');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('[data-part="folder-default"]')).toBeVisible();
+    // the only folder cannot go
+    await expect(rows.first().locator('[data-part="folder-remove"]')).toBeDisabled();
+
+    await section.locator('[data-part="folder-input"]').fill('not/a/full/path');
+    await section.locator('[data-part="folder-add"]').click();
+    await expect(section.locator('[data-part="page-error"]')).toContainText('not a full path');
+    await section.locator('[data-part="folder-input"]').fill(extra);
+    await section.locator('[data-part="folder-input"]').press('Enter');
+    await expect(rows).toHaveCount(2);
+    await expect(section.locator('[data-part="folder-input"]')).toHaveValue('');
+    await section.locator(`[data-part="folder-row"][data-path="${extra}"] [data-part="folder-make-default"]`).click();
+    await expect(rows.first()).toHaveAttribute('data-path', extra);
+    await section.locator(`[data-part="folder-row"][data-path="${extra}"] [data-part="folder-remove"]`).click();
+    await expect(rows).toHaveCount(1);
+
+    // a default folder that is gone: New says so and links here, where it can be made again
+    await daemonRequest('folders.set', { roots: [gone, work] });
+    rmSync(gone, { recursive: true });
+    await page.goto('/#/new');
+    await choose(page, 'ns-profile', 'personal');
+    await setFolder(page, gone);
+    await page.locator('[data-part="ns-prompt"]').fill('hi');
+    await page.locator('[data-part="ns-submit"]').click();
+    await expect(page.locator('[data-part="ns-error"]')).toContainText('does not exist');
+    await page.locator('[data-part="ns-folders-link"]').click();
+    const missing = section.locator(`[data-part="folder-row"][data-path="${gone}"]`);
+    await expect(missing).toHaveAttribute('data-missing', 'true');
+    await missing.locator('[data-part="folder-create"]').click();
+    await expect(missing).toHaveAttribute('data-missing', 'false');
+    expect(existsSync(gone)).toBe(true);
+  } finally {
+    await daemonRequest('folders.set', { roots: [work] });
+    rmSync(extra, { recursive: true, force: true });
+    rmSync(gone, { recursive: true, force: true });
+  }
 });

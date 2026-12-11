@@ -282,6 +282,52 @@ button.ez-select[aria-expanded="true"] {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* the folders ezAI may open, the default first */
+[data-part="folder-list"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-part="folder-row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ez-s2) var(--ez-s4);
+  min-height: 48px;
+  padding: var(--ez-s2) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="folder-text"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ez-s1) var(--ez-s3);
+  min-width: 0;
+}
+[data-part="folder-path"] {
+  overflow-wrap: anywhere;
+}
+[data-part="folder-default"] {
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+}
+[data-part="folder-missing"] {
+  font-size: var(--ez-fs-xs);
+}
+[data-part="folder-actions"],
+[data-part="folder-add-row"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ez-s2);
+}
+[data-part="folder-add-row"] {
+  padding-top: var(--ez-s3);
+}
+[data-part="folder-add-row"] .ez-input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
 @media (max-width: 480px) {
   [data-part="settings-row"] {
     flex-wrap: wrap;

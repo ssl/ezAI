@@ -666,6 +666,15 @@ export interface StartupStatus {
   /** Open the desktop app once when ezAI started at login. */
   openDesktop: boolean;
 }
+/** One of the folders ezAI may open (`fileRoots`), as `folders.get` lists them; the first is where a new session starts. */
+export interface FolderRoot {
+  /** As stored: absolute, or starting with `~/`. */
+  path: string;
+  /** Absolute, `~` expanded. */
+  abs: string;
+  /** It is a folder that exists now. */
+  exists: boolean;
+}
 export interface Settings {
   language: 'nl' | 'en';
   theme: string;
