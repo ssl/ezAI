@@ -699,6 +699,19 @@ button.ez-select[aria-expanded="true"] {
 [data-part="api-key-replace"] p:empty {
   display: none;
 }
+/* the code engine of a local or custom server, and what its last test found */
+[data-part="api-code"] {
+  display: grid;
+  gap: var(--ez-s2);
+}
+[data-part="api-code"] p,
+[data-part="api-code-found"] {
+  margin: 0;
+}
+[data-part="api-code"] p:empty,
+[data-part="api-code-found"]:empty {
+  display: none;
+}
 [data-part="api-models"]:empty {
   display: none;
 }

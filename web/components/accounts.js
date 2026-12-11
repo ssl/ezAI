@@ -7,7 +7,7 @@ import { errText } from '../core/errors.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
-import { apiChoiceFields } from './profile-editor.js';
+import { apiChoiceFields, codeEngineField } from './profile-editor.js';
 
 /** @type {ProfileType[]} */
 const TYPES = ['claude', 'chatgpt', 'google', 'ollama', 'api'];
@@ -534,13 +534,21 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         });
     const models = h('p', { class: 'ez-faint', 'data-part': 'api-models', 'aria-live': 'polite' });
     const choices = apiChoiceFields((k) => `acc-api-${k}`, {}, preset.thinkingSwitch);
-    // only Chat Completions carries the thinking switch
-    protocol?.addEventListener('change', () => choices.showThinking(protocol.value === 'openai'));
+    // which engine runs code is tested on a server that copies OpenAI's API, and only there
+    const engine = preset.codeChoice ? codeEngineField((k) => `acc-api-${k}`, 'auto', true) : null;
+    const engineField = engine ? field(t('accounts.api.codeEngine'), engine.select, { hint: t('accounts.api.codeEngineHint') }) : null;
+    // only Chat Completions carries the thinking switch, and only an OpenAI base URL leads to both code APIs
+    protocol?.addEventListener('change', () => {
+      choices.showThinking(protocol.value === 'openai');
+      if (engineField) engineField.hidden = protocol.value !== 'openai';
+      if (engine) engine.found.textContent = '';
+    });
     const advanced = h(
       'details',
       { 'data-part': 'api-advanced' },
       h('summary', {}, t('accounts.api.advanced')),
       codeBaseUrl ? field(t('accounts.api.codeBaseUrl'), codeBaseUrl) : null,
+      engineField,
       ...choices.nodes,
     );
 
@@ -558,6 +566,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
       }
       const code = codeBaseUrl?.value.trim();
       const { images, thinking } = choices.value();
+      const codeProtocol = engine && !engineField?.hidden ? engine.value() : undefined;
       return {
         preset: preset.id,
         baseUrl: url,
@@ -566,6 +575,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         ...(k ? { key: k } : {}),
         ...(images !== null ? { images } : {}),
         ...(thinking === false ? { thinking } : {}),
+        ...(codeProtocol ? { codeProtocol } : {}),
       };
     };
     const probe = h(
@@ -577,8 +587,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         onclick: async () => {
           let body;
           try {
-            // the probe only lists models
-            const { images: _images, thinking: _thinking, ...rest } = settings();
+            // the probe lists models and tests the code engine itself
+            const { images: _images, thinking: _thinking, codeProtocol: _codeProtocol, ...rest } = settings();
             body = rest;
           } catch (e) {
             return say(/** @type {Error} */ (e).message, true);
@@ -600,6 +610,8 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
                     list: `${ids.slice(0, PROBE_SHOWN).join(', ')}${ids.length > PROBE_SHOWN ? ', …' : ''}`,
                   })
                 : t('accounts.api.noModels');
+            if (engine && r.code) engine.show(r.code);
+            else if (engine) engine.found.textContent = '';
           } catch (e) {
             if (gen !== generation) return;
             models.className = 'ez-error';
@@ -651,6 +663,7 @@ export function accountsPanel(ctx, { addInHeader = false } = {}) {
         : note(t('accounts.api.noKeyNeeded')),
       advanced,
       models,
+      engine?.found ?? null,
     ].filter((n) => n !== null);
   }
 

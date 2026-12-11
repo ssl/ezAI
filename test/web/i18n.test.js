@@ -110,6 +110,7 @@ const DYNAMIC = [
   'accounts.namePlaceholder.', // ProfileType
   'accounts.confirmRemove.', // ProfileType
   'accounts.api.protocols.', // ApiProtocol
+  'accounts.api.codeEngines.', // profile-editor.js: codeEngineField, 'auto' | ApiProtocol | 'none'
   ...['installed', 'notInstalled', 'running', 'notRunning'].map((state) => `accounts.${state}`), // accounts.js: statusKey()
   'routines.presets.',
   'routines.modes.', // PermissionMode

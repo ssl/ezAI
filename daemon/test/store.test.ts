@@ -281,3 +281,17 @@ test('every query of a page goes through an index, none scans or sorts the table
     assert.doesNotMatch(plan, /TEMP B-TREE|\bSCAN\b/, `${sql}: ${plan}`);
   }
 });
+
+test('forgetEngine: code sessions of the account lose their conversation id and context, and keep their place', () => {
+  const store = newStore();
+  const old = '2026-01-01T00:00:00.000Z';
+  const ctx = { used: 10, window: 100 };
+  store.insert({ ...session('code'), sdkSessionId: 'thread-1', context: ctx, updatedAt: old });
+  store.insert({ ...session('fresh'), updatedAt: old });
+  store.insert({ ...session('chat'), kind: 'chat', sdkSessionId: 'chat-1', context: ctx });
+  store.insert({ ...session('other'), profileId: 'q', sdkSessionId: 'thread-2' });
+  assert.deepEqual(store.forgetEngine('p'), ['code']);
+  assert.deepEqual([store.get('code')?.sdkSessionId, store.get('code')?.context, store.get('code')?.updatedAt], [null, null, old]);
+  assert.equal(store.get('chat')?.sdkSessionId, 'chat-1');
+  assert.equal(store.get('other')?.sdkSessionId, 'thread-2');
+});

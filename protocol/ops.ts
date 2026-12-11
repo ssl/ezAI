@@ -2,6 +2,7 @@
 import type {
   Agent,
   AgentJob,
+  ApiCodeCheck,
   ApiPreset,
   ApiProbeResult,
   AuditEntry,
@@ -136,6 +137,8 @@ export interface OpResults {
   'profiles.models': ModelOption[];
   /** Lists the provider's models with the given settings; saves nothing. */
   'profiles.probeApi': ApiProbeResult;
+  /** Which code engine an API account's server can carry; null when it lists no model to test with. Saves nothing. */
+  'profiles.checkCode': ApiCodeCheck | null;
   'profiles.providers': ProviderStatus[];
   'profiles.refreshLimits': ProfileLimits;
   'profiles.remove': Empty;

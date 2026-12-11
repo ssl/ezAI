@@ -118,6 +118,7 @@
       "no_tools": "Dit model kan geen tools gebruiken",
       "context_small": "Contextvenster te klein voor code: {window} van {need} tokens",
       "no_chat_client": "{provider} heeft geen chat zonder tools; gebruik Code",
+      "no_code_api": "Deze server biedt geen API die een code-engine kan gebruiken; gebruik Chat",
       "no_code_client": "Code heeft de Responses-API nodig en die biedt deze aanbieder niet; gebruik Chat"
     }
   },
@@ -490,7 +491,7 @@
       "chatgpt": "Via de Codex CLI",
       "google": "Via de Antigravity CLI",
       "ollama": "Modellen op deze Mac",
-      "api": "Je eigen API-sleutel, betalen per token"
+      "api": "Je eigen API-sleutel, of een eigen modelserver"
     },
     "client": {
       "claude": "Claude Code",
@@ -534,12 +535,13 @@
     "noLimitApi": "Betalen per token",
     "payShort": "Per token",
     "apiReady": "betalen per token",
+    "apiLocal": "lokaal",
     "noKey": "geen API-sleutel",
     "api": {
       "preset": "API-aanbieder",
       "baseUrl": "Basis-URL",
       "protocol": "Protocol",
-      "protocolHint": "Het formaat dat je server spreekt, niet wie het model maakt. Codesessies lopen met Codex op OpenAI-compatibele servers en met Claude Code op Anthropic-compatibele, altijd tegen deze server.",
+      "protocolHint": "Het formaat dat je server spreekt, niet wie het model maakt. Codesessies lopen met Claude Code op Anthropic-compatibele servers; op OpenAI-compatibele zoekt Testen en modellen ophalen uit of Codex of Claude Code werkt. Altijd tegen deze server.",
       "protocols": {
         "anthropic": "Anthropic-compatibel (Messages API)",
         "openai": "OpenAI-compatibel (Chat Completions, Responses)"
@@ -567,6 +569,19 @@
       "thinkingOn": "Zoals het model doet",
       "thinkingOff": "Uit",
       "thinkingHint": "Uit vraagt de server om niet na te denken (enable_thinking: false, voor Qwen en gelijkaardige modellen). Alleen voor chatsessies",
+      "codeEngine": "Codesessies",
+      "codeEngineHint": "Welke API van deze server de code-engine gebruikt. Codex heeft de Responses-API nodig, Claude Code de Anthropic Messages-API; de test probeert beide.",
+      "codeEngines": {
+        "auto": "Testen bij toevoegen",
+        "openai": "Codex (Responses-API)",
+        "anthropic": "Claude Code (Messages-API)",
+        "none": "Geen, alleen chat"
+      },
+      "codeTest": "Opnieuw testen",
+      "codeTesting": "Testen welke code-engine werkt…",
+      "codeFound": "Chat via Chat Completions · code via {engine}",
+      "codeNone": "Chat via Chat Completions · geen codesessies: de server antwoordt Codex noch Claude Code ({detail})",
+      "codeNoModel": "De server noemt geen model om mee te testen.",
       "keyStored": "Sleutel bewaard",
       "keyNone": "Geen sleutel",
       "keyOptionalState": "Geen sleutel opgeslagen; deze aanbieder werkt ook zonder",

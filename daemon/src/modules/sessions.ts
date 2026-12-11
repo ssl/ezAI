@@ -2,7 +2,7 @@
 import type { App, Module } from '../core/app.ts';
 import { errText } from '../lib/errors.ts';
 import { registerClaudeCodeOps } from './sessions/claude-code-ops.ts';
-import { createSessionsContext } from './sessions/context.ts';
+import { createSessionsContext, emitUpdated } from './sessions/context.ts';
 import { wireSessionHosts } from './sessions/hosts.ts';
 import { registerSessionOps } from './sessions/ops.ts';
 import { createSessionsService } from './sessions/service.ts';
@@ -39,6 +39,10 @@ export const sessionsModule: Module = {
     // a changed or removed account: drop idle processes that still hold the old token
     app.bus.on('profile.credentials', (profileId: string) => {
       for (const [sid, ctl] of [...ctx.procs]) if (!ctx.lives.has(sid) && ctx.store.get(sid)?.profileId === profileId) ctl.close();
+    });
+    // Codex cannot read Claude Code's conversation, nor the other way round: the next turn carries the history as text
+    app.bus.on('profile.engine', (profileId: string) => {
+      for (const sid of ctx.store.forgetEngine(profileId)) emitUpdated(ctx, sid);
     });
   },
 };

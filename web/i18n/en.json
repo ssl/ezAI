@@ -118,6 +118,7 @@
       "no_tools": "This model can't use tools",
       "context_small": "Context window too small for code: {window} of {need} tokens",
       "no_chat_client": "{provider} has no chat without tools; use Code",
+      "no_code_api": "This server offers no API a code engine can use; use Chat",
       "no_code_client": "Code needs the Responses API, which this provider does not offer; use Chat"
     }
   },
@@ -490,7 +491,7 @@
       "chatgpt": "Through the Codex CLI",
       "google": "Through the Antigravity CLI",
       "ollama": "Models on this Mac",
-      "api": "Your own API key, pay per token"
+      "api": "Your own API key, or a model server of your own"
     },
     "client": {
       "claude": "Claude Code",
@@ -534,12 +535,13 @@
     "noLimitApi": "Pay per token",
     "payShort": "Per token",
     "apiReady": "pay per token",
+    "apiLocal": "local",
     "noKey": "no API key",
     "api": {
       "preset": "API provider",
       "baseUrl": "Base URL",
       "protocol": "Protocol",
-      "protocolHint": "The format your server speaks, not who makes the model. Code sessions run with Codex on OpenAI-compatible servers and with Claude Code on Anthropic-compatible ones, always against this server.",
+      "protocolHint": "The format your server speaks, not who makes the model. Code sessions run with Claude Code on Anthropic-compatible servers; on OpenAI-compatible ones, Test and fetch models finds out whether Codex or Claude Code works. Always against this server.",
       "protocols": {
         "anthropic": "Anthropic-compatible (Messages API)",
         "openai": "OpenAI-compatible (Chat Completions, Responses)"
@@ -567,6 +569,19 @@
       "thinkingOn": "As the model does",
       "thinkingOff": "Off",
       "thinkingHint": "Off asks the server for no thinking (enable_thinking: false, for Qwen and similar models). Chat sessions only",
+      "codeEngine": "Code sessions",
+      "codeEngineHint": "Which API of this server the code engine uses. Codex needs the Responses API, Claude Code the Anthropic Messages API; the test tries both.",
+      "codeEngines": {
+        "auto": "Test when adding",
+        "openai": "Codex (Responses API)",
+        "anthropic": "Claude Code (Messages API)",
+        "none": "None, chat only"
+      },
+      "codeTest": "Test again",
+      "codeTesting": "Testing which code engine works…",
+      "codeFound": "Chat via Chat Completions · code via {engine}",
+      "codeNone": "Chat via Chat Completions · no code sessions: the server answers neither Codex nor Claude Code ({detail})",
+      "codeNoModel": "The server lists no model to test with.",
       "keyStored": "Key stored",
       "keyNone": "No key",
       "keyOptionalState": "No key stored; this provider works without one",

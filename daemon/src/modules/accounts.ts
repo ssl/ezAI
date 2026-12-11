@@ -12,7 +12,7 @@ import type { RpcPeer } from '../lib/jsonrpc.ts';
 import { CODE_RE, SetupTokenFlow, TOKEN_RE } from '../lib/setup-token.ts';
 import { openAcp } from '../sessions/acp-runtime.ts';
 import { openCodex } from '../sessions/codex-runtime.ts';
-import { API_FIELDS, apiChoices, apiSettingsOf, cleanModels, MODELS_SCHEMA } from './profiles/api.ts';
+import { API_FIELDS, apiChoices, apiSettingsOf, cleanModels, MODELS_SCHEMA, withTestedCode } from './profiles/api.ts';
 import { baseEnv, toPublic } from './profiles.ts';
 
 const FLOW_TTL_MS = 10 * 60_000;
@@ -267,8 +267,9 @@ export const accountsModule: Module = {
         if (!p.label.trim()) throw new ProtoErr('bad_request', 'a name is required');
         const key = p.key?.trim() || null;
         if (presetOf(p.preset).needsKey && !key) throw new ProtoErr('bad_request', 'an API key is required');
-        const settings = resolveApiSettings(p, key !== null);
-        const choices = apiChoices(settings, p);
+        const given = resolveApiSettings(p, key !== null);
+        const choices = apiChoices(given, p);
+        const settings = await withTestedCode(p, given, key);
         const id = slugId(p.label, new Set(app.config.profiles.map((x) => x.id)));
         const models = cleanModels(p.models ?? []);
         const profile: ProfileConfig = {
@@ -307,7 +308,8 @@ export const accountsModule: Module = {
           await app.secrets.delete(ref);
         } else {
           // the same rule as at creation: a key never goes over plain http to another computer
-          resolveApiSettings(api, true);
+          const { codeProtocol: _engine, ...where } = api;
+          resolveApiSettings(where, true);
           await storeKey(ref, key);
         }
         if (profile.secretRef !== ref) {

@@ -23,6 +23,7 @@ type UnavailableReason = import('../../protocol/index.ts').UnavailableReason;
 type ApiPreset = import('../../protocol/index.ts').ApiPreset;
 type ApiPresetId = import('../../protocol/index.ts').ApiPresetId;
 type ApiProtocol = import('../../protocol/index.ts').ApiProtocol;
+type ApiCodeCheck = import('../../protocol/index.ts').ApiCodeCheck;
 type CodexWireApi = import('../../protocol/index.ts').CodexWireApi;
 type LimitWindow = import('../../protocol/index.ts').LimitWindow;
 type ProfileLimits = import('../../protocol/index.ts').ProfileLimits;

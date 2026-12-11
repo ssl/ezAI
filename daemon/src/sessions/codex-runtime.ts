@@ -100,6 +100,8 @@ function readTurn(v: unknown): CodexTurn | undefined {
 }
 
 /** Turn errors that mean "out of allowance" rather than "something broke". */
+/** vLLM's answer to a developer message on /v1/responses (0.19); Codex sends its instructions as one. */
+const ROLE_REFUSED = /unexpected message role/i;
 const LIMIT_ERRORS = new Set([
   'usageLimitExceeded',
   'rateLimitExceeded',
@@ -430,7 +432,9 @@ class CodexConnection implements AgentConnection {
         'unavailable',
         error.codexErrorInfo === 'unauthorized'
           ? 'Codex was refused (unauthorized): sign in again or check the API key under Accounts'
-          : message,
+          : ROLE_REFUSED.test(message)
+            ? `The model server refused Codex's instructions (${message.trim()}): its Responses API takes no developer messages. Under Accounts, Manage, test the code engine again to move code sessions to Claude Code, or use a chat session.`
+            : message,
       ),
     );
   }
