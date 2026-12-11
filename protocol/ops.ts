@@ -9,6 +9,7 @@ import type {
   Empty,
   FileEntry,
   FileReadResult,
+  FolderListing,
   FolderRoot,
   HelloResult,
   ImageData,
@@ -180,6 +181,7 @@ export interface OpResults {
   'folders.get': FolderRoot[];
   'folders.set': FolderRoot[];
   'folders.create': FolderRoot[];
+  'folders.browse': FolderListing;
   'startup.get': StartupStatus;
   'startup.set': StartupStatus;
 

@@ -142,6 +142,7 @@
       "keepOne": "Houd minstens één map",
       "placeholder": "/pad/naar/map of ~/map",
       "add": "Map toevoegen",
+      "browse": "Kiezen…",
       "forbidden": "Alleen een apparaat met beheerrechten kan de mappen wijzigen."
     },
     "language": "Taal",

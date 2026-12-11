@@ -7,6 +7,7 @@ import { pageError, pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
+import { openFolderPicker } from './folder-picker.js';
 
 /** @type {Pick<ThemeMeta, 'id' | 'name'>[]} */
 const FALLBACK_THEMES = [
@@ -257,12 +258,34 @@ export function settingsView(_params, outlet, ctx) {
     { class: 'ez-btn', type: 'button', 'data-part': 'folder-add', onclick: addFolder },
     t('settings.folders.add'),
   );
+  const folderBrowse = h(
+    'button',
+    {
+      class: 'ez-btn',
+      type: 'button',
+      'data-part': 'folder-browse',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      onclick: (/** @type {MouseEvent} */ e) =>
+        openFolderPicker(/** @type {HTMLElement} */ (e.currentTarget), {
+          client,
+          browse: true,
+          label: t('settings.folders.browse'),
+          value: folderInput.value.trim() || null,
+          onPick: (path) => {
+            folderInput.value = path;
+            addFolder();
+          },
+        }),
+    },
+    t('settings.folders.browse'),
+  );
   client
     .request('folders.get')
     .then(showFolders)
     .catch((/** @type {RequestError | null | undefined} */ e) => {
       if (!alive) return;
-      folderInput.disabled = folderAdd.disabled = true;
+      folderInput.disabled = folderAdd.disabled = folderBrowse.disabled = true;
       foldersList.replaceChildren(
         h(
           'li',
@@ -378,7 +401,7 @@ export function settingsView(_params, outlet, ctx) {
       'folders',
       t('settings.folders.lead'),
       foldersList,
-      h('div', { 'data-part': 'folder-add-row' }, folderInput, folderAdd),
+      h('div', { 'data-part': 'folder-add-row' }, folderInput, folderBrowse, folderAdd),
       foldersErr,
     ),
     section(

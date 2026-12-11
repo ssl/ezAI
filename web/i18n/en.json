@@ -142,6 +142,7 @@
       "keepOne": "Keep at least one folder",
       "placeholder": "/path/to/folder or ~/folder",
       "add": "Add folder",
+      "browse": "Choose…",
       "forbidden": "Only a device with admin rights can change the folders."
     },
     "language": "Language",

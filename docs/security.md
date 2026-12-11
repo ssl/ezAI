@@ -51,7 +51,7 @@ Every op declares a required scope (`admin`, `sessions`, `files`, `models`); `ad
 
 ## Filesystem
 
-* The `files` module and the cwd of sessions are limited to `fileRoots` (default `~/Projects`). Only a client with scope `admin` changes them (Settings › Folders, `folders.set`); it can add any folder that exists, so a device that should not widen them gets no admin token. Paths are canonicalised and symlinks pointing outside the roots are refused. Reads are capped at 5 MB.
+* The `files` module and the cwd of sessions are limited to `fileRoots` (default `~/Projects`). Only a client with scope `admin` changes them (Settings › Folders, `folders.set`); it can add any folder that exists, and to pick one `folders.browse` lists the names of the subfolders of any folder (never files or their contents), so a device that should not widen them gets no admin token. Paths are canonicalised and symlinks pointing outside the roots are refused. Reads are capped at 5 MB.
 * A session runs its tools as your user. It can do what your own shell can, which is why the main token must stay private.
 * The home dir (`~/.ezai`) is set to mode 700 at every start of the daemon, also when something else created it. The token file and the database are set to mode 600 at every start; `~/.ezai/config.json` is written with mode 600. The socket of a session host is created with mode 600.
 

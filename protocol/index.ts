@@ -675,6 +675,12 @@ export interface FolderRoot {
   /** It is a folder that exists now. */
   exists: boolean;
 }
+/** `folders.browse`: the subfolders of one folder anywhere on this computer, to pick a new folder from; no files. */
+export interface FolderListing {
+  /** Absolute and real. */
+  path: string;
+  dirs: Array<{ name: string; path: string }>;
+}
 export interface Settings {
   language: 'nl' | 'en';
   theme: string;

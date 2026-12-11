@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { choose, daemonRequest, e2eInfo, login, setFolder } from './helpers.ts';
@@ -106,5 +107,28 @@ test('settings: folders are added, made the default and removed; a missing defau
     await daemonRequest('folders.set', { roots: [work] });
     rmSync(extra, { recursive: true, force: true });
     rmSync(gone, { recursive: true, force: true });
+  }
+});
+
+test('settings: a folder is chosen by walking to it, also outside the current ones', async ({ page }) => {
+  const { work } = e2eInfo();
+  const outside = mkdtempSync(join(tmpdir(), 'ezai-e2e-pick-'));
+  mkdirSync(join(outside, 'picked'));
+  try {
+    await page.goto('/#/settings');
+    const section = page.locator('[data-part="page-section"][data-section="folders"]');
+    await section.locator('[data-part="folder-browse"]').click();
+    const picker = page.locator('[data-part="folder-picker"]');
+    await expect(picker).toBeVisible();
+    await picker.locator('[data-part="cwd-input"]').fill(outside);
+    await picker.locator('[data-part="cwd-up"]').click();
+    await picker.locator(`[data-part="choice-row"][data-value="${realpathSync(outside)}"]`).click();
+    await picker.locator(`[data-part="choice-row"][data-value="${join(realpathSync(outside), 'picked')}"]`).click();
+    await picker.locator('[data-part="cwd-use"]').click();
+    await expect(section.locator('[data-part="folder-row"]')).toHaveCount(2);
+    await expect(section.locator(`[data-part="folder-row"][data-path="${join(realpathSync(outside), 'picked')}"]`)).toBeVisible();
+  } finally {
+    await daemonRequest('folders.set', { roots: [work] });
+    rmSync(outside, { recursive: true, force: true });
   }
 });

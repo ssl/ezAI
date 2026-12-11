@@ -1,6 +1,7 @@
 // Settings › Folders: the list of fileRoots, checked, saved to config.json, and a missing default that says where to fix it.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
@@ -86,4 +87,29 @@ test('folders: an account keeps no extra folder outside them', async () => {
     (await c.request('folders.set', { roots: [one] })).map((f) => f.path),
     [one],
   );
+});
+
+test('folders.browse: the subfolders of any folder, without files or hidden ones', async () => {
+  const outside = join(td.home, 'outside');
+  mkdirSync(join(outside, 'b-dir'), { recursive: true });
+  mkdirSync(join(outside, 'a-dir'));
+  mkdirSync(join(outside, '.hidden'));
+  writeFileSync(join(outside, 'file.txt'), 'x');
+  symlinkSync(join(outside, 'a-dir'), join(outside, 'link-dir'));
+  await c.request('folders.set', { roots: [one] });
+
+  // outside every folder: picking a new one means looking beyond them
+  const listed = await c.request('folders.browse', { path: `${outside}/` });
+  assert.equal(listed.path, realpathSync(outside));
+  assert.deepEqual(
+    listed.dirs.map((d) => d.name),
+    ['a-dir', 'b-dir', 'link-dir'],
+  );
+  assert.equal(listed.dirs[0]?.path, join(realpathSync(outside), 'a-dir'));
+  assert.equal((await c.request('folders.browse', {})).path, realpathSync(homedir()));
+  assert.equal(await code('folders.browse', { path: join(outside, 'nope') }), 'not_found');
+  assert.equal(await code('folders.browse', { path: join(outside, 'file.txt') }), 'bad_request');
+  assert.equal(await code('folders.browse', { path: 'relative' }), 'bad_request');
+  // the files module still stops at the folders
+  assert.equal(await code('files.list', { path: outside }), 'forbidden');
 });
