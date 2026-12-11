@@ -16,6 +16,8 @@ npm run dev                        # the daemon from source, in the foreground
 
 Install with plain `npm ci`, not `--omit=dev`: TypeScript builds the CLI and Electron runs `ezai desktop`.
 
+`ezai start` (and the service it installs) runs the compiled daemon in `daemon/dist`, while the web app is always served from `web/`. After a change to the daemon, use `npm run dev`, or `npm run build` and restart ezAI. Otherwise the web app talks to an older daemon, and a new field or op seems to do nothing.
+
 ## Checks
 
 | Command | What it runs |
