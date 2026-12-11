@@ -1,9 +1,10 @@
 // Settings › Folders: the folders ezAI may open (`fileRoots`). They bound the files module, the folder a session runs in and an
 // account's extra folders (docs/security.md), so changing them needs scope admin. The first is where a new session starts.
 import { realpathSync, statSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
-import type { FolderRoot } from '../../../protocol/index.ts';
+import { mkdir, readdir, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import type { FolderListing, FolderRoot } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { expandHome, saveConfig } from '../core/config.ts';
@@ -11,6 +12,8 @@ import { errText } from '../lib/errors.ts';
 import { isWithin } from '../lib/paths.ts';
 
 const MAX_ROOTS = 50;
+/** A folder with more subfolders than this shows the first ones by name. */
+const MAX_LISTED = 2000;
 
 const isDir = (abs: string): boolean => {
   try {
@@ -97,6 +100,37 @@ export const foldersModule: Module = {
         app.config.fileRoots = next;
         saveConfig(app.config);
         return list();
+      },
+    });
+
+    // outside the folders on purpose: picking a new one means looking beyond them. Names of folders only, never files or what is
+    // in them, and only for admin, which can add any folder with folders.set anyway.
+    app.op('folders.browse', {
+      scope: 'admin',
+      params: S.obj({ path: S.optStr({ minLength: 1, maxLength: 4096 }) }),
+      handler: async ({ path }: { path?: string }): Promise<FolderListing> => {
+        const start = path ? cleanPath(path) : homedir();
+        let real: string;
+        try {
+          real = await realpath(absRoot(start));
+        } catch {
+          throw new ProtoErr('not_found', `${start} does not exist`);
+        }
+        if (!isDir(real)) throw new ProtoErr('bad_request', `${start} is not a folder`);
+        let entries: import('node:fs').Dirent[];
+        try {
+          entries = await readdir(real, { withFileTypes: true });
+        } catch {
+          throw new ProtoErr('forbidden', `${start} cannot be read`);
+        }
+        const dirs = entries
+          // a link to a folder counts as one; hidden folders (.git, .cache) are left out
+          .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isDir(join(real, e.name)))))
+          .map((e) => e.name)
+          .sort((a, b) => a.localeCompare(b))
+          .slice(0, MAX_LISTED)
+          .map((name) => ({ name, path: join(real, name) }));
+        return { path: real, dirs };
       },
     });
 
