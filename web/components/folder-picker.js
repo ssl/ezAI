@@ -1,4 +1,5 @@
-// Folder picker for a new session: walk the folders ezAI may use, or type a path.
+// Folder picker: walk the folders ezAI may use (a new session, a skill import), or with `browse` any folder of this computer
+// (Settings › Folders, to add one); or type a path.
 
 import { claimPopover, placePopover, releasePopover } from '../core/choice-menu.js';
 import { errText } from '../core/errors.js';
@@ -9,11 +10,22 @@ import { h, icon, t } from '../core/ui.js';
 const parentOf = (p) => p.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/';
 
 /**
- * @param {HTMLElement} anchor
- * @param {{ client: Client, value?: string | null, onPick: (path: string) => void }} options `value` is the folder to open on
+ * @param {Client} client
+ * @param {string} path
+ * @returns {Promise<Array<{ name: string, path: string }>>}
  */
-export function openFolderPicker(anchor, { client, value, onPick }) {
-  const menu = h('div', { class: 'ez-popover', 'data-part': 'folder-picker', role: 'dialog', 'aria-label': t('newSession.cwd') });
+const insideRoots = async (client, path) =>
+  (await client.request('files.list', { path, showHidden: false })).filter((e) => e.type === 'dir' || e.isDir === true);
+
+/**
+ * @param {HTMLElement} anchor
+ * @param {{ client: Client, value?: string | null, onPick: (path: string) => void, browse?: boolean, label?: string }} options
+ *   `value` is the folder to open on; `browse` walks every folder (folders.browse, admin) and starts in the home folder
+ */
+export function openFolderPicker(anchor, { client, value, onPick, browse = false, label = t('newSession.cwd') }) {
+  /** @type {(path: string) => Promise<Array<{ name: string, path: string }>>} */
+  const subfolders = browse ? async (path) => (await client.request('folders.browse', { path })).dirs : (path) => insideRoots(client, path);
+  const menu = h('div', { class: 'ez-popover', 'data-part': 'folder-picker', role: 'dialog', 'aria-label': label });
   const input = h('input', {
     class: 'ez-input',
     type: 'text',
@@ -60,9 +72,8 @@ export function openFolderPicker(anchor, { client, value, onPick }) {
     // the row that was clicked goes away with the old list
     const within = list.contains(document.activeElement);
     try {
-      const entries = await client.request('files.list', { path, showHidden: false });
+      const dirs = await subfolders(path);
       if (!alive || mine !== step) return; // a slower answer for an earlier folder
-      const dirs = entries.filter((e) => e.type === 'dir' || e.isDir === true);
       list.replaceChildren(
         ...(dirs.length
           ? dirs.map((d) =>
@@ -122,13 +133,14 @@ export function openFolderPicker(anchor, { client, value, onPick }) {
   placePopover(menu, anchor, 360);
   input.focus();
   (async () => {
-    /** @type {string[]} */
-    let roots = [];
+    /** @type {string | undefined} */
+    let first;
     try {
-      roots = await client.request('files.roots');
+      // browsing starts in the home folder, which the daemon picks when no path is given
+      first = browse ? (await client.request('folders.browse', {})).path : (await client.request('files.roots'))[0];
     } catch {}
     if (!alive || typed || value) return; // the user already typed a path while the roots loaded
-    if (roots[0]) go(roots[0]);
+    if (first) go(first);
   })();
   if (value) go(value); // a known folder is there at once, so nothing changes under a typing hand
 }

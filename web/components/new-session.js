@@ -153,6 +153,13 @@ export function newSessionView(_params, outlet, ctx) {
   });
   prompt.value = readMessageDraft('new');
   const err = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'ns-error' });
+  /** A missing session folder links to Settings, where it can be created or another one added. @param {unknown} ex */
+  const showError = (ex) => {
+    const reason = /** @type {{ details?: { reason?: string } }} */ (ex)?.details?.reason;
+    err.replaceChildren(errText(ex));
+    if (reason === 'no_folder')
+      err.append(' ', h('a', { href: '#/settings', 'data-part': 'ns-folders-link' }, t('newSession.openFolders')));
+  };
   const submit = h(
     'button',
     {
@@ -351,7 +358,7 @@ export function newSessionView(_params, outlet, ctx) {
       writeMessageDraft('new', '');
       navigate(`/s/${encodeURIComponent(s.id)}`);
     } catch (ex) {
-      err.textContent = errText(ex);
+      showError(ex);
       extras.restoreImages(sent);
       busy = false;
       syncSubmit();

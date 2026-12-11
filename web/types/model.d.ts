@@ -20,6 +20,7 @@ type ProviderStatus = import('../../protocol/index.ts').ProviderStatus;
 type ModelOption = import('../../protocol/index.ts').ModelOption;
 type KindAvailability = import('../../protocol/index.ts').KindAvailability;
 type UnavailableReason = import('../../protocol/index.ts').UnavailableReason;
+type FolderRoot = import('../../protocol/index.ts').FolderRoot;
 type ApiPreset = import('../../protocol/index.ts').ApiPreset;
 type ApiPresetId = import('../../protocol/index.ts').ApiPresetId;
 type ApiProtocol = import('../../protocol/index.ts').ApiProtocol;

@@ -89,6 +89,7 @@
     "promptRequired": "Vul eerst een opdracht in.",
     "start": "Starten",
     "noToken": "Dit profiel is niet aangemeld. Meld het aan onder Accounts.",
+    "openFolders": "Mappen in Instellingen",
     "effort": "Inspanning",
     "efforts": {
       "default": "Standaard",
@@ -128,7 +129,22 @@
       "about": "Deze installatie",
       "audit": "Auditlog",
       "appearance": "Weergave",
-      "startup": "Opstarten"
+      "startup": "Opstarten",
+      "folders": "Mappen"
+    },
+    "folders": {
+      "lead": "De mappen die ezAI mag openen: sessies draaien erin en de bestandsbrowser toont ze. Een nieuwe sessie begint in de eerste.",
+      "default": "standaard",
+      "missing": "bestaat niet",
+      "create": "Aanmaken",
+      "makeDefault": "Standaard maken",
+      "remove": "Verwijderen",
+      "removeNamed": "{path} verwijderen",
+      "keepOne": "Houd minstens één map",
+      "placeholder": "/pad/naar/map of ~/map",
+      "add": "Map toevoegen",
+      "browse": "Kiezen…",
+      "forbidden": "Alleen een apparaat met beheerrechten kan de mappen wijzigen."
     },
     "language": "Taal",
     "languages": {

@@ -1,4 +1,4 @@
-// Route /settings: appearance, starting at login, this installation, and the log of changes.
+// Route /settings: appearance, the folders ezAI may open, starting at login, this installation, and the log of changes.
 
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
@@ -7,6 +7,7 @@ import { pageError, pageShell } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
+import { openFolderPicker } from './folder-picker.js';
 
 /** @type {Pick<ThemeMeta, 'id' | 'name'>[]} */
 const FALLBACK_THEMES = [
@@ -152,6 +153,148 @@ export function settingsView(_params, outlet, ctx) {
       });
   loadStartup();
 
+  // folders: fileRoots, the first is where a new session starts
+  const foldersList = h('ul', { 'data-part': 'folder-list' }, h('li', { class: 'ez-faint' }, t('common.loading')));
+  const foldersErr = pageError();
+  /** @type {FolderRoot[]} */
+  let folders = [];
+  /** @param {Promise<FolderRoot[]>} req */
+  const applyFolders = async (req) => {
+    foldersErr.textContent = '';
+    try {
+      showFolders(await req);
+      return true;
+    } catch (e) {
+      if (alive) foldersErr.textContent = errText(e);
+      return false;
+    }
+  };
+  /** @param {string[]} roots */
+  const setFolders = (roots) => applyFolders(client.request('folders.set', { roots }));
+  /** @param {FolderRoot[]} list */
+  const showFolders = (list) => {
+    if (!alive) return;
+    folders = list;
+    const paths = list.map((f) => f.path);
+    foldersList.replaceChildren(
+      ...list.map((f, i) =>
+        h(
+          'li',
+          { 'data-part': 'folder-row', 'data-path': f.path, 'data-missing': String(!f.exists) },
+          h(
+            'div',
+            { 'data-part': 'folder-text' },
+            h('span', { class: 'ez-mono', 'data-part': 'folder-path', title: f.abs }, f.path),
+            i === 0 ? h('span', { 'data-part': 'folder-default' }, t('settings.folders.default')) : null,
+            f.exists ? null : h('span', { class: 'ez-error', 'data-part': 'folder-missing' }, t('settings.folders.missing')),
+          ),
+          h(
+            'div',
+            { 'data-part': 'folder-actions' },
+            f.exists
+              ? null
+              : h(
+                  'button',
+                  {
+                    class: 'ez-btn',
+                    type: 'button',
+                    'data-part': 'folder-create',
+                    onclick: () => applyFolders(client.request('folders.create', { path: f.path })),
+                  },
+                  t('settings.folders.create'),
+                ),
+            i === 0
+              ? null
+              : h(
+                  'button',
+                  {
+                    class: 'ez-btn',
+                    type: 'button',
+                    'data-part': 'folder-make-default',
+                    onclick: () => setFolders([f.path, ...paths.filter((p) => p !== f.path)]),
+                  },
+                  t('settings.folders.makeDefault'),
+                ),
+            h(
+              'button',
+              {
+                class: 'ez-btn',
+                type: 'button',
+                'data-part': 'folder-remove',
+                'aria-label': t('settings.folders.removeNamed', { path: f.path }),
+                disabled: list.length < 2,
+                title: list.length < 2 ? t('settings.folders.keepOne') : '',
+                onclick: () => setFolders(paths.filter((p) => p !== f.path)),
+              },
+              t('settings.folders.remove'),
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+  const folderInput = h('input', {
+    class: 'ez-input',
+    id: 'set-folder-add',
+    'data-part': 'folder-input',
+    placeholder: t('settings.folders.placeholder'),
+    spellcheck: 'false',
+    autocomplete: 'off',
+    maxlength: '4096',
+  });
+  const addFolder = async () => {
+    const path = folderInput.value.trim();
+    if (!path) return folderInput.focus();
+    if (await setFolders([...folders.map((f) => f.path), path])) folderInput.value = '';
+  };
+  folderInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addFolder();
+    }
+  });
+  const folderAdd = h(
+    'button',
+    { class: 'ez-btn', type: 'button', 'data-part': 'folder-add', onclick: addFolder },
+    t('settings.folders.add'),
+  );
+  const folderBrowse = h(
+    'button',
+    {
+      class: 'ez-btn',
+      type: 'button',
+      'data-part': 'folder-browse',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      onclick: (/** @type {MouseEvent} */ e) =>
+        openFolderPicker(/** @type {HTMLElement} */ (e.currentTarget), {
+          client,
+          browse: true,
+          label: t('settings.folders.browse'),
+          value: folderInput.value.trim() || null,
+          onPick: (path) => {
+            folderInput.value = path;
+            addFolder();
+          },
+        }),
+    },
+    t('settings.folders.browse'),
+  );
+  client
+    .request('folders.get')
+    .then(showFolders)
+    .catch((/** @type {RequestError | null | undefined} */ e) => {
+      if (!alive) return;
+      folderInput.disabled = folderAdd.disabled = folderBrowse.disabled = true;
+      foldersList.replaceChildren(
+        h(
+          'li',
+          { class: e?.code === 'forbidden' ? 'ez-faint' : 'ez-error' },
+          e?.code === 'forbidden' ? t('settings.folders.forbidden') : errText(e),
+        ),
+      );
+    });
+
   // about
   const aboutVer = h('span', { 'data-part': 'about-version' }, '…');
   client
@@ -254,6 +397,13 @@ export function settingsView(_params, outlet, ctx) {
   outlet.append(page);
   page.append(
     section('appearance', genOk, row(t('settings.language'), 'set-lang', langSel), row(t('settings.theme'), 'set-theme', themeSel), genErr),
+    section(
+      'folders',
+      t('settings.folders.lead'),
+      foldersList,
+      h('div', { 'data-part': 'folder-add-row' }, folderInput, folderBrowse, folderAdd),
+      foldersErr,
+    ),
     section(
       'startup',
       startState,
