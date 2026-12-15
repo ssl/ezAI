@@ -379,3 +379,18 @@ test('after a first attach that failed, a reconnect attaches again at once', asy
   await expect.poll(starts).toBe(2);
   expect(await calls(page, 'tabs')).toEqual([]);
 });
+
+test('with its own window frame, a toast over the header takes the click instead of moving the window', async ({ page }) => {
+  await startSession(page, 'toast over header');
+  await page.evaluate(() => {
+    document.documentElement.dataset.chrome = 'own';
+  });
+  await addToast(page);
+  const region = (sel: string) =>
+    page
+      .locator(sel)
+      .first()
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region'));
+  expect(await region('[data-part="header"]')).toBe('drag');
+  expect(await region('[data-part="toast"]')).toBe('no-drag');
+});

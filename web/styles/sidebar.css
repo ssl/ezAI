@@ -597,3 +597,7 @@ button[data-part="new-session"] .ez-icon {
   :is([data-part="topbar"] > *, [data-part="header"] :is(button, a, input, select, [role="button"], [data-part="header-actions"])) {
   -webkit-app-region: no-drag;
 }
+/* what floats over the header (toasts, menus, the lightbox, dialogs) takes clicks there instead of moving the window */
+[data-chrome="own"] :is([data-part="toast"], .ez-popover, [data-part="lightbox"], dialog) {
+  -webkit-app-region: no-drag;
+}
