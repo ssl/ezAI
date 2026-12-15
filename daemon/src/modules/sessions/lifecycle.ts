@@ -1,8 +1,9 @@
 import type { ImageData, MessagePart, SessionInfo, SessionMessage } from '../../../../protocol/index.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { MAX_INPUT } from '../../host/protocol.ts';
+import { errText } from '../../lib/errors.ts';
 import { chatEngineOf, engineOf } from '../../lib/providers.ts';
-import type { TurnInput } from '../../sessions/runtime.ts';
+import { RESUME_REJECTED, type TurnInput, type TurnSink } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { primePrompt } from '../../sessions/transfer.ts';
 import { getSettings } from '../core-modules.ts';
@@ -41,7 +42,7 @@ async function refuseImages(ctx: SessionsCtx, row: Pick<SessionRow, 'profileId' 
 }
 
 /** Claude Code sessions and Claude chats keep their own transcript; when they have none yet (moved from elsewhere) the history goes up front. */
-function ownsTranscript(ctx: SessionsCtx, row: Pick<SessionRow, 'profileId' | 'kind'>): boolean {
+export function ownsTranscript(ctx: SessionsCtx, row: Pick<SessionRow, 'profileId' | 'kind'>): boolean {
   const p = ctx.profiles.get(row.profileId);
   return row.kind === 'code' ? engineOf(p) === 'claude-code' : chatEngineOf(p) === 'claude-sdk';
 }
@@ -69,6 +70,13 @@ function startTurn(
 ): void {
   const { app, store, profiles } = ctx;
   const { live, sink, finish } = beginTurn(ctx, id, opts);
+  /** The fork of an earlier `sessions.undoTo` is taken once Claude Code answers on it; until then it stays for the next turn. */
+  let fork: ReturnType<typeof store.fork> = null;
+  const taken = () => {
+    if (!fork) return;
+    fork = null;
+    store.setFork(id, null);
+  };
   void (async () => {
     try {
       const cur = mustGet(ctx, id);
@@ -84,6 +92,7 @@ function startTurn(
       if (skills) profiles.syncSkills(cur.profileId);
       const skillsKey = skills?.keyFor(cur.profileId);
       const skillsOff = skills?.offFor(cur.profileId) ?? [];
+      fork = cur.sdkSessionId && keepsProcess ? store.fork(id) : null;
       const input: TurnInput = {
         sid: id,
         kind: cur.kind,
@@ -100,6 +109,7 @@ function startTurn(
         ...(skillsKey ? { skills: skillsKey } : {}),
         ...(skillsOff.length ? { skillsOff } : {}),
         sdkSessionId: cur.sdkSessionId,
+        ...(fork ? { fork: { at: fork.at, ...(fork.dropsTurn ? { dropsTurn: fork.dropsTurn } : {}) } } : {}),
         configDir: profiles.configDirFor(cur.profileId),
         credentialVersion: profiles.credentialVersion(cur.profileId),
         ...(cur.kind === 'code' && envNamesModel(profile) ? { envModel: cur.model } : {}),
@@ -111,10 +121,38 @@ function startTurn(
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
         ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id), autoAllowTools: browser.autoAllowed } : {}),
       };
-      await ctx.runtimeFor(cur.kind, cur.profileId).run(input, sink, live.ctl.signal);
+      const answered: TurnSink = fork
+        ? {
+            ...sink,
+            delta: (...a) => {
+              taken();
+              sink.delta(...a);
+            },
+            message: (...a) => {
+              taken();
+              sink.message(...a);
+            },
+            tool: (...a) => {
+              taken();
+              sink.tool(...a);
+            },
+          }
+        : sink;
+      await ctx.runtimeFor(cur.kind, cur.profileId).run(input, answered, live.ctl.signal);
+      if (!live.ctl.signal.aborted) taken();
       finish();
     } catch (e) {
-      finish(e);
+      if (fork && errText(e).includes(RESUME_REJECTED)) {
+        fork = null;
+        // Claude Code keeps its whole transcript: the messages that were taken out come back, and the next turn resumes all of it
+        if (store.restoreFork(id)) ctx.emit('session.history', { sid: id }, 'sessions');
+        finish(
+          new ProtoErr(
+            'conflict',
+            `Claude Code refused to drop the messages after the one you went back to, so they are back: ${errText(e)}`,
+          ),
+        );
+      } else finish(e);
     }
   })();
 }

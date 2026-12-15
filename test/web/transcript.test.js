@@ -17,7 +17,9 @@ function transcript() {
     },
     scroll: () => {},
     canRewind: () => false,
+    canUndo: () => false,
     onRewind: () => {},
+    onUndoNote: () => {},
     onToolInput: () => {},
     onAnswer: async () => {},
   });
@@ -78,7 +80,9 @@ test('an approval whose input cannot be drawn still gets a card that can be answ
     },
     scroll: () => {},
     canRewind: () => false,
+    canUndo: () => false,
     onRewind: () => {},
+    onUndoNote: () => {},
     onToolInput: () => {},
     onAnswer: async (aid, kind) => {
       answers.push(`${aid}:${kind}`);
@@ -159,7 +163,9 @@ test('an older page is drawn into rows of its own, in order, without touching th
     },
     scroll: () => {},
     canRewind: () => false,
+    canUndo: () => false,
     onRewind: () => {},
+    onUndoNote: () => {},
     onToolInput: (input, older) => inputs.push([input, older]),
     onAnswer: async () => {},
   });
@@ -221,4 +227,43 @@ test('steps whose Task card never comes show as rows once no older page is left'
     ['lost step'],
   );
   assert.deepEqual(view.unpark(), []);
+});
+
+test('the note of a model switch gets an undo button for its turn; other notes and engines that cannot do not', () => {
+  /** @type {string[]} */
+  const undone = [];
+  /** @param {boolean} can */
+  const view = (can) => {
+    /** @type {HTMLElement[]} */
+    const rows = [];
+    const v = createTranscript({
+      append: (node) => {
+        rows.push(node);
+        return node;
+      },
+      scroll: () => {},
+      canRewind: () => false,
+      canUndo: () => can,
+      onRewind: () => {},
+      onUndoNote: (id) => undone.push(id),
+      onToolInput: () => {},
+      onAnswer: async () => {},
+    });
+    return { rows, v };
+  };
+  const note = message({ id: 'n1', role: 'system', parts: [textPart('⚠ Opus 5.5 → Opus 4.8')], switch: { from: 'a', to: 'b' } });
+  const plain = message({ id: 'n2', role: 'system', parts: [textPart('⚠ restarted')] });
+  const { rows, v } = view(true);
+  v.message(note);
+  v.message(plain);
+  /** @param {HTMLElement | undefined} row */
+  const undoOf = (row) => fake(row).parts('note-undo')[0];
+  assert.equal(undoOf(rows[1]), undefined);
+  const button = undoOf(rows[0]);
+  assert.equal(button?.textContent, 'Undo message');
+  for (const fn of button?.listeners.click ?? []) fn({});
+  assert.deepEqual(undone, ['n1']);
+  const off = view(false);
+  off.v.message(note);
+  assert.equal(undoOf(off.rows[0]), undefined);
 });

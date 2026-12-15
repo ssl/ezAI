@@ -1,13 +1,17 @@
+import { errText } from '../core/errors.js';
 import { safeDecode } from '../core/paths.js';
 import { h, icon, navigate, t } from '../core/ui.js';
+import { handUndone } from '../core/undone.js';
 import { modelLabel } from './model-picker.js';
 
 const MAX_TOASTS = 5;
 const AUTO_MS = 8000;
 
 /**
- * A toast: `key` replaces an earlier one with the same key, `sid` adds a button to that session, `sticky` stays until dismissed.
- * @typedef {{ key: string, tone?: 'success' | 'danger' | 'warning', title: string, body?: string, sid?: string | null, sticky?: boolean }} ToastOptions
+ * A toast: `key` replaces an earlier one with the same key, `sid` adds a button to that session, `sticky` stays until dismissed,
+ * `action` is a button of its own.
+ * @typedef {{ key: string, tone?: 'success' | 'danger' | 'warning', title: string, body?: string, sid?: string | null, sticky?: boolean, action?: ToastAction }} ToastOptions
+ * @typedef {{ label: string, part: string, run: () => void }} ToastAction
  */
 /** @type {Record<NonNullable<ToastOptions['tone']>, IconName>} */
 const TONE_ICON = { success: 'check', danger: 'x', warning: 'bell' };
@@ -80,6 +84,10 @@ export function mountNotifications(ctx) {
         icon('x'),
       ),
     );
+    if (opts.action) {
+      const { label, part, run } = opts.action;
+      actions.append(h('button', { class: 'ez-btn', type: 'button', 'data-part': part, onclick: run }, label));
+    }
     if (sid)
       actions.append(
         h(
@@ -204,8 +212,21 @@ export function mountNotifications(ctx) {
   });
   // Claude Code changed the model by itself: say so, also in the open session
   client.on('session.model', (e) => {
+    const key = `model:${e.sid}`;
+    // takes back the turn in which it happened, and hands its message to the composer of the session
+    const undo = async () => {
+      try {
+        const res = await client.request('sessions.undoTo', { id: e.sid, messageId: e.messageId });
+        dismiss(key);
+        handUndone(e.sid, res);
+        if (currentSid() !== e.sid) navigate(`/s/${encodeURIComponent(e.sid)}`);
+      } catch (err) {
+        toast({ key: `undo:${e.sid}`, tone: 'danger', title: t('session.undo.message'), body: errText(err) });
+      }
+    };
     toast({
-      key: `model:${e.sid}`,
+      key,
+      action: { label: t('session.undo.message'), part: 'toast-undo', run: undo },
       tone: 'warning',
       sid: currentSid() === e.sid ? null : e.sid,
       sticky: true,
@@ -213,6 +234,11 @@ export function mountNotifications(ctx) {
       body: t('notify.modelSwitchedBody', { session: titleOf(e.sid), category: e.category ? ` (${e.category})` : '' }),
     });
   });
+  // a newer message, or the turn taken back: undoing from the toast would no longer mean that turn
+  client.on('session.message', (e) => {
+    if (e.message.role === 'user') dismiss(`model:${e.sid}`);
+  });
+  client.on('session.history', (e) => dismiss(`model:${e.sid}`));
   // an approval answered here or elsewhere drops its toast
   client.on('session.updated', (e) => {
     if (e.session && e.session.status !== 'waiting_approval') dismiss(`approval:${e.session.id}`);

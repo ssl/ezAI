@@ -4,7 +4,7 @@ import type { SessionMessage } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
 
 /** The slug dir under <configDir>/projects is whatever the SDK used. */
-function findTranscript(configDir: string, sdkId: string): { dir: string; slug: string; file: string } | null {
+export function findTranscript(configDir: string, sdkId: string): { dir: string; slug: string; file: string } | null {
   const root = join(configDir, 'projects');
   if (!existsSync(root)) return null;
   for (const slug of readdirSync(root)) {

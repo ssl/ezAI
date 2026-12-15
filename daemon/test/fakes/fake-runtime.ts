@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentTask } from '../../../protocol/index.ts';
-import type { Runtime, SessionHost, TurnInput, TurnSink } from '../../src/sessions/runtime.ts';
+import { RESUME_REJECTED, type Runtime, type SessionHost, type TurnInput, type TurnSink } from '../../src/sessions/runtime.ts';
 import { HANDOVER_INSTRUCTIONS } from '../../src/sessions/transfer.ts';
 import { chunkText, sleep } from './streaming.ts';
 
@@ -20,10 +20,49 @@ function cwdSlug(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
+type Entry = { type: string; uuid: string; parentUuid: string | null; message: unknown };
+
+/**
+ * A transcript like Claude Code's: per turn a user entry (uuid = the message id) and an assistant entry, chained by parentUuid.
+ * `fork` resumes at its entry; with `dropsTurn` everything after that entry has to belong to that turn, else it is refused
+ * the way Claude Code refuses, as is any fork of a prompt with [reject-resume].
+ */
+function record(input: TurnInput, sdkId: string): void {
+  const dir = join(input.configDir, 'projects', input.cwd ? cwdSlug(input.cwd) : 'chat');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${sdkId}.jsonl`);
+  const entries: Entry[] = existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
+  const byId = new Map(entries.map((e) => [e.uuid, e]));
+  let parent = entries.at(-1)?.uuid ?? null;
+  const fork = input.fork;
+  if (fork) {
+    if (!byId.has(fork.at)) throw new Error(`Claude Code run failed: no entry ${fork.at}`);
+    const prompts: string[] = [];
+    for (let e = parent ? byId.get(parent) : undefined; e && e.uuid !== fork.at; e = e.parentUuid ? byId.get(e.parentUuid) : undefined)
+      if (e.type === 'user') prompts.push(e.uuid);
+    if (fork.dropsTurn && (input.prompt.includes('[reject-resume]') || prompts.some((p) => p !== fork.dropsTurn)))
+      throw new Error(`Claude Code run failed: ${RESUME_REJECTED} the entries after ${fork.at} are not all of turn ${fork.dropsTurn}`);
+    parent = fork.at;
+  }
+  const user: Entry = {
+    type: 'user',
+    uuid: input.messageId ?? randomUUID(),
+    parentUuid: parent,
+    message: { role: 'user', content: input.prompt },
+  };
+  const reply: Entry = { type: 'assistant', uuid: randomUUID(), parentUuid: user.uuid, message: { role: 'assistant', content: [] } };
+  appendFileSync(file, `${JSON.stringify(user)}\n${JSON.stringify(reply)}\n`);
+}
+
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, [cost] reports a price with the usage.
+ * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, [cost] reports a price with the usage.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -85,12 +124,8 @@ export class FakeRuntime implements Runtime {
       sdkId = `fake-${randomUUID()}`;
       sink.sdkSession(sdkId);
     }
-    // stub transcript so transfer-to-isolated can be verified
-    if (input.kind === 'code' && input.cwd) {
-      const dir = join(input.configDir, 'projects', cwdSlug(input.cwd));
-      mkdirSync(dir, { recursive: true });
-      appendFileSync(join(dir, `${sdkId}.jsonl`), `${JSON.stringify({ type: 'user', prompt })}\n`);
-    }
+    // Claude chats keep a process (host) and a transcript of their own too
+    if ((input.kind === 'code' && input.cwd) || (input.kind === 'chat' && input.host)) record(input, sdkId);
     // every turn reports a seven_day limit of 10% and a context fill of 1000/200000
     sink.rateLimit({
       status: 'allowed',
@@ -102,6 +137,11 @@ export class FakeRuntime implements Runtime {
 
     if (prompt.includes('[env]')) {
       await this.reply(input, sink, signal, JSON.stringify({ ...envReport(await input.env()), envModel: input.envModel ?? null }), delay);
+      return;
+    }
+
+    if (prompt.includes('[fork]')) {
+      await this.reply(input, sink, signal, `Fork: ${JSON.stringify(input.fork ?? null)}`, delay);
       return;
     }
 

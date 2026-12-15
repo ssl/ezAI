@@ -26,12 +26,14 @@ const textOf = (msg, joiner) =>
  * @param {object} deps
  * @param {(node: HTMLElement) => HTMLElement} deps.append
  * @param {(force?: boolean) => void} deps.scroll
- * @param {() => boolean} deps.canRewind
- * @param {(messageId: string) => void} deps.onRewind
+ * @param {() => boolean} deps.canRewind files can be put back (Claude Code)
+ * @param {() => boolean} deps.canUndo the conversation can be taken back
+ * @param {(messageId: string, anchor: HTMLElement) => void} deps.onRewind
+ * @param {(noteId: string) => void} deps.onUndoNote takes back the turn of a model switch note
  * @param {(input: unknown, older: boolean) => void} deps.onToolInput `older` while an older page is drawn
  * @param {(aid: string, kind: ApprovalKind, extra?: ApprovalExtra) => Promise<void>} deps.onAnswer
  */
-export function createTranscript({ append, scroll, canRewind, onRewind, onToolInput, onAnswer }) {
+export function createTranscript({ append, scroll, canRewind, canUndo, onRewind, onUndoNote, onToolInput, onAnswer }) {
   /** Ids of the messages on screen. @type {Set<string>} */
   const seen = new Set();
   /** Tool call id → card. @type {Map<string, import('./toolcall.js').ToolCard>} */
@@ -105,7 +107,9 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
    * @param {string} messageId
    */
   function addRewind(wrap, messageId) {
-    if (!canRewind() || wrap.querySelector('[data-part="rewind"]')) return;
+    const files = canRewind();
+    if ((!files && !canUndo()) || wrap.querySelector('[data-part="rewind"]')) return;
+    const label = t(files ? 'session.undo.menu' : 'session.undo.here');
     wrap.append(
       h(
         'button',
@@ -115,11 +119,27 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
           'data-variant': 'ghost',
           'data-size': 'icon',
           'data-part': 'rewind',
-          title: t('session.rewind.title'),
-          'aria-label': t('session.rewind.title'),
-          onclick: () => onRewind(messageId),
+          title: label,
+          'aria-label': label,
+          'aria-haspopup': files ? 'menu' : null,
+          onclick: (/** @type {MouseEvent} */ e) => onRewind(messageId, /** @type {HTMLElement} */ (e.currentTarget)),
         },
         icon('undo'),
+      ),
+    );
+  }
+  /**
+   * @param {HTMLElement} note
+   * @param {SessionMessage} msg
+   */
+  function addNoteUndo(note, msg) {
+    if (!msg.switch || !canUndo()) return;
+    note.append(
+      ' ',
+      h(
+        'button',
+        { type: 'button', class: 'ez-btn', 'data-variant': 'ghost', 'data-part': 'note-undo', onclick: () => onUndoNote(msg.id) },
+        t('session.undo.message'),
       ),
     );
   }
@@ -153,6 +173,7 @@ export function createTranscript({ append, scroll, canRewind, onRewind, onToolIn
       }
       const wrap = put(messageWrap(msg, [node]));
       if (msg.role === 'user') addRewind(wrap, msg.id);
+      if (msg.role === 'system') addNoteUndo(node, msg);
       addCopy(wrap, msg);
     }
   }

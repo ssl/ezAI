@@ -312,6 +312,7 @@ const isSessionMessage = obj<SessionMessage>({
   parts: list(isMessagePart),
   createdAt: isString,
   model: opt(isString),
+  switch: opt(obj({ from: isString, to: isString })),
 });
 
 const isTurnInput = obj<WireTurnInput>({
@@ -335,6 +336,7 @@ const isTurnInput = obj<WireTurnInput>({
   autoAllowTools: opt(list(isString)),
   additionalDirectories: list(isString),
   sdkSessionId: nullable(isString),
+  fork: opt(obj({ at: isString, dropsTurn: opt(isString) })),
   configDir: isString,
   history: list(isSessionMessage),
 });

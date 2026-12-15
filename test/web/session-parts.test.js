@@ -128,6 +128,7 @@ function recordingFeed(id = 's1') {
     'session.approval': skip,
     'session.usage': skip,
     'session.error': skip,
+    'session.history': skip,
     'session.task': skip,
     'session.goal': skip,
   });
@@ -163,7 +164,7 @@ test('event feed: events of another session are dropped; after dispose nothing i
   emit('session.updated', { session: session({ id: 'other', status: 'running' }) });
   emit('session.process', { sid: 'other', alive: true });
   assert.deepEqual(seen, []);
-  assert.equal(listeners(), 10);
+  assert.equal(listeners(), 11);
   feed.dispose();
   assert.equal(listeners(), 0);
 });

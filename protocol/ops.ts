@@ -43,6 +43,7 @@ import type {
   TaskInfo,
   Theme,
   ThemeMeta,
+  UndoResult,
   UpdateStatus,
   UsageRow,
 } from './index.ts';
@@ -175,6 +176,7 @@ export interface OpResults {
   'sessions.send': Empty;
   'sessions.stopTask': Empty;
   'sessions.transfer': SessionInfo;
+  'sessions.undoTo': UndoResult;
   'sessions.update': SessionInfo;
 
   'settings.get': Settings;

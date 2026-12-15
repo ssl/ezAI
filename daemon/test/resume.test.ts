@@ -33,7 +33,7 @@ async function turn(c: TestClient, sid: string) {
   );
 }
 
-/** The fake runtime appends one line per turn to <configDir>/projects/<slug>/<sdkId>.jsonl, so one file is one resumed session. */
+/** The fake runtime appends one user entry per turn to <configDir>/projects/<slug>/<sdkId>.jsonl, so one file is one resumed session. */
 function transcripts(home: string): Array<{ file: string; lines: number }> {
   const root = join(home, 'claude', 'projects');
   return readdirSync(root).flatMap((slug) =>
@@ -41,7 +41,8 @@ function transcripts(home: string): Array<{ file: string; lines: number }> {
       file: f,
       lines: readFileSync(join(root, slug, f), 'utf8')
         .trim()
-        .split('\n').length,
+        .split('\n')
+        .filter((l) => JSON.parse(l).type === 'user').length,
     })),
   );
 }

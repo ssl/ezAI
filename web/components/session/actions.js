@@ -1,4 +1,4 @@
-import { confirmDialog, promptDialog } from '../../core/dialogs.js';
+import { confirmDialog, openMenu, promptDialog } from '../../core/dialogs.js';
 import { navigate, t } from '../../core/ui.js';
 import { openMcpMenu, rewindFiles } from './claude-tools.js';
 import { exportChat } from './export.js';
@@ -15,10 +15,50 @@ import { exportChat } from './export.js';
  * @property {(patch: import('./run-settings.js').SessionPatch) => Promise<void>} update
  * @property {() => void} interrupt
  * @property {(kind: import('./account-switch.js').SwitchKind) => void} startSwitch
+ * @property {(messageId: string) => number} laterTurns how many user messages on screen come after this message
+ * @property {(res: UndoResult) => void} onUndone
  */
 
 /** @param {SessionActionsOptions} options */
-export function createSessionActions({ client, id, data, tasks, fallbackAnchor, notice, fail, update, interrupt, startSwitch }) {
+export function createSessionActions({
+  client,
+  id,
+  data,
+  tasks,
+  fallbackAnchor,
+  notice,
+  fail,
+  update,
+  interrupt,
+  startSwitch,
+  laterTurns,
+  onUndone,
+}) {
+  /**
+   * Takes the conversation back to before the user message `messageId` (or the turn of another message); asks first when that
+   * takes more than the last turn.
+   * @param {string} messageId
+   * @param {boolean} [asked]
+   */
+  async function undo(messageId, asked = false) {
+    const later = laterTurns(messageId);
+    if (
+      later &&
+      !asked &&
+      !(await confirmDialog({
+        title: t('session.undo.here'),
+        message: t('session.undo.confirm', { n: later + 1 }),
+        confirmLabel: t('session.undo.do'),
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      onUndone(await client.request('sessions.undoTo', { id, messageId }));
+    } catch (e) {
+      fail(e);
+    }
+  }
   async function closeProcess() {
     const active = tasks.activeCount();
     const label = t('session.actions.closeProcess');
@@ -75,13 +115,37 @@ export function createSessionActions({ client, id, data, tasks, fallbackAnchor, 
     toggleArchive,
     exportMarkdown,
     openMcp,
-    /** @param {string} messageId */
-    rewind(messageId) {
+    /**
+     * The conversation, the files (Claude Code) or both, back to a user message.
+     * @param {string} messageId
+     * @param {HTMLElement} anchor
+     */
+    rewind(messageId, anchor) {
       if (data.running()) {
         notice(t('session.rewind.running'), 'warning');
         return;
       }
-      rewindFiles({ client, id, messageId, notice });
+      if (!data.isClaude()) {
+        undo(messageId);
+        return;
+      }
+      const both = async () => {
+        const files = await rewindFiles({ client, id, messageId, notice, withConversation: true });
+        if (files !== 'stopped') undo(messageId, files === 'done');
+      };
+      openMenu(anchor, [
+        { label: t('session.undo.here'), onSelect: () => undo(messageId) },
+        { label: t('session.rewind.title'), onSelect: () => rewindFiles({ client, id, messageId, notice }) },
+        { label: t('session.undo.both'), onSelect: both },
+      ]);
+    },
+    /** @param {string} messageId */
+    undo(messageId) {
+      if (data.running()) {
+        notice(t('session.rewind.running'), 'warning');
+        return;
+      }
+      undo(messageId);
     },
     menuItems() {
       /** @type {(import('../../core/dialogs.js').MenuItem | null)[]} */

@@ -373,3 +373,53 @@ test('memory: code sessions append it to the Claude Code preset, chats to their 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('a fork starts a new process that resumes at its entry; a refused fork fails the turn and ends that process', async () => {
+  const launches: Options[] = [];
+  let refuse = false;
+  const rt = new ClaudeRuntime(async () => ({ prompt, options }) => {
+    launches.push(options);
+    async function* stream(): AsyncGenerator<SDKMessage, void> {
+      for await (const _ of prompt)
+        yield (
+          refuse && options.resumeDropsTurn
+            ? {
+                type: 'result',
+                subtype: 'error_during_execution',
+                is_error: true,
+                errors: ['Resume rejected by --resume-drops-turn: queued message'],
+              }
+            : { type: 'result', subtype: 'success', is_error: false, result: 'ok' }
+        ) as SDKMessage;
+    }
+    return Object.assign(stream(), {
+      interrupt: async () => undefined,
+      setModel: async () => {},
+      setPermissionMode: async () => undefined,
+      stopTask: async () => {},
+      close() {},
+      rewindFiles: async () => ({ canRewind: false }),
+      mcpServerStatus: async () => [],
+      supportedCommands: async () => [],
+      toggleMcpServer: async () => {},
+    });
+  });
+  const go = (over: Partial<TurnInput>) => soon(rt.run(input({ sdkSessionId: 'sdk-1', ...over }), sink, new AbortController().signal));
+  await go({});
+  await go({ fork: { at: 'entry-9', dropsTurn: 'prompt-3' } });
+  assert.equal(launches.length, 2, 'the live process had the whole conversation');
+  assert.equal(launches[1]?.resume, 'sdk-1');
+  assert.equal(launches[1]?.resumeSessionAt, 'entry-9');
+  assert.equal(launches[1]?.resumeDropsTurn, 'prompt-3');
+  await go({});
+  assert.equal(launches.length, 2, 'the forked process goes on');
+  await go({ fork: { at: 'entry-1' } });
+  assert.equal(launches[2]?.resumeSessionAt, 'entry-1');
+  assert.equal(launches[2]?.resumeDropsTurn, undefined);
+  refuse = true;
+  await assert.rejects(go({ fork: { at: 'entry-1', dropsTurn: 'prompt-2' } }), /Resume rejected by --resume-drops-turn:/);
+  await go({});
+  assert.equal(launches.length, 5, 'the refused process is not used again');
+  assert.equal(launches[4]?.resumeSessionAt, undefined);
+  rt.closeAll();
+});

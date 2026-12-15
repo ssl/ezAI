@@ -52,10 +52,11 @@ export function hostFor(ctx: SessionsCtx, id: string): SessionHost {
         role: 'system',
         parts: [{ type: 'text', text: `⚠ ${modelName(from)} → ${modelName(to)}: ${why}` }],
         createdAt: nowIso(),
+        switch: { from, to },
       };
       store.addMessage(id, note);
       ctx.emit('session.message', { sid: id, message: note }, 'sessions');
-      ctx.emit('session.model', { sid: id, from, to, reason: 'refusal', category: category ?? null }, 'sessions');
+      ctx.emit('session.model', { sid: id, from, to, reason: 'refusal', category: category ?? null, messageId: note.id }, 'sessions');
       emitUpdated(ctx, id);
     },
     process: (ctl) => {

@@ -46,6 +46,11 @@ export interface TurnInput {
   autoAllowTools?: string[];
   additionalDirectories: string[];
   sdkSessionId: string | null;
+  /**
+   * Claude Code, after `sessions.undoTo`: resume `sdkSessionId` at chain entry `at` (SDK `resumeSessionAt`), forgetting what
+   * came after it; `dropsTurn` is the prompt of the one turn that goes (`resumeDropsTurn`). A live process is replaced.
+   */
+  fork?: { at: string; dropsTurn?: string };
   /** CLAUDE_CONFIG_DIR of the profile; transcripts live under <configDir>/projects. */
   configDir: string;
   /** Includes the new user prompt. Chat runtimes need it; Claude resumes via sdkSessionId. */
@@ -137,6 +142,9 @@ export interface Runtime {
   close?(sid: string): void;
   closeAll?(): void;
 }
+
+/** How Claude Code's refusal of a `fork` starts (SDK `resumeDropsTurn`): the transcript holds more than that one turn. */
+export const RESUME_REJECTED = 'Resume rejected by --resume-drops-turn:';
 
 /** Deadline for a run no user can stop, so a client that hangs does not hang the op forever. EZAI_ONE_OFF_TIMEOUT_MS overrides `ms` (tests). */
 export function oneOffDeadline(ms: number): AbortSignal {

@@ -48,7 +48,10 @@ export interface EventPayloads {
   'session.tool': { sid: string; part: MessagePart };
   'session.task': { sid: string; task: AgentTask };
   'session.goal': { sid: string; goal: SessionGoal | null };
-  'session.model': { sid: string; from: string; to: string; reason: 'refusal'; category: string | null };
+  /** With `from`: that message and every later one are gone. Without: the history changed otherwise, read it again. */
+  'session.history': { sid: string; from?: string };
+  /** `messageId`: the system note that says so. */
+  'session.model': { sid: string; from: string; to: string; reason: 'refusal'; category: string | null; messageId: string };
   'session.process': { sid: string; alive: boolean };
   'session.approval': { sid: string } & PendingApproval;
   'session.usage': SessionUsage;

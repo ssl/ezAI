@@ -276,6 +276,81 @@ test('when Claude Code switches the model itself, the pill follows, a note and a
   await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
 });
 
+/** A session on Opus 5.5 in which Claude Code switched to Opus 4.8 at the second message. */
+async function switched(page: Page) {
+  await startSession(page, 'first');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: first');
+  await page.locator('[data-part="model-pill"]').click();
+  await page.locator('[data-part="model-picker"] [data-family="opus"]').hover();
+  await page.locator('[data-part="model-sub"] [data-model="claude-opus-5-5"]').click();
+  await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
+  await page.locator('[data-part="composer-input"]').fill('refuse this [refusal]');
+  await page.locator('[data-part="composer-input"]').press('Enter');
+  await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 4.8');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('fallback model');
+}
+
+test('the note of a model switch takes its message back: transcript shorter, text in the composer, model restored', async ({ page }) => {
+  await switched(page);
+  const input = page.locator('[data-part="composer-input"]');
+  await input.fill('typed meanwhile');
+  await page.locator('[data-part="session-note"] [data-part="note-undo"]').click();
+  await expect(input).toHaveValue('refuse this [refusal]\ntyped meanwhile');
+  await expect(page.locator('[data-part="session-note"]', { hasText: 'Opus 4.8' })).toHaveCount(0);
+  await expect(page.locator('[data-part="message-user"]')).toHaveText(['first']);
+  await expect(page.locator('[data-part="message-assistant"]')).toHaveCount(1);
+  await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
+  await expect(page.locator('[data-part="toast"]', { hasText: 'Opus 4.8' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-part="message-user"]')).toHaveText(['first']);
+});
+
+test('the toast of a model switch takes its message back from another page too', async ({ page }) => {
+  await switched(page);
+  const url = page.url();
+  await page.goto('/#/new');
+  await page.locator('[data-part="toast"] [data-part="toast-undo"]').click();
+  await expect(page).toHaveURL(url);
+  await expect(page.locator('[data-part="composer-input"]')).toHaveValue('refuse this [refusal]');
+  await expect(page.locator('[data-part="message-user"]')).toHaveText(['first']);
+  await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
+});
+
+test('rewinding to an earlier message asks first when more turns go, and can leave the files', async ({ page }) => {
+  await startSession(page, 'one');
+  const input = page.locator('[data-part="composer-input"]');
+  for (const text of ['two', 'three']) {
+    await expect(page.locator('[data-part="working"]')).toHaveCount(0);
+    await input.fill(text);
+    await input.press('Enter');
+    await expect(page.locator('[data-part="message-assistant"]').last()).toContainText(`Echo: ${text}`);
+  }
+  await expect(page.locator('[data-part="working"]')).toHaveCount(0);
+  const second = page.locator('[data-part="message"][data-role="user"]', { hasText: 'two' });
+  await second.hover();
+  await second.locator('[data-part="rewind"]').click();
+  await expect(page.locator('[data-part="session-menu"] button')).toHaveText([
+    'Undo to here',
+    'Rewind files to here',
+    'Conversation and files to here',
+  ]);
+  await page.locator('[data-part="session-menu"] button', { hasText: 'Undo to here' }).click();
+  await expect(page.locator('dialog[open]')).toContainText('2');
+  await page.locator('dialog[open] [data-part="dialog-confirm"]').click();
+  await expect(input).toHaveValue('two');
+  await expect(page.locator('[data-part="message-user"]')).toHaveText(['one']);
+
+  // the last message goes without a question
+  await input.fill('');
+  const last = page.locator('[data-part="message"][data-role="user"]', { hasText: 'one' });
+  await last.hover();
+  await last.locator('[data-part="rewind"]').click();
+  await page.locator('[data-part="session-menu"] button', { hasText: 'Undo to here' }).click();
+  await expect(input).toHaveValue('one');
+  await expect(page.locator('[data-part="message-user"]')).toHaveCount(0);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
 test('stopping a turn puts the waiting message in front of what is being typed', async ({ page }) => {
   await startSession(page, 'first');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: first');

@@ -3,6 +3,7 @@
 import { closeAllDialogs, openMenu } from '../core/dialogs.js';
 import { blocksFor } from '../core/memory.js';
 import { h, t } from '../core/ui.js';
+import { takeUndone } from '../core/undone.js';
 import { accountChip, paintAccountChip } from './account-chip.js';
 import { modelLabel } from './model-picker.js';
 import { createAccountSwitch } from './session/account-switch.js';
@@ -118,7 +119,9 @@ export function sessionView(params, outlet, ctx) {
     append,
     scroll: scroll.toBottom,
     canRewind: () => data.isClaude(),
-    onRewind: (messageId) => actions.rewind(messageId),
+    canUndo: () => data.canUndo(),
+    onRewind: (messageId, anchor) => actions.rewind(messageId, anchor),
+    onUndoNote: (noteId) => actions.undo(noteId),
     onToolInput: files.noteDirs,
     onAnswer: async (aid, kind, extra) => {
       await client.request('sessions.approve', {
@@ -146,7 +149,21 @@ export function sessionView(params, outlet, ctx) {
     update,
     interrupt: () => sender.interrupt(),
     startSwitch: accountSwitch.start,
+    laterTurns: (messageId) => {
+      const rows = [.../** @type {NodeListOf<HTMLElement>} */ (messages.querySelectorAll('[data-part="message"][data-id]'))];
+      const at = rows.findIndex((row) => row.dataset.id === messageId);
+      return at < 0 ? 0 : new Set(rows.slice(at + 1).flatMap((row) => (row.dataset.role === 'user' ? [row.dataset.id] : []))).size;
+    },
+    onUndone: (res) => {
+      applySession(res.session);
+      composer.restore(res.text, res.images);
+    },
   });
+  /** A message taken back from a toast while this view was open, or before it opened. */
+  const takeBack = () => {
+    const back = takeUndone(id);
+    if (back) composer.restore(back.text, back.images);
+  };
   const sender = createSender({
     client,
     id,
@@ -265,6 +282,8 @@ export function sessionView(params, outlet, ctx) {
       data.addUsage(e);
       usageEl.textContent = usageText(data.usage);
     },
+    // taken back to an earlier message, or put back: drawn anew
+    'session.history': () => load(),
     'session.error': (e) => {
       if (e.code !== 'limit_reached') notice(e.message || t('session.error.generic'));
       else if (data.session) applySession({ ...data.session, status: 'limit_reached' });
@@ -386,6 +405,14 @@ export function sessionView(params, outlet, ctx) {
       if (!disposed) load();
     }),
     () => document.removeEventListener('keydown', findAll),
+    (() => {
+      /** @param {Event} e */
+      const onUndone = (e) => {
+        if (/** @type {CustomEvent<{ sid: string }>} */ (e).detail?.sid === id && !disposed) takeBack();
+      };
+      window.addEventListener('ez:undone', onUndone);
+      return () => window.removeEventListener('ez:undone', onUndone);
+    })(),
     state.subscribe(() => {
       if (data.session && !disposed) {
         renderHeader();
@@ -394,6 +421,7 @@ export function sessionView(params, outlet, ctx) {
     }),
   ];
   composer.focus();
+  takeBack();
   load();
 
   return () => {

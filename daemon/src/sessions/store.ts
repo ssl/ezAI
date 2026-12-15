@@ -87,8 +87,28 @@ export function toInfo(r: SessionRow): SessionInfo {
   return info;
 }
 
-const MSG_COLS = 'id, role, parts, model, created_at';
-type MsgRow = { seq?: number; id: string; role: SessionMessage['role']; parts: string; model: string | null; created_at: string };
+const MSG_COLS = 'id, role, parts, model, created_at, meta';
+type MsgRow = {
+  seq?: number;
+  id: string;
+  role: SessionMessage['role'];
+  parts: string;
+  model: string | null;
+  created_at: string;
+  meta: string | null;
+};
+
+/**
+ * Where the next turn of a Claude Code session resumes after `sessions.undoTo`: at chain entry `at`, with `dropsTurn` as the
+ * prompt of the one turn that is dropped (absent when more turns go). `kept` is the last message that stayed (null: none),
+ * `undone` what was taken out, oldest first: it comes back when Claude Code refuses the fork.
+ */
+export interface PendingFork {
+  at: string;
+  dropsTurn: string | null;
+  kept: string | null;
+  undone: SessionMessage[];
+}
 
 /** Stands in for the parts of a message whose stored JSON cannot be read, so the gap shows in the conversation. */
 const UNREADABLE: MessagePart = { type: 'text', text: '[this message could not be read from the database]' };
@@ -143,6 +163,16 @@ export class SessionStore {
           engine TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, turn_open INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL
         );
         ALTER TABLE sessions ADD COLUMN recovery INTEGER NOT NULL DEFAULT 0;`,
+      },
+      { name: 'session_messages_002', sql: 'ALTER TABLE session_messages ADD COLUMN meta TEXT;' },
+      {
+        // a conversation taken back to an earlier message: where the engine resumes next, and what was taken out of the history
+        name: 'session_forks_001',
+        sql: `
+        CREATE TABLE session_forks (
+          session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+          at TEXT NOT NULL, drops_turn TEXT, kept TEXT, undone TEXT NOT NULL
+        );`,
       },
     ]);
   }
@@ -277,8 +307,79 @@ export class SessionStore {
 
   addMessage(sid: string, m: SessionMessage): void {
     this.db
-      .prepare('INSERT INTO session_messages (id, session_id, role, parts, model, created_at) VALUES (?,?,?,?,?,?)')
-      .run(m.id, sid, m.role, JSON.stringify(m.parts), m.model ?? null, m.createdAt);
+      .prepare('INSERT INTO session_messages (id, session_id, role, parts, model, created_at, meta) VALUES (?,?,?,?,?,?,?)')
+      .run(
+        m.id,
+        sid,
+        m.role,
+        JSON.stringify(m.parts),
+        m.model ?? null,
+        m.createdAt,
+        m.switch ? JSON.stringify({ switch: m.switch }) : null,
+      );
+  }
+
+  /** Message `mid` and every later one of the session, oldest first; null when `mid` is no message of it. */
+  messagesFrom(sid: string, mid: string): SessionMessage[] | null {
+    return this.messagePage(sid, { from: mid })?.messages ?? null;
+  }
+
+  /** The messages after `mid` (all of them when null), oldest first. */
+  private messagesAfter(sid: string, mid: string | null): SessionMessage[] {
+    const seq = mid ? row<{ seq: number }>(this.db, 'SELECT rowid AS seq FROM session_messages WHERE id = ?', mid)?.seq : 0;
+    return rows<MsgRow>(
+      this.db,
+      `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? AND rowid > ? ORDER BY rowid`,
+      sid,
+      seq ?? 0,
+    ).map((r) => this.fromMsgRow(r));
+  }
+
+  /** Removes message `mid` and every later one of the session. */
+  deleteFrom(sid: string, mid: string): void {
+    this.db
+      .prepare(
+        'DELETE FROM session_messages WHERE session_id = ? AND rowid >= (SELECT rowid FROM session_messages WHERE id = ? AND session_id = ?)',
+      )
+      .run(sid, mid, sid);
+  }
+
+  fork(sid: string): PendingFork | null {
+    type Row = { at: string; drops_turn: string | null; kept: string | null; undone: string };
+    const r = row<Row>(this.db, 'SELECT at, drops_turn, kept, undone FROM session_forks WHERE session_id = ?', sid);
+    if (!r) return null;
+    let undone: SessionMessage[] = [];
+    try {
+      const v: unknown = JSON.parse(r.undone);
+      if (Array.isArray(v)) undone = v;
+    } catch {
+      this.warn('stored fork has unreadable messages', { sid });
+    }
+    return { at: r.at, dropsTurn: r.drops_turn, kept: r.kept, undone };
+  }
+
+  setFork(sid: string, f: PendingFork | null): void {
+    if (!f) {
+      this.db.prepare('DELETE FROM session_forks WHERE session_id = ?').run(sid);
+      return;
+    }
+    this.db
+      .prepare('INSERT OR REPLACE INTO session_forks (session_id, at, drops_turn, kept, undone) VALUES (?,?,?,?,?)')
+      .run(sid, f.at, f.dropsTurn, f.kept, JSON.stringify(f.undone));
+  }
+
+  /** Puts the messages of the pending fork back after the one they followed, before what came since, and forgets the fork. */
+  restoreFork(sid: string): boolean {
+    return this.tx(() => {
+      const f = this.fork(sid);
+      if (!f) return false;
+      const since = this.messagesAfter(sid, f.kept);
+      const del = this.db.prepare('DELETE FROM session_messages WHERE id = ? AND session_id = ?');
+      for (const m of since) del.run(m.id, sid);
+      for (const m of [...f.undone, ...since]) if (!this.hasMessage(m.id)) this.addMessage(sid, m);
+      this.setFork(sid, null);
+      return true;
+    });
   }
 
   appendParts(messageId: string, parts: MessagePart[]): void {
@@ -349,13 +450,27 @@ export class SessionStore {
   }
 
   private fromMsgRow(r: MsgRow): SessionMessage {
+    const sw = r.meta ? this.parseSwitch(r.meta) : null;
     return {
       id: r.id,
       role: r.role,
       parts: this.parseParts(r.id, r.parts),
       createdAt: r.created_at,
       ...(r.model ? { model: r.model } : {}),
+      ...(sw ? { switch: sw } : {}),
     };
+  }
+
+  private parseSwitch(json: string): SessionMessage['switch'] | null {
+    try {
+      const v: unknown = JSON.parse(json);
+      const sw = v && typeof v === 'object' && 'switch' in v ? v.switch : null;
+      if (sw && typeof sw === 'object' && 'from' in sw && 'to' in sw && typeof sw.from === 'string' && typeof sw.to === 'string')
+        return { from: sw.from, to: sw.to };
+    } catch {
+      /* not ours to fail on */
+    }
+    return null;
   }
 
   unfinished(): string[] {

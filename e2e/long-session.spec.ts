@@ -260,6 +260,7 @@ test('an older message, once loaded, can be rewound to', async ({ page }) => {
     await older.scrollIntoViewIfNeeded();
     await older.hover();
     await older.locator('[data-part="rewind"]').click();
+    await page.locator('[data-part="session-menu"] button', { hasText: 'Rewind files to here' }).click();
     const sent = await page.evaluate(() =>
       (window as unknown as { __e2eSockets: { queue: [WebSocket, string][] } }).__e2eSockets.queue.map(([, data]) => JSON.parse(data)),
     );

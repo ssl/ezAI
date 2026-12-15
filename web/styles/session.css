@@ -1893,3 +1893,9 @@ a[data-file] {
     display: none;
   }
 }
+[data-part="note-undo"] {
+  height: 24px;
+  min-height: 0;
+  padding: 0 var(--ez-s2);
+  font-size: var(--ez-fs);
+}

@@ -424,8 +424,17 @@
       "none": "Terugzetten is niet mogelijk.",
       "nothing": "Er zijn geen bestanden gewijzigd sinds dit bericht.",
       "confirm": "{n} bestand(en) terugzetten naar de staat van dit bericht (+{add} −{del} regels)? Het gesprek zelf blijft staan.",
+      "confirmBoth": "{n} bestand(en) terugzetten naar de staat van dit bericht (+{add} −{del} regels) en het gesprek tot hier terugdraaien?",
       "do": "Terugzetten",
       "done": "{n} bestand(en) teruggezet."
+    },
+    "undo": {
+      "menu": "Terugdraaien",
+      "here": "Terug naar hier",
+      "both": "Gesprek en bestanden terug naar hier",
+      "message": "Bericht terugdraaien",
+      "confirm": "De laatste {n} beurten uit het gesprek halen?",
+      "do": "Terugdraaien"
     },
     "mcp": {
       "none": "Geen MCP-servers actief.",

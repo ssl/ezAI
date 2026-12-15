@@ -1,6 +1,7 @@
 import { hasEffort, takesImages } from '../../core/accounts-data.js';
 import { pushPromptHistory, readMessageDraft, readPromptHistory, writeMessageDraft } from '../../core/drafts.js';
 import { elapsed } from '../../core/format.js';
+import { imageSrc } from '../../core/images.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
 
@@ -267,6 +268,17 @@ export function createComposer({
     el,
     focus: () => ta.focus(),
     putBack,
+    /**
+     * A message taken back from the conversation, in front of what is typed.
+     * @param {string} text
+     * @param {ImagePayload[]} images
+     */
+    restore(text, images) {
+      putBack(text);
+      extras.restoreImages(images.map((im) => ({ ...im, url: imageSrc(im) })));
+      refreshSend();
+      ta.focus();
+    },
     /** @param {ComposerState} state */
     update({ session, profile, model = null, isRunning, modelText }) {
       running = isRunning;

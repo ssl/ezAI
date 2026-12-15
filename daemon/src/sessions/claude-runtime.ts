@@ -31,7 +31,16 @@ import {
   toolResultPart,
   userContent,
 } from './claude-sdk-mapping.ts';
-import { chatSystemPrompt, memoryKey, type Runtime, type SessionHost, type TurnInput, type TurnSink, withMemory } from './runtime.ts';
+import {
+  chatSystemPrompt,
+  memoryKey,
+  RESUME_REJECTED,
+  type Runtime,
+  type SessionHost,
+  type TurnInput,
+  type TurnSink,
+  withMemory,
+} from './runtime.ts';
 
 type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
 
@@ -192,6 +201,9 @@ class ClaudeProcess {
       stderr: (d: string) => proc?.onStderr(d),
       includePartialMessages: true,
       ...(input.sdkSessionId ? { resume: input.sdkSessionId } : {}),
+      ...(input.sdkSessionId && input.fork
+        ? { resumeSessionAt: input.fork.at, ...(input.fork.dropsTurn ? { resumeDropsTurn: input.fork.dropsTurn } : {}) }
+        : {}),
     } satisfies Options;
     const options: Options =
       input.kind === 'chat'
@@ -682,6 +694,8 @@ class ClaudeProcess {
       if (t.limitMsg || looksLikeLimit(errText)) t.limitMsg = t.limitMsg ?? errText;
       else if (!t.interrupted && !t.signal.aborted) {
         t.reject(new Error(errText || 'Claude Code run failed'));
+        // a refused fork leaves a process that loaded nothing: the next turn resumes in a new one
+        if (errText.includes(RESUME_REJECTED)) this.close();
         return;
       }
     }
@@ -730,7 +744,8 @@ export class ClaudeRuntime implements Runtime {
       return;
     }
     let p = this.procs.get(input.sid);
-    if (p && (p.closed || p.key !== processKey(input))) {
+    // a fork is taken when Claude Code starts: a process that runs has the whole conversation in memory
+    if (p && (p.closed || p.key !== processKey(input) || input.fork)) {
       p.close();
       this.procs.delete(input.sid);
       p = undefined;

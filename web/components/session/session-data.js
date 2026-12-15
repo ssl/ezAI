@@ -29,6 +29,14 @@ export function createSessionData(profiles, prompts = () => []) {
   /** @param {string | null | undefined} pid */
   const profileOf = (pid) => profiles().find((p) => p.id === pid);
   const isClaude = () => session?.kind === 'code' && profileOf(session.profileId)?.type === 'claude';
+  /** Chats keep their history in ezAI or Claude Code; code sessions only on Claude Code, which ChatGPT and Google do not run. */
+  const canUndo = () => {
+    const p = profileOf(session?.profileId);
+    if (!session || !p) return false;
+    return (
+      session.kind === 'chat' || p.type === 'claude' || p.type === 'ollama' || (p.type === 'api' && p.api?.codeProtocol === 'anthropic')
+    );
+  };
   const ownWindows = () => limits.find((l) => l.profileId === session?.profileId)?.windows;
 
   return {
@@ -87,6 +95,7 @@ export function createSessionData(profiles, prompts = () => []) {
     profileOf,
     running: () => session?.status === 'running' || session?.status === 'waiting_approval',
     isClaude,
+    canUndo,
     /** @returns {LimitsMap} */
     limitMap: () => new Map(limits.map((l) => [l.profileId, l.windows])),
     ownWindows,

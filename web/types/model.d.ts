@@ -5,6 +5,7 @@ type Session = import('../../protocol/index.ts').SessionInfo;
 type SessionKind = import('../../protocol/index.ts').SessionKind;
 type SessionStatus = import('../../protocol/index.ts').SessionStatus;
 type SessionMessage = import('../../protocol/index.ts').SessionMessage;
+type UndoResult = import('../../protocol/index.ts').UndoResult;
 type MessagePart = import('../../protocol/index.ts').MessagePart;
 /** One variant of MessagePart, e.g. `MessagePartOf<'tool_use'>`. */
 type MessagePartOf<T extends MessagePart['type']> = Extract<MessagePart, { type: T }>;

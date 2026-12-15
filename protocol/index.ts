@@ -323,6 +323,8 @@ export interface SessionMessage {
   parts: MessagePart[];
   createdAt: string;
   model?: string;
+  /** On the system note of a model switch Claude Code made on its own: the model before and after it. */
+  switch?: { from: string; to: string };
 }
 
 /**
@@ -379,6 +381,12 @@ export interface CommandInfo {
   hint?: string;
 }
 /** Result of `sessions.rewind`; the counts are only there when Claude Code reports them. */
+/** `sessions.undoTo`: the session after it, and the text and images of the user message that was taken back. */
+export interface UndoResult {
+  session: SessionInfo;
+  text: string;
+  images: ImageData[];
+}
 export interface RewindResult {
   canRewind: boolean;
   error?: string;

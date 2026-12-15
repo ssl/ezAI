@@ -74,6 +74,10 @@ A turn is cut off when its host is gone (crashed, killed, another protocol versi
 
 A turn that is cut off again while it is being continued is not continued a second time: the session gets a second note and waits for the next message. This keeps a session that brings the daemon down from doing so in a loop.
 
+## Going back to an earlier message
+
+`sessions.undoTo` takes a conversation back to before a user message (see [protocol.md](protocol.md)). ezAI's history loses that message and what came after; Claude Code's transcript is not changed. Instead the session remembers a fork (`session_forks`): the last transcript entry before the message, and what ezAI took out. The live process, which has the whole conversation in memory, is closed, and the next turn starts Claude Code on the same session with `resumeSessionAt` at that entry (and `resumeDropsTurn` when one turn goes), so the turn starts from there. The fork is dropped once Claude Code answers on it. If Claude Code refuses it, the messages that were taken out come back and the next turn resumes the whole transcript. A fork that is still pending survives a daemon restart.
+
 ## Limits
 
 * A chat on Ollama or an API account has no provider session: its new turn sends the stored history again, and the text that had streamed before the cut is not in it.

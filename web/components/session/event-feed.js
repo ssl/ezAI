@@ -11,6 +11,7 @@ const EVENTS = /** @type {const} */ ([
   'session.task',
   'session.process',
   'session.goal',
+  'session.history',
 ]);
 
 /**

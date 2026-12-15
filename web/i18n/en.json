@@ -424,8 +424,17 @@
       "none": "Rewinding is not possible.",
       "nothing": "No files changed since this message.",
       "confirm": "Restore {n} file(s) to how they were at this message (+{add} −{del} lines)? The conversation itself stays.",
+      "confirmBoth": "Restore {n} file(s) to how they were at this message (+{add} −{del} lines) and take the conversation back to it?",
       "do": "Rewind",
       "done": "{n} file(s) restored."
+    },
+    "undo": {
+      "menu": "Rewind",
+      "here": "Undo to here",
+      "both": "Conversation and files to here",
+      "message": "Undo message",
+      "confirm": "Remove the last {n} turns from the conversation?",
+      "do": "Undo"
     },
     "mcp": {
       "none": "No MCP servers active.",
