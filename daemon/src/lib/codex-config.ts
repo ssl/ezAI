@@ -10,6 +10,11 @@ import type { McpLaunch } from './mcp-client.ts';
 /** 'openai' is reserved by Codex for its own provider. */
 export const CODEX_PROVIDER = 'ezai';
 export const CODEX_KEY_ENV = 'EZAI_API_KEY';
+/**
+ * How long a stream may stay silent before Codex gives it up and retries. Codex's own 5 minutes are too short for a server on
+ * your own hardware: it streams nothing while it reads a long prompt, and every retry reads it from the start again.
+ */
+export const CODEX_STREAM_IDLE_MS = 30 * 60_000;
 
 export interface CodexProvider {
   label: string;
@@ -41,6 +46,7 @@ export function codexConfig(p: CodexProvider): string {
     `base_url = ${tomlString(p.baseUrl)}`,
     ...(p.withKey ? [`env_key = ${tomlString(CODEX_KEY_ENV)}`] : []),
     `wire_api = ${tomlString(p.wireApi)}`,
+    `stream_idle_timeout_ms = ${CODEX_STREAM_IDLE_MS}`,
     '',
   ].join('\n');
 }
