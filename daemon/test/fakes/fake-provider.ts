@@ -29,6 +29,8 @@ export interface FakeProviderState {
   responses: 'ok' | 'role' | 'missing';
   /** Whether /v1/messages/count_tokens exists. */
   countTokens: boolean;
+  /** Answers as a llama.cpp server (its `server` header) whose /props reports this context per request; null: not llama.cpp. */
+  llamaCppContext: number | null;
 }
 export interface FakeProvider {
   url: string;
@@ -88,6 +90,7 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
     modelsPath: null,
     responses: 'ok',
     countTokens: true,
+    llamaCppContext: null,
     ...init,
   };
 
@@ -225,8 +228,11 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
       res.writeHead(302, { location: state.redirectTo });
       return void res.end();
     }
-    const route: { protocol: Protocol | 'any'; run: (key: string | null) => unknown } | null =
-      req.method === 'GET' && url.pathname.endsWith('/models')
+    if (state.llamaCppContext !== null) res.setHeader('server', 'llama.cpp');
+    const llamaProps = state.llamaCppContext !== null && req.method === 'GET' && url.pathname === '/props';
+    const route: { protocol: Protocol | 'any'; run: (key: string | null) => unknown } | null = llamaProps
+      ? { protocol: 'openai', run: () => json(res, 200, { default_generation_settings: { n_ctx: state.llamaCppContext } }) }
+      : req.method === 'GET' && url.pathname.endsWith('/models')
         ? { protocol: 'any', run: () => models(res, url.pathname, url.searchParams) }
         : req.method === 'POST' && url.pathname.endsWith('/responses') && state.responses !== 'missing'
           ? { protocol: 'openai', run: () => responses(res, isRecord(body) ? body : {}) }
