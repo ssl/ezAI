@@ -448,6 +448,7 @@ test('env of an OpenAI-compatible code session: Codex config names the key varia
         'base_url = "https://api.openai.com/v1"',
         'env_key = "EZAI_API_KEY"',
         'wire_api = "responses"',
+        'stream_idle_timeout_ms = 1800000',
         '',
       ].join('\n'),
     );
