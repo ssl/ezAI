@@ -509,7 +509,7 @@ With the fake engines every `code` session on a Claude or Ollama profile uses a 
 * A prompt containing `[mcp]` answers `MCP: <name>(<transport>), … key: <the MCP key of the turn>` (`none` for either) with the servers it was given.
 * A prompt containing `[skills]` answers `Skills: <the folders in its config dir's skills> key: <the skills key of the turn>` (`none` for either).
 
-`chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`).
+`chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`; with `llamaCppContext` it answers as a llama.cpp server with a `/props`).
 Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 
 | Variable | Read by | Effect |

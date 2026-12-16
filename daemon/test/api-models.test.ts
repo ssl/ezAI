@@ -174,3 +174,48 @@ test('an unreachable provider is unavailable, not a crash', async () => {
     message: /not reachable at 127\.0\.0\.1:1\b/,
   });
 });
+
+test('llama.cpp: the context a request gets comes from /props, not the trained context its model list reports', async () => {
+  const models = {
+    data: [
+      { id: 'qwen4', meta: { n_ctx_train: 262_144 } },
+      { id: 'listed', context_length: 4096 },
+    ],
+  };
+  try {
+    reset({ models, key: KEY, llamaCppContext: 65_536 });
+    const list = await fetchApiModels(target('openai', KEY));
+    assert.deepEqual(
+      list.map((m) => [m.id, m.contextWindow]),
+      [
+        ['qwen4', 65_536],
+        ['listed', 4096],
+      ],
+    );
+    const props = fake.requests.find((r) => r.path === '/props');
+    assert.equal(props?.headers.authorization, `Bearer ${KEY}`, '/props is asked with the key, at the root of the server');
+
+    // another server is not asked
+    reset({ models, llamaCppContext: null });
+    assert.equal((await fetchApiModels(target('openai')))[0]?.contextWindow, undefined);
+    assert.ok(!fake.requests.some((r) => r.path === '/props'));
+  } finally {
+    fake.set({ llamaCppContext: null });
+  }
+});
+
+test('llama.cpp: meta.n_ctx of an entry wins over its trained context_length, shared by the --parallel slots', async () => {
+  const entry = (args: string[]) => ({
+    id: 'qwen4',
+    owned_by: 'llamacpp',
+    status: { value: 'loaded', args: ['llama-server', '--ctx-size', '131072', ...args] },
+    context_length: 1_048_576,
+    meta: { n_ctx: 131_072, n_ctx_train: 1_048_576 },
+  });
+  reset({ models: { data: [entry(['--parallel', '1'])] } });
+  assert.equal((await fetchApiModels(target('openai')))[0]?.contextWindow, 131_072);
+  reset({ models: { data: [entry(['-np', '4'])] } });
+  assert.equal((await fetchApiModels(target('openai')))[0]?.contextWindow, 32_768);
+  reset({ models: { data: [entry([])] } });
+  assert.equal((await fetchApiModels(target('openai')))[0]?.contextWindow, 131_072);
+});

@@ -27,12 +27,27 @@ const strings = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filt
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 
 function contextOf(m: Record<string, unknown>): number | undefined {
+  const llama = llamaCppEntryContext(m);
+  if (llama !== undefined) return llama;
   for (const f of CONTEXT_FIELDS) {
     const n = num(m[f]);
     if (n !== undefined && n > 0) return Math.floor(n);
   }
   const top = isRecord(m.top_provider) ? num(m.top_provider.context_length) : undefined;
   return top !== undefined && top > 0 ? Math.floor(top) : undefined;
+}
+
+/**
+ * A llama.cpp entry: its `context_length` is the context the model was trained with, `meta.n_ctx` what the server was started
+ * with, shared by its `--parallel` slots (named in `status.args` of a router's entry). Undefined for other servers.
+ */
+function llamaCppEntryContext(m: Record<string, unknown>): number | undefined {
+  const n = isRecord(m.meta) ? num(m.meta.n_ctx) : undefined;
+  if (n === undefined || n <= 0) return undefined;
+  const args = isRecord(m.status) && Array.isArray(m.status.args) ? m.status.args.map(String) : [];
+  const at = args.findIndex((a) => a === '--parallel' || a === '-np');
+  const slots = at >= 0 ? Number(args[at + 1]) : 1;
+  return Math.floor(n / (Number.isInteger(slots) && slots > 0 ? slots : 1));
 }
 
 // Anthropic's `max_tokens`, OpenRouter's `top_provider.max_completion_tokens`
@@ -133,6 +148,7 @@ export async function fetchApiModels(t: ApiTarget, signal?: AbortSignal): Promis
     base = anthropic ? `${t.baseUrl}/models` : `${t.baseUrl}/v1/models`;
     res = await get(page(null));
   }
+  const llamaCpp = !anthropic && /llama\.cpp/i.test(res.headers.get('server') ?? '');
   const out = new Map<string, ApiModelInfo>();
   for (let n = 1; ; n++) {
     const text = await res.text().catch(() => '');
@@ -153,5 +169,28 @@ export async function fetchApiModels(t: ApiTarget, signal?: AbortSignal): Promis
     if (!next || n >= MAX_PAGES) break;
     res = await get(page(next));
   }
+  // llama.cpp lists the context the model was trained with, not what the server was started with; /props says the latter
+  if (llamaCpp && [...out.values()].some((m) => m.contextWindow === undefined)) {
+    const window = await llamaCppContext(t.baseUrl, get);
+    if (window) for (const m of out.values()) m.contextWindow ??= window;
+  }
   return [...out.values()];
+}
+
+/** The context one request gets on a llama.cpp server (its --ctx-size shared by its slots); undefined when it does not say. */
+async function llamaCppContext(baseUrl: string, get: (url: string) => Promise<Response>): Promise<number | undefined> {
+  try {
+    const res = await get(`${baseUrl.replace(/\/v1\/?$/, '')}/props`);
+    if (!res.ok) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    const props: unknown = await res.json();
+    if (!isRecord(props)) return undefined;
+    const gen = isRecord(props.default_generation_settings) ? props.default_generation_settings : {};
+    const n = num(gen.n_ctx) ?? num(props.n_ctx);
+    return n !== undefined && n > 0 ? Math.floor(n) : undefined;
+  } catch {
+    return undefined;
+  }
 }
