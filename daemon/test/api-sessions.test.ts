@@ -275,6 +275,13 @@ describe('sessions on API accounts', () => {
     }
   });
 
+  test('the context fill of a session counts against the window the server lists, not the part Codex reports', async () => {
+    const s = await create({ kind: 'code', profileId: 'router', model: 'qwen/coder', prompt: 'hi' });
+    const g = await settled(s.id);
+    // the fake Codex reports 200000; the model list says 131072
+    assert.equal(g.session.context?.window, 131_072);
+  });
+
   test('Codex compacts its thread on /compact and takes the compaction settings when its thread starts', async () => {
     const before = await c.request('settings.get');
     try {
