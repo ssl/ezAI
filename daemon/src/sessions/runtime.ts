@@ -55,6 +55,8 @@ export interface TurnInput {
   configDir: string;
   /** Includes the new user prompt. Chat runtimes need it; Claude resumes via sdkSessionId. */
   history: SessionMessage[];
+  /** How this session compacts its conversation (settings and the model's window); absent: the engine's own defaults. */
+  compact?: CompactPolicy;
   /** Resolved lazily: the clean env for the Claude Code process. */
   env: () => Promise<Record<string, string>>;
   /** When present the runtime may keep its process alive between turns (background tasks); absent means one-shot. */
@@ -118,6 +120,35 @@ export interface TurnSink {
   cutOff?(): void;
   /** The models the agent offers on this account, for engines that only tell per session (ACP). */
   models(options: ModelOption[]): void;
+  /** The conversation was compacted; `summary` only from ezAI's own chats, which send it in place of what came before. */
+  compacted?(c: Compacted): void;
+}
+
+export interface Compacted {
+  auto: boolean;
+  summary?: string;
+  tokensBefore?: number;
+}
+
+/** What the settings say about compacting, with the context window of the session's model when ezAI knows it. */
+export interface CompactPolicy {
+  auto: boolean;
+  /** Share of `window`, in percent, at which the conversation is compacted on its own. */
+  percent: number;
+  window?: number;
+  /** The context the last turn filled, when known. */
+  used?: number;
+}
+
+/** The token count at which `p` compacts on its own; undefined when it does not, or the window is unknown. */
+export function autoCompactAt(p: CompactPolicy | undefined): number | undefined {
+  return p?.auto && p.window ? Math.floor((p.window * p.percent) / 100) : undefined;
+}
+
+/** `/compact`, with what the user asked the summary to focus on; null for any other prompt. */
+export function compactCommand(prompt: string): { instructions: string } | null {
+  const m = /^\s*\/compact(?:\s+([\s\S]*))?$/.exec(prompt);
+  return m ? { instructions: (m[1] ?? '').trim() } : null;
 }
 
 export interface Runtime {

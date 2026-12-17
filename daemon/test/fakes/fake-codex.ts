@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ interface Incoming {
     threadId?: string;
     model?: string;
     developerInstructions?: string;
+    config?: Record<string, unknown>;
     input?: { text?: string }[];
     approvalPolicy?: string;
     sandboxPolicy?: { type?: string };
@@ -49,6 +50,7 @@ let resumed: unknown = null;
 let policy: unknown = null;
 let startModel: string | null = null;
 let instructions: string | null = null;
+let threadConfig: unknown = null;
 
 /** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
 function providerReport(): Record<string, unknown> {
@@ -88,6 +90,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   if (text.includes('[resumed]')) reply = JSON.stringify(resumed);
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
+  if (text.includes('[compactconfig]')) reply = JSON.stringify(threadConfig);
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
   if (text.includes('[mcpconfig]')) {
     const file = join(home, 'config.toml');
@@ -208,11 +211,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     case 'thread/start':
       startModel = p.model ?? null;
       instructions = p.developerInstructions ?? null;
+      threadConfig = p.config ?? null;
       reply({ thread: { id: `thr_${process.pid}_${++threads}` } });
       break;
     case 'thread/resume':
       resumed = p;
       instructions = p.developerInstructions ?? null;
+      threadConfig = p.config ?? null;
       reply({ thread: { id: p.threadId } });
       break;
     case 'turn/start': {
@@ -228,6 +233,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         notify('item/agentMessage/delta', { threadId: p.threadId, turnId, itemId: `msg-${turnId}`, delta: 'Starting' });
         setTimeout(start, 500);
       } else start();
+      break;
+    }
+    case 'thread/compact/start': {
+      // like Codex: a turn of its own that holds one contextCompaction item, its id only in the notifications
+      const turnId = `turn_${++turns}`;
+      reply({});
+      notify('turn/started', { threadId: p.threadId, turn: { id: turnId, status: 'inProgress' } });
+      const item = { id: `compact-${turnId}`, type: 'contextCompaction' };
+      notify('item/started', { threadId: p.threadId, turnId, item });
+      notify('item/completed', { threadId: p.threadId, turnId, item });
+      notify('turn/completed', { threadId: p.threadId, turn: { id: turnId, status: 'completed' } });
       break;
     }
     case 'turn/interrupt':

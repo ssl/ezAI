@@ -45,7 +45,7 @@ async function boot() {
     /** @type {AppState} */ ({
       profiles: [],
       sessions: [],
-      settings: { language: 'en', theme: 'default-dark' },
+      settings: { language: 'en', theme: 'default-dark', autoCompact: true, autoCompactPercent: 80 },
       update: null,
       updating: false,
       memory: null,

@@ -348,6 +348,9 @@ export class RemoteRuntime implements Runtime {
       case 'models':
         port.turn?.sink.models(ev.options);
         return;
+      case 'compacted':
+        port.turn?.sink.compacted?.(ev.c);
+        return;
       case 'task':
         this.deps.sessionHost(sid).task(ev.task);
         return;

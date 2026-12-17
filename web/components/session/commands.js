@@ -3,18 +3,19 @@ import { t } from '../../core/ui.js';
 /** Handled in the app. */
 export const BUILTINS = ['clear', 'model', 'mode', 'effort', 'rename', 'archive', 'export', 'cost', 'mcp', 'help'];
 /** Claude Code's own commands that work as a normal prompt. */
-const PASS_THROUGH = ['compact', 'context', 'init', 'goal'];
+const PASS_THROUGH = ['context', 'init', 'goal'];
 
 /** @param {string} name */
 const described = (name) => ({ name, description: t(`session.cmd.${name}`) });
 
 /**
- * `custom` are the commands and skills of the project.
- * @param {{ claude: boolean, custom?: CommandInfo[] }} options
+ * `custom` are the commands and skills of the project. `compact`: the session's engine compacts its conversation when it is
+ * sent /compact (every engine but an ACP agent's).
+ * @param {{ claude: boolean, compact?: boolean, custom?: CommandInfo[] }} options
  * @returns {{ name: string, description: string }[]}
  */
-export function commandList({ claude, custom = [] }) {
-  const own = BUILTINS.filter((name) => name !== 'mcp' || claude).map(described);
+export function commandList({ claude, compact = false, custom = [] }) {
+  const own = [...BUILTINS.filter((name) => name !== 'mcp' || claude), ...(compact ? ['compact'] : [])].map(described);
   if (!claude) return own;
   const names = new Set(own.map((c) => c.name));
   const extra = [

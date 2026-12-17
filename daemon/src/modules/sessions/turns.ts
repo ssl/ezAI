@@ -3,6 +3,7 @@ import { type Client, ProtoErr } from '../../core/app.ts';
 import { errText } from '../../lib/errors.ts';
 import { chatEngineOf, engineOf } from '../../lib/providers.ts';
 import { looksLikeLimit } from '../../sessions/claude-sdk-mapping.ts';
+import { estimateTokens, summaryTurn } from '../../sessions/compaction.ts';
 import type { TurnSink } from '../../sessions/runtime.ts';
 import { getSettings } from '../core-modules.ts';
 import { requestApproval } from './approvals.ts';
@@ -137,6 +138,32 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
         createdAt: nowIso(),
       };
       store.addMessage(id, note);
+      ctx.emit('session.message', { sid: id, message: note }, 'sessions');
+    },
+    compacted: (c) => {
+      if (!store.get(id)) return;
+      const note: SessionMessage = {
+        id: app.newId(),
+        role: 'system',
+        parts: [
+          {
+            type: 'compaction',
+            auto: c.auto,
+            ...(c.summary ? { summary: c.summary } : {}),
+            ...(c.tokensBefore !== undefined ? { tokensBefore: c.tokensBefore } : {}),
+          },
+        ],
+        createdAt: nowIso(),
+      };
+      store.addMessage(id, note);
+      // the reply that follows is a message of its own, after the note
+      live.curMsg = null;
+      // an ezAI chat starts again from its summary; Claude Code and Codex report their new fill with the turn's usage
+      const window = store.get(id)?.context?.window;
+      if (c.summary && window) {
+        store.patch(id, { context: { used: estimateTokens(summaryTurn(c.summary)), window } });
+        emitUpdated(ctx, id);
+      }
       ctx.emit('session.message', { sid: id, message: note }, 'sessions');
     },
     limit: (message) => {

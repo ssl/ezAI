@@ -174,6 +174,21 @@ test('a fresh install is in English, also on a Dutch system, until the user pick
   }
 });
 
+test('settings.update takes the compaction settings, and a threshold only from 50 to 95 percent', async () => {
+  const c = await connect(td);
+  try {
+    const next = await c.request('settings.update', { autoCompact: false, autoCompactPercent: 60 });
+    assert.equal(next.autoCompact, false);
+    assert.equal(next.autoCompactPercent, 60);
+    for (const autoCompactPercent of [49, 96, 70.5])
+      assert.equal((await c.raw('settings.update', { autoCompactPercent })).error?.code, 'bad_request', String(autoCompactPercent));
+    assert.equal((await c.request('settings.get')).autoCompactPercent, 60);
+  } finally {
+    await c.request('settings.update', { autoCompact: true, autoCompactPercent: 80 });
+    c.close();
+  }
+});
+
 test('a fresh config gets the default local profile and an existing config keeps its own', () => {
   assert.deepEqual(defaultConfig().profiles, [{ id: 'local', label: 'Local', type: 'ollama', color: 4 }]);
   const home = mkdtempSync(join(tmpdir(), 'ezai-config-'));
@@ -204,13 +219,34 @@ test('settings that someone wrote to the store by hand are only taken over where
   try {
     await c.request('store.set', {
       key: 'settings',
-      value: { language: 'fr', theme: 7, approvalTimeoutSec: 'soon', defaultProfileId: 'x' },
+      value: { language: 'fr', theme: 7, approvalTimeoutSec: 'soon', defaultProfileId: 'x', autoCompact: 'yes', autoCompactPercent: 99 },
     });
-    assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'default-dark', approvalTimeoutSec: null });
+    assert.deepEqual(await c.request('settings.get'), {
+      language: 'en',
+      theme: 'default-dark',
+      approvalTimeoutSec: null,
+      autoCompact: true,
+      autoCompactPercent: 80,
+    });
     await c.request('store.set', { key: 'settings', value: 'not an object' });
-    assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'default-dark', approvalTimeoutSec: null });
-    await c.request('store.set', { key: 'settings', value: { language: 'en', theme: 'paper', approvalTimeoutSec: 30 } });
-    assert.deepEqual(await c.request('settings.get'), { language: 'en', theme: 'paper', approvalTimeoutSec: 30 });
+    assert.deepEqual(await c.request('settings.get'), {
+      language: 'en',
+      theme: 'default-dark',
+      approvalTimeoutSec: null,
+      autoCompact: true,
+      autoCompactPercent: 80,
+    });
+    await c.request('store.set', {
+      key: 'settings',
+      value: { language: 'en', theme: 'paper', approvalTimeoutSec: 30, autoCompact: false, autoCompactPercent: 60 },
+    });
+    assert.deepEqual(await c.request('settings.get'), {
+      language: 'en',
+      theme: 'paper',
+      approvalTimeoutSec: 30,
+      autoCompact: false,
+      autoCompactPercent: 60,
+    });
   } finally {
     if (before.value === null) await c.request('store.delete', { key: 'settings' });
     else await c.request('store.set', { key: 'settings', value: before.value });

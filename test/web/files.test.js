@@ -28,7 +28,7 @@ test('the answer for a folder the user already left does not replace the list of
       /** @type {AppState} */ ({
         profiles: [],
         sessions: [],
-        settings: { language: 'en', theme: 't' },
+        settings: { language: 'en', theme: 't', autoCompact: true, autoCompactPercent: 80 },
         update: null,
         updating: false,
         memory: null,

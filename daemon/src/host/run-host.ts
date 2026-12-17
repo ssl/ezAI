@@ -332,6 +332,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       rateLimit: (info) => void (open() && emit({ t: 'rateLimit', info })),
       limit: (message) => void (open() && emit({ t: 'limit', message })),
       models: (options) => void (open() && emit({ t: 'models', options })),
+      compacted: (c) => void (open() && emit({ t: 'compacted', c })),
     };
   }
 

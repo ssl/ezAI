@@ -8,7 +8,7 @@ import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
 import { PACKAGE_VERSION } from '../lib/package.ts';
 import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
-import type { TurnInput, TurnSink } from './runtime.ts';
+import { autoCompactAt, type CompactPolicy, compactCommand, type TurnInput, type TurnSink } from './runtime.ts';
 import { editsInside } from './tool-paths.ts';
 import { primePrompt } from './transfer.ts';
 
@@ -162,6 +162,18 @@ export function codexSkillArgs(off: string[] | undefined): string[] {
   return ['-c', `skills.config=[${off.map((p) => `{path=${JSON.stringify(p)},enabled=false}`).join(',')}]`];
 }
 
+/**
+ * The thread's compaction settings. Codex compacts on its own once the context passes its limit, and does not know the window
+ * of a model on another provider, so it would compact too late or not at all: both are set when ezAI knows the window. Off
+ * is a limit no conversation reaches.
+ */
+export function codexCompactConfig(p: CompactPolicy): Record<string, number> {
+  const window: Record<string, number> = p.window ? { model_context_window: p.window } : {};
+  if (!p.auto) return { ...window, model_auto_compact_token_limit: Number.MAX_SAFE_INTEGER };
+  const at = autoCompactAt(p);
+  return at === undefined ? {} : { ...window, model_auto_compact_token_limit: at };
+}
+
 export async function openCodex(
   env: Record<string, string>,
   handlers: ConstructorParameters<typeof RpcPeer>[1],
@@ -215,6 +227,8 @@ interface Turn {
   buffer: TurnBuffer;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number; context?: { used: number; window: number } } | null;
   failure: CodexError | null;
+  /** Started with /compact: the compaction it reports is the user's, not Codex's own. */
+  compacting: boolean;
   done(error?: Error): void;
 }
 
@@ -255,6 +269,7 @@ class CodexConnection implements AgentConnection {
       ...(input.model && input.model !== 'default' ? { model: input.model } : {}),
       // developer instructions of the thread; resume takes them as well, so a changed memory reaches a resumed thread
       ...(input.memory ? { developerInstructions: input.memory } : {}),
+      ...(input.compact ? { config: codexCompactConfig(input.compact) } : {}),
     };
     try {
       if (input.sdkSessionId) {
@@ -294,9 +309,25 @@ class CodexConnection implements AgentConnection {
       done = (error) => (error ? reject(error) : resolve());
     });
     finished.catch(() => {});
-    this.cur = { sink, mode: input.permissionMode, cwd: input.cwd, buffer: new TurnBuffer(sink), usage: null, failure: null, done };
+    const compacting = compactCommand(input.prompt) !== null;
+    this.cur = {
+      sink,
+      mode: input.permissionMode,
+      cwd: input.cwd,
+      buffer: new TurnBuffer(sink),
+      usage: null,
+      failure: null,
+      compacting,
+      done,
+    };
     this.stopPending = false;
     try {
+      if (compacting) {
+        // Codex runs the compaction as a turn of its own; its id comes with turn/started
+        await this.peer.request('thread/compact/start', { threadId: this.threadId });
+        await finished;
+        return;
+      }
       const started = await this.peer.request('turn/start', {
         threadId: this.threadId,
         input: [{ type: 'text', text: prompt }],
@@ -371,6 +402,14 @@ class CodexConnection implements AgentConnection {
         // without an `error` member the notification is the error itself
         if (!p.willRetry) t.failure = readError(p.error) ?? readError(p);
         break;
+      case 'turn/started': {
+        const id = isRecord(p.turn) ? str(p.turn.id) : undefined;
+        if (id && !this.turnId) {
+          this.turnId = id;
+          if (this.stopPending) this.interrupt();
+        }
+        break;
+      }
       case 'turn/completed':
         this.onTurnCompleted(t, readTurn(p.turn));
         break;
@@ -392,6 +431,11 @@ class CodexConnection implements AgentConnection {
     if (item.type === 'agentMessage') {
       if (item.text !== undefined) t.buffer.setText(item.text);
       this.flush(t);
+      return;
+    }
+    if (item.type === 'contextCompaction') {
+      this.flush(t);
+      t.sink.compacted?.({ auto: !t.compacting });
       return;
     }
     const call = toolCall(item);

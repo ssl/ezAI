@@ -7,7 +7,17 @@ import { isRecord } from '../lib/guards.ts';
 import { assertModelServer } from '../lib/model-server.ts';
 import { sse } from '../lib/sse.ts';
 import { looksLikeLimit } from './claude-sdk-mapping.ts';
-import { chatSystemPrompt, type Runtime, type TurnInput, type TurnSink, type UsageData, withMemory } from './runtime.ts';
+import { estimateTokens, fitTurns, SUMMARY_SYSTEM, sinceCompaction, summaryRequest, summaryTurn } from './compaction.ts';
+import {
+  autoCompactAt,
+  chatSystemPrompt,
+  compactCommand,
+  type Runtime,
+  type TurnInput,
+  type TurnSink,
+  type UsageData,
+  withMemory,
+} from './runtime.ts';
 import { messageText } from './transfer.ts';
 
 /** A reply that streams longer than this is stuck. */
@@ -21,11 +31,14 @@ export interface ChatTurn {
 
 /**
  * The stored history as alternating user/assistant turns: ezAI's own notes and thinking are left out, tool parts become
- * text, images stay images only for a model that takes them. Starts with a user turn and ends with one.
+ * text, images stay images only for a model that takes them. Starts with a user turn and ends with one. After a compaction
+ * the summary stands in for everything before it.
  */
 export function chatTurns(history: SessionMessage[], images: boolean, prompt: string): ChatTurn[] {
   const out: ChatTurn[] = [];
-  for (const m of history) {
+  const { summary, messages } = sinceCompaction(history);
+  if (summary) out.push({ role: 'user', blocks: [{ type: 'text', text: summaryTurn(summary) }] });
+  for (const m of messages) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
     const blocks: Block[] = [];
     for (const p of m.parts) {
@@ -113,6 +126,24 @@ interface Acc {
   cutOff: boolean;
 }
 
+/** What a summary request may fill of the window: room is left for the summary itself. */
+const SUMMARY_INPUT_SHARE = 0.75;
+
+const turnTokens = (t: ChatTurn) => estimateTokens(textOf(t.blocks));
+const historyTokens = (history: SessionMessage[]) => chatTurns(history, false, '').reduce((n, t) => n + turnTokens(t), 0);
+const newAcc = (): Acc => ({
+  id: randomUUID(),
+  text: '',
+  thinking: '',
+  usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  limit: null,
+  cutOff: false,
+});
+/** The context a request filled: what went in and what came out. */
+const filled = (u: UsageData) => u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.outputTokens;
+
+type Delta = (part: 'text' | 'thinking', text: string) => void;
+
 /** Chat sessions of api profiles: one streaming request per turn, straight to the provider (Anthropic Messages or OpenAI Chat Completions). */
 export class ApiChatRuntime implements Runtime {
   private target: (profileId: string, model: string) => Promise<ApiTarget>;
@@ -124,16 +155,101 @@ export class ApiChatRuntime implements Runtime {
     if (signal.aborted) return;
     const t = await this.target(input.profileId, input.model);
     await assertModelServer(t.baseUrl, 'the model server');
-    const turns = chatTurns(input.history, t.images, input.prompt);
+    const redact = (s: string) => redactKey(s, t.key);
+    const command = compactCommand(input.prompt);
+    if (command) {
+      await this.compact(input, t, sink, signal, input.history, { auto: false, instructions: command.instructions });
+      return;
+    }
+    const at = autoCompactAt(input.compact);
+    let history = input.history;
+    // already past the threshold before this turn (the setting was just switched on, or a compaction after the last reply failed)
+    if (at !== undefined && Math.max(input.compact?.used ?? 0, historyTokens(history)) >= at) {
+      const compacted = await this.compact(input, t, sink, signal, history, { auto: true, instructions: '' });
+      if (!compacted) return;
+      // the summary includes the request this turn answers; it is sent once more, as the turn's own
+      const last = history.at(-1);
+      history = [compacted, ...(last?.role === 'user' ? [last] : [])];
+    }
+    const turns = chatTurns(history, t.images, input.prompt);
     const system = withMemory(chatSystemPrompt(), input.memory);
-    const acc: Acc = {
-      id: randomUUID(),
-      text: '',
-      thinking: '',
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      limit: null,
-      cutOff: false,
+    const acc = newAcc();
+    const keep = () => {
+      if (acc.text || acc.thinking)
+        sink.message(
+          [...(acc.thinking ? [{ type: 'thinking' as const, text: acc.thinking }] : []), { type: 'text', text: acc.text }],
+          input.model,
+          acc.id,
+        );
     };
+    try {
+      await this.request(input, t, system, turns, signal, (part, text) => sink.delta(acc.id, part, text), acc);
+    } catch (e) {
+      keep();
+      throw e;
+    }
+    keep();
+    if (signal.aborted) return;
+    if (acc.limit !== null) {
+      sink.limit(redact(acc.limit));
+      return;
+    }
+    if (!acc.text && !acc.thinking) sink.message([{ type: 'text', text: '' }], input.model, acc.id);
+    if (acc.cutOff) sink.cutOff?.();
+    const window = input.compact?.window;
+    const used = filled(acc.usage) || turns.reduce((n, x) => n + turnTokens(x), 0) + estimateTokens(acc.text);
+    sink.usage({ ...acc.usage, ...(window ? { context: { used, window } } : {}) });
+    // compacted after the reply that passed the threshold, so the next message starts with room
+    if (at !== undefined && used >= at) {
+      const reply: SessionMessage = { id: acc.id, role: 'assistant', parts: [{ type: 'text', text: acc.text }], createdAt: '' };
+      try {
+        await this.compact(input, t, sink, signal, [...history, reply], { auto: true, instructions: '' });
+      } catch {
+        // the reply stands; the next turn tries again before it is sent
+      }
+    }
+  }
+
+  /**
+   * Asks the model for a summary of `history` and records it. Answers the system message that now stands for the history,
+   * or null when the turn was stopped meanwhile.
+   */
+  private async compact(
+    input: TurnInput,
+    t: ApiTarget,
+    sink: TurnSink,
+    signal: AbortSignal,
+    history: SessionMessage[],
+    how: { auto: boolean; instructions: string },
+  ): Promise<SessionMessage | null> {
+    const window = input.compact?.window;
+    const turns = fitTurns(chatTurns(history, false, ''), turnTokens, window ? Math.floor(window * SUMMARY_INPUT_SHARE) : undefined);
+    const ask: Block = { type: 'text', text: summaryRequest(how.instructions) };
+    const last = turns.at(-1);
+    if (last?.role === 'user') last.blocks.push(ask);
+    else turns.push({ role: 'user', blocks: [ask] });
+    if (turns.length === 1 && !last) throw new ProtoErr('bad_request', 'there is nothing to compact yet');
+    const tokensBefore = turns.reduce((n, x) => n + turnTokens(x), 0);
+    const acc = await this.request(input, t, SUMMARY_SYSTEM, turns, signal, () => {});
+    if (signal.aborted) return null;
+    if (acc.limit !== null) throw new ProtoErr('unavailable', redactKey(acc.limit, t.key));
+    const summary = acc.text.trim();
+    if (!summary) throw new ProtoErr('unavailable', 'the model returned no summary to compact the conversation with');
+    sink.usage(acc.usage);
+    sink.compacted?.({ auto: how.auto, summary, tokensBefore });
+    return { id: randomUUID(), role: 'system', parts: [{ type: 'compaction', auto: how.auto, summary }], createdAt: '' };
+  }
+
+  /** One streaming request; what streams goes to `onDelta` and into the answer. Throws a (redacted) ProtoErr when it fails. */
+  private async request(
+    input: TurnInput,
+    t: ApiTarget,
+    system: string,
+    turns: ChatTurn[],
+    signal: AbortSignal,
+    onDelta: Delta,
+    acc: Acc = newAcc(),
+  ): Promise<Acc> {
     const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     const redact = (s: string) => redactKey(s, t.key);
     const post = (body: unknown) =>
@@ -144,15 +260,10 @@ export class ApiChatRuntime implements Runtime {
         redirect: 'error',
         signal: fetchSignal,
       });
-    const keep = () => {
-      if (acc.text || acc.thinking)
-        sink.message(
-          [...(acc.thinking ? [{ type: 'thinking' as const, text: acc.thinking }] : []), { type: 'text', text: acc.text }],
-          input.model,
-          acc.id,
-        );
+    const delta: Delta = (part, text) => {
+      acc[part] += text;
+      onDelta(part, text);
     };
-
     try {
       let res: Response;
       if (t.protocol === 'anthropic') {
@@ -176,32 +287,24 @@ export class ApiChatRuntime implements Runtime {
         const { message, code } = providerMessage(await res.text());
         const text = redact(`${res.status} ${message}`);
         if (isLimit(res.status, code, message)) {
-          sink.limit(text);
-          return;
+          acc.limit = text;
+          return acc;
         }
         // the provider refused what was asked (an unknown model, a bad parameter), or it is down or refuses the key: not a daemon bug
         throw new ProtoErr([400, 404, 422].includes(res.status) ? 'bad_request' : 'unavailable', text);
       }
-      if (t.protocol === 'anthropic') await this.anthropic(res, sink, acc);
-      else await this.openai(res, sink, acc);
+      if (t.protocol === 'anthropic') await this.anthropic(res, delta, acc);
+      else await this.openai(res, delta, acc);
     } catch (e) {
-      keep();
-      if (signal.aborted) return;
+      if (signal.aborted) return acc;
       if (e instanceof ProtoErr) throw new ProtoErr(e.code, redact(e.message));
       if (fetchSignal.aborted) throw new ProtoErr('unavailable', `no complete answer within ${TURN_TIMEOUT_MS / 60_000} minutes`);
       throw new ProtoErr('unavailable', redact(errText(e)));
     }
-    keep();
-    if (acc.limit !== null) {
-      sink.limit(redact(acc.limit));
-      return;
-    }
-    if (!acc.text && !acc.thinking) sink.message([{ type: 'text', text: '' }], input.model, acc.id);
-    if (acc.cutOff) sink.cutOff?.();
-    sink.usage(acc.usage);
+    return acc;
   }
 
-  private async anthropic(res: Response, sink: TurnSink, acc: Acc): Promise<void> {
+  private async anthropic(res: Response, delta: Delta, acc: Acc): Promise<void> {
     for await (const ev of sse(res)) {
       let d: unknown;
       try {
@@ -217,9 +320,8 @@ export class ApiChatRuntime implements Runtime {
         acc.usage.cacheReadTokens = num(u.cache_read_input_tokens);
         acc.usage.cacheWriteTokens = num(u.cache_creation_input_tokens);
       } else if (type === 'content_block_delta' && isRecord(d.delta)) {
-        if (d.delta.type === 'text_delta' && typeof d.delta.text === 'string') this.delta(sink, acc, 'text', d.delta.text);
-        else if (d.delta.type === 'thinking_delta' && typeof d.delta.thinking === 'string')
-          this.delta(sink, acc, 'thinking', d.delta.thinking);
+        if (d.delta.type === 'text_delta' && typeof d.delta.text === 'string') delta('text', d.delta.text);
+        else if (d.delta.type === 'thinking_delta' && typeof d.delta.thinking === 'string') delta('thinking', d.delta.thinking);
       } else if (type === 'message_delta') {
         if (isRecord(d.delta) && d.delta.stop_reason === 'max_tokens') acc.cutOff = true;
         if (isRecord(d.usage)) {
@@ -238,7 +340,7 @@ export class ApiChatRuntime implements Runtime {
     }
   }
 
-  private async openai(res: Response, sink: TurnSink, acc: Acc): Promise<void> {
+  private async openai(res: Response, delta: Delta, acc: Acc): Promise<void> {
     for await (const ev of sse(res)) {
       if (ev.data.trim() === '[DONE]') return;
       let d: unknown;
@@ -259,10 +361,10 @@ export class ApiChatRuntime implements Runtime {
       const choice = Array.isArray(d.choices) && isRecord(d.choices[0]) ? d.choices[0] : null;
       if (choice?.finish_reason === 'length') acc.cutOff = true;
       if (choice && isRecord(choice.delta)) {
-        const delta = choice.delta;
-        const reasoning = delta.reasoning_content ?? delta.reasoning;
-        if (typeof reasoning === 'string' && reasoning) this.delta(sink, acc, 'thinking', reasoning);
-        if (typeof delta.content === 'string' && delta.content) this.delta(sink, acc, 'text', delta.content);
+        const chunk = choice.delta;
+        const reasoning = chunk.reasoning_content ?? chunk.reasoning;
+        if (typeof reasoning === 'string' && reasoning) delta('thinking', reasoning);
+        if (typeof chunk.content === 'string' && chunk.content) delta('text', chunk.content);
       }
       if (isRecord(d.usage)) {
         const cached = isRecord(d.usage.prompt_tokens_details) ? num(d.usage.prompt_tokens_details.cached_tokens) : 0;
@@ -271,10 +373,5 @@ export class ApiChatRuntime implements Runtime {
         acc.usage.outputTokens = num(d.usage.completion_tokens);
       }
     }
-  }
-
-  private delta(sink: TurnSink, acc: Acc, part: 'text' | 'thinking', text: string): void {
-    acc[part] += text;
-    sink.delta(acc.id, part, text);
   }
 }

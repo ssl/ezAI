@@ -74,8 +74,8 @@ Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined
 | `store.set` | sessions | `key`, `value` (any JSON, < 1 MB) | `{}` |
 | `store.delete` | sessions | `key` | `{}` |
 | `store.list` | sessions | `prefix?` | `string[]` of keys |
-| `settings.get` | sessions | | `Settings` `{language:'nl'\|'en', theme, approvalTimeoutSec?}` |
-| `settings.update` | sessions | any subset of Settings (`approvalTimeoutSec` is `null` or an integer >= 10) | updated `Settings`; emits `settings.updated` |
+| `settings.get` | sessions | | `Settings` `{language:'nl'\|'en', theme, approvalTimeoutSec?, autoCompact, autoCompactPercent}` |
+| `settings.update` | sessions | any subset of Settings (`approvalTimeoutSec` is `null` or an integer >= 10; `autoCompactPercent` an integer from 50 to 95) | updated `Settings`; emits `settings.updated` |
 | `folders.get` | admin | | `FolderRoot[]` `{path, abs, exists}`: the folders ezAI may open (`fileRoots` in `config.json`), the default first. `path` is as stored (absolute or `~/…`), `abs` expanded, `exists` whether it is a folder now |
 | `folders.set` | admin | `roots: string[]` (1..50, each 1..4096 chars) | `FolderRoot[]`. Replaces the whole list and saves `config.json`; the first is where a new code session starts. Each path must be absolute or start with `~/`, and a trailing separator is dropped; a folder given twice counts once. A folder not in the list yet must exist; one already in it may be missing, so a missing default does not block other changes. `bad_request` for an empty list or a bad or missing path, `conflict` when an account's `additionalDirectories` would lie outside every folder. Files, previews and new sessions follow at once; a session that runs keeps its folder |
 | `folders.browse` | admin | `path?` (absolute or `~/…`; default the home folder) | `FolderListing` `{path, dirs: {name, path}[]}`: the subfolders of any folder on this computer, to pick a new folder from in Settings. `path` is real; links to folders count, hidden folders (a name starting with `.`) and files are left out; at most 2000, by name. `not_found` for a path that does not exist, `bad_request` for a file or a relative path, `forbidden` when it cannot be read |
@@ -86,7 +86,7 @@ Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined
 
 ```jsonc
 {"id":2,"op":"store.set","params":{"key":"ui.sidebar","value":{"open":true}}}   → {"id":2,"ok":true,"result":{}}
-{"id":3,"op":"settings.update","params":{"theme":"default-light"}}              → {"id":3,"ok":true,"result":{"language":"en","theme":"default-light","approvalTimeoutSec":null}}
+{"id":3,"op":"settings.update","params":{"theme":"default-light"}}              → {"id":3,"ok":true,"result":{"language":"en","theme":"default-light","approvalTimeoutSec":null,"autoCompact":true,"autoCompactPercent":80}}
 ```
 
 ### 4.2 Profiles
@@ -219,7 +219,17 @@ Possible errors: `not_found` (with `details: {reason: 'no_folder', path}` when t
 
 The system note of a model switch Claude Code made itself carries `switch: {from, to}`.
 
-Message parts (`MessagePart`): `text`, `thinking`, `tool_use {toolUseId,name,input}`, `tool_result {toolUseId,content,isError?,images?}` (`images`: what a tool returned as pictures, such as a screenshot) and `image {mediaType,data}` (a picture the user sent along, base64).
+Message parts (`MessagePart`): `text`, `thinking`, `tool_use {toolUseId,name,input}`, `tool_result {toolUseId,content,isError?,images?}` (`images`: what a tool returned as pictures, such as a screenshot) and `image {mediaType,data}` (a picture the user sent along, base64). A system message with a `compaction {auto, summary?, tokensBefore?}` part marks where the conversation was compacted (see below).
+
+### Compacting
+
+A conversation that fills its model's context is compacted: summarised, so the session can go on. Sending `/compact` (optionally followed by what the summary should focus on) does it by hand in every session but one on an ACP agent (Google); with the setting `autoCompact` on (the default) it happens on its own once the context passes `autoCompactPercent` (default 80) of the model's window. Either way the session gets a system message with a `compaction` part (`auto` says which), and a manual compaction has no assistant reply.
+
+* **Claude Code** compacts itself. `/compact` goes to it as a prompt; the settings reach it as `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` or, when off, `DISABLE_AUTO_COMPACT=1`, and on an API account other than Anthropic also `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. Its `compact_boundary` becomes the `compaction` note, with `tokensBefore`.
+* **Codex** compacts its thread on `thread/compact/start`. Its thread starts and resumes with `config` `model_context_window` and `model_auto_compact_token_limit` when the window is known (listed by the API account's provider, or reported by Codex in an earlier turn, which reaches it with its next process); off is a limit no conversation reaches. Its `contextCompaction` item becomes the note.
+* **ezAI's own chats** (API and Ollama) ask the model for a summary and store it as `summary`; from then on they send the summary in place of the messages before it. On its own, an API chat compacts after a reply that passed the threshold, or before a turn when the context already had; the window is the one the provider lists. An Ollama chat compacts only by hand: Ollama does not say how much context its server gives a model.
+
+The window of an API account's model is what its `/models` lists. A llama.cpp server lists the context the model was trained with as `context_length`; ezAI takes `meta.n_ctx` of the entry instead, divided by the `--parallel` slots its `status.args` name, and when an entry has no `meta` it asks the server's `/props` (the server is known by its `server` header) for `default_generation_settings.n_ctx`.
 
 ```jsonc
 {"id":10,"op":"sessions.create","params":{"kind":"code","profileId":"personal","prompt":"say ok","cwd":"/Users/me/Projects/x"}}
@@ -496,7 +506,7 @@ The daemon has no test mode: no code path asks whether a test runs it. It does r
 * The fixed time limits tests would otherwise wait out are options with the real value as default: `startServer({ authTimeoutMs })` (the 5 s for the auth frame), `createNavigationGuard(app, { cdpTimeoutMs })` (the side browser's 5 s for a CDP answer), `createConnections(onGone, { attemptMs, retryMs, firstDelayMs })` (the tries to connect to the desktop app), `startCdpRelay(url, { probeWaitMs, openMs })` (how long the relay waits for pages to answer and for the app's endpoint to open) and `new ClaudeRuntime(loadQuery, { interruptGraceMs })` (how long an interrupted turn may take to end before its process is given up on). The launchd functions of `lib/startup.ts` and `ezai service uninstall` (`commands/service.ts`) take the `launchctl` they run; the CLI and the startup ops pass a dry one when `EZAI_LAUNCHD_DRYRUN=1`.
 * `EZAI_CLAUDE_BIN`, `EZAI_CODEX_BIN` and `EZAI_AGY_BIN` point the daemon at another executable than the `claude`, `codex` or `agy` on the PATH (for tests and unusual installs). `fakeEngines()` sets them to `fake-claude.ts` (only `setup-token` and `--version`), `fake-codex.ts` and `fake-agy.ts`.
 
-For chatgpt and google profiles the real runtimes talk to `fake-codex.ts` and `fake-agy.ts`. They speak the subset of the protocol ezAI uses, reply `Codex: <prompt>` / `Google: <prompt>` and know the same markers (`EZAI_FAKE_LOGIN_MS`, read by the stand-ins themselves, sets how long a sign-in takes); `fake-codex.ts` also knows `[mcpconfig]` and `[mcptool]`, `fake-agy.ts` `[mcp]` (see their first lines). `fake-mcp.ts` is a stand-in MCP server on stdio, with the tool `echo` and one named after a hash of `FAKE_MCP_TOKEN`.
+For chatgpt and google profiles the real runtimes talk to `fake-codex.ts` and `fake-agy.ts`. They speak the subset of the protocol ezAI uses, reply `Codex: <prompt>` / `Google: <prompt>` and know the same markers (`EZAI_FAKE_LOGIN_MS`, read by the stand-ins themselves, sets how long a sign-in takes); `fake-codex.ts` also knows `[mcpconfig]`, `[mcptool]` and `[compactconfig]`, and answers `thread/compact/start` with a turn that holds one `contextCompaction` item, `fake-agy.ts` `[mcp]` (see their first lines). `fake-mcp.ts` is a stand-in MCP server on stdio, with the tool `echo` and one named after a hash of `FAKE_MCP_TOKEN`.
 
 With the fake engines every `code` session on a Claude or Ollama profile uses a scripted runtime instead of the Agent SDK:
 

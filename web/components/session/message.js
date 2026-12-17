@@ -1,3 +1,4 @@
+import { fmtNumber } from '../../core/format.js';
 import { imageSrc, loadWhenNear, openLightbox } from '../../core/images.js';
 import { h, t } from '../../core/ui.js';
 import { renderMarkdown } from './markdown.js';
@@ -71,6 +72,32 @@ function thinkingEl(text) {
     { 'data-part': 'thinking' },
     h('summary', {}, t('session.thinking')),
     h('div', { 'data-part': 'thinking-body' }, text),
+  );
+}
+
+/**
+ * The note where a conversation was compacted, with the summary an ezAI chat goes on from.
+ * @param {Extract<MessagePart, { type: 'compaction' }>} p
+ */
+function compactionEl(p) {
+  const head = [
+    t(p.auto ? 'session.compaction.auto' : 'session.compaction.manual'),
+    p.tokensBefore ? t('session.compaction.before', { tokens: fmtNumber(p.tokensBefore) }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return h(
+    'div',
+    { 'data-part': 'session-note', 'data-kind': 'compaction' },
+    head,
+    p.summary
+      ? h(
+          'details',
+          { 'data-part': 'compaction-summary' },
+          h('summary', {}, t('session.compaction.summary')),
+          renderMarkdown(h('div', { 'data-part': 'md' }), p.summary),
+        )
+      : null,
   );
 }
 
@@ -225,6 +252,9 @@ export function renderMessageNodes(msg, { toolUse, toolResult, subPart }) {
     } else if (p.type === 'tool_result') {
       bubble = null;
       toolResult(p);
+    } else if (p.type === 'compaction') {
+      bubble = null;
+      nodes.push(compactionEl(p));
     }
   }
   return nodes;

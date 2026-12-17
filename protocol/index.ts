@@ -287,7 +287,13 @@ export type MessagePart =
   | { type: 'thinking'; text: string; parentToolUseId?: string }
   | { type: 'tool_use'; toolUseId: string; name: string; input: unknown; parentToolUseId?: string }
   | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean; images?: ImageData[]; parentToolUseId?: string }
-  | ({ type: 'image'; parentToolUseId?: string } & ImageData);
+  | ({ type: 'image'; parentToolUseId?: string } & ImageData)
+  /**
+   * In a system message: the conversation before it was compacted. `summary` is what an ezAI chat (API, Ollama) sends in place
+   * of the older messages; Claude Code and Codex keep their own summary, so it is absent there. `auto`: compacted because the
+   * context passed the threshold of the settings, not by /compact.
+   */
+  | { type: 'compaction'; auto: boolean; summary?: string; tokensBefore?: number; parentToolUseId?: string };
 
 /** An image as base64 (pasted by the user, or returned by a tool such as a screenshot). */
 export interface ImageData {
@@ -714,4 +720,8 @@ export interface Settings {
   language: 'nl' | 'en';
   theme: string;
   approvalTimeoutSec?: number | null;
+  /** Compact a session's conversation on its own once its context passes `autoCompactPercent` of the model's window. */
+  autoCompact: boolean;
+  /** 50 to 95. */
+  autoCompactPercent: number;
 }
