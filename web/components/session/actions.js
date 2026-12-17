@@ -17,6 +17,7 @@ import { exportChat } from './export.js';
  * @property {(kind: import('./account-switch.js').SwitchKind) => void} startSwitch
  * @property {(messageId: string) => number} laterTurns how many user messages on screen come after this message
  * @property {(res: UndoResult) => void} onUndone
+ * @property {() => boolean} autoCompactDefault the setting autoCompact, which a session follows until it is switched here
  */
 
 /** @param {SessionActionsOptions} options */
@@ -33,6 +34,7 @@ export function createSessionActions({
   startSwitch,
   laterTurns,
   onUndone,
+  autoCompactDefault,
 }) {
   /**
    * Takes the conversation back to before the user message `messageId` (or the turn of another message); asks first when that
@@ -80,6 +82,8 @@ export function createSessionActions({
     if (title && title !== data.session?.title) await update({ title });
   }
   const toggleArchive = () => update({ archived: !data.session?.archived });
+  const autoCompactOn = () => data.session?.autoCompact ?? autoCompactDefault();
+  const toggleAutoCompact = () => update({ autoCompact: !autoCompactOn() });
   async function remove() {
     const sure = await confirmDialog({
       title: t('session.actions.delete'),
@@ -154,6 +158,12 @@ export function createSessionActions({
         tasks.alive() ? { label: t('session.actions.closeProcess'), onSelect: closeProcess } : null,
         { label: t('session.actions.rename'), onSelect: rename },
         data.isClaude() ? { label: t('session.actions.mcp'), onSelect: openMcp } : null,
+        data.autoCompacts()
+          ? {
+              label: t(autoCompactOn() ? 'session.actions.autoCompactOff' : 'session.actions.autoCompactOn'),
+              onSelect: toggleAutoCompact,
+            }
+          : null,
         { label: t('session.actions.export'), onSelect: exportMarkdown },
         { label: t('session.actions.transfer'), onSelect: () => startSwitch('transfer') },
         { label: t('session.actions.handover'), onSelect: () => startSwitch('handover') },

@@ -157,6 +157,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       effort: S.optStr({ enum: EFFORTS }),
       browser: S.optBool(),
       archived: S.optBool(),
+      autoCompact: S.optBool(),
     }),
     handler: async (
       patch: IdP & {
@@ -166,6 +167,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
         model?: string;
         effort?: Effort;
         browser?: boolean;
+        autoCompact?: boolean;
       },
     ) => {
       const id = refId(patch);
@@ -178,6 +180,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       if (patch.effort !== undefined) p.effort = patch.effort;
       if (patch.browser !== undefined) p.browser = patch.browser;
       if (patch.archived !== undefined) p.archived = patch.archived;
+      if (patch.autoCompact !== undefined) p.autoCompact = patch.autoCompact;
       store.patch(id, p);
       // Claude and Google switch during the running turn; ChatGPT only at the next message, which the session info reports
       // a Claude chat keeps its process too, and has only a model to switch

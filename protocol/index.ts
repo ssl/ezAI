@@ -274,6 +274,7 @@ export interface SessionInfo {
   effort: Effort; // SDK option `effort` ('default' = not set)
   archived?: boolean; // hidden from the sidebar's main list
   browser: boolean; // side browser available to Claude: always true for code sessions
+  autoCompact?: boolean | null; // compacts on its own near the end of the context window; null: as settings.autoCompact says
   context?: ContextFill | null; // context fill after the last turn
 }
 export interface ContextFill {

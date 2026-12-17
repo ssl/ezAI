@@ -149,7 +149,7 @@
     },
     "compaction": {
       "auto": "Compact automatically",
-      "autoHint": "When a conversation fills its model's context, it is summarised so the session can go on. /compact always does it by hand. Ollama chats only compact by hand: Ollama does not say how much context it gives a model.",
+      "autoHint": "When a conversation fills its model's context, it is summarised so the session can go on. /compact always does it by hand. Ollama chats only compact by hand: Ollama does not say how much context it gives a model. A session's ⋯ menu switches it for that session only.",
       "percent": "Compact at",
       "percentHint": "Share of the model's context window. Claude Code and Codex use it for their own compaction; for a model on an API account, ezAI passes the window the provider reports.",
       "percentOption": "{n}% full"
@@ -255,6 +255,8 @@
     "actions": {
       "label": "Session actions",
       "interrupt": "Interrupt",
+      "autoCompactOn": "Turn on auto-compact",
+      "autoCompactOff": "Turn off auto-compact",
       "rename": "Rename",
       "transfer": "Transfer to profile…",
       "handover": "Handover to profile…",

@@ -250,7 +250,20 @@ describe('sessions on API accounts', () => {
       const part = must(g.messages.at(-1)?.parts[0]);
       assert.ok(part.type === 'compaction' && part.auto && !!part.summary);
 
+      // the session's own switch wins over the setting, both ways
+      const own = await c.request('sessions.update', { id: on.id, autoCompact: false });
+      assert.equal(own.autoCompact, false);
+      await c.request('sessions.send', { id: on.id, prompt: 'hello again' });
+      assert.equal((await settled(on.id)).messages.filter((m) => m.role === 'system').length, 1);
+
       await c.request('settings.update', { autoCompact: false });
+      const later = await create({ kind: 'chat', profileId: 'router', model: 'mini', prompt: 'hello' });
+      assert.equal(later.autoCompact, null);
+      await settled(later.id);
+      await c.request('sessions.update', { id: later.id, autoCompact: true });
+      await c.request('sessions.send', { id: later.id, prompt: 'hello again' });
+      assert.ok((await settled(later.id)).messages.some((m) => m.parts[0]?.type === 'compaction'));
+
       const off = await create({ kind: 'chat', profileId: 'router', model: 'mini', prompt: 'hello' });
       assert.deepEqual(
         (await settled(off.id)).messages.map((m) => m.role),

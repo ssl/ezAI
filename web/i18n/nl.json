@@ -149,7 +149,7 @@
     },
     "compaction": {
       "auto": "Automatisch compacteren",
-      "autoHint": "Als een gesprek de context van het model vult, wordt het samengevat zodat de sessie kan doorgaan. Met /compact kan het altijd met de hand. Ollama-chats compacteren alleen met de hand: Ollama zegt niet hoeveel context het een model geeft.",
+      "autoHint": "Als een gesprek de context van het model vult, wordt het samengevat zodat de sessie kan doorgaan. Met /compact kan het altijd met de hand. Ollama-chats compacteren alleen met de hand: Ollama zegt niet hoeveel context het een model geeft. Via het ⋯-menu van een sessie zet je het voor die sessie apart aan of uit.",
       "percent": "Compacteren bij",
       "percentHint": "Deel van het contextvenster van het model. Claude Code en Codex gebruiken het voor hun eigen compactie; voor een model op een API-account geeft ezAI het venster mee dat de provider meldt.",
       "percentOption": "{n}% vol"
@@ -255,6 +255,8 @@
     "actions": {
       "label": "Sessie-acties",
       "interrupt": "Onderbreken",
+      "autoCompactOn": "Automatisch compacteren aanzetten",
+      "autoCompactOff": "Automatisch compacteren uitzetten",
       "rename": "Hernoemen",
       "transfer": "Overzetten naar profiel…",
       "handover": "Handover naar profiel…",
