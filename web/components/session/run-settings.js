@@ -9,7 +9,7 @@ import { openModelPicker } from '../model-picker.js';
 
 /**
  * What sessions.update can change.
- * @typedef {Partial<Pick<Session, 'title' | 'permissionMode' | 'model' | 'effort' | 'browser' | 'archived'>>} SessionPatch
+ * @typedef {Partial<Pick<Session, 'title' | 'permissionMode' | 'model' | 'effort' | 'browser' | 'archived' | 'autoCompact'>>} SessionPatch
  */
 
 /**

@@ -69,7 +69,7 @@ export function compactPolicy(ctx: SessionsCtx, cur: SessionRow): CompactPolicy 
   const listed = ctx.profiles.contextWindow(cur.profileId, cur.model);
   const window = listed ?? (cur.kind === 'code' ? cur.context?.window : undefined);
   return {
-    auto: s.autoCompact,
+    auto: cur.autoCompact ?? s.autoCompact,
     percent: s.autoCompactPercent,
     ...(window ? { window } : {}),
     ...(cur.context?.used !== undefined ? { used: cur.context.used } : {}),

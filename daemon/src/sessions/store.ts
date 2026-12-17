@@ -16,7 +16,7 @@ export interface SessionRow extends SessionInfo {
 }
 
 const COLS =
-  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived';
+  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived, auto_compact';
 
 interface DbRow {
   id: string;
@@ -38,6 +38,7 @@ interface DbRow {
   context_used: number | null;
   context_window: number | null;
   archived: number;
+  auto_compact: number | null;
 }
 
 const KINDS: Record<SessionKind, true> = { code: true, chat: true };
@@ -78,6 +79,7 @@ function fromDb(r: DbRow): SessionRow {
     effort: known(EFFORTS, r.effort, 'default'),
     browser: !!r.browser,
     archived: !!r.archived,
+    autoCompact: r.auto_compact == null ? null : !!r.auto_compact,
     context: r.context_used != null && r.context_window != null ? { used: r.context_used, window: r.context_window } : null,
   };
 }
@@ -145,6 +147,8 @@ export class SessionStore {
       },
       { name: 'sessions_003', sql: "UPDATE sessions SET browser = 1 WHERE kind = 'code';" },
       { name: 'sessions_004', sql: 'ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;' },
+      // NULL: as the setting autoCompact says
+      { name: 'sessions_005', sql: 'ALTER TABLE sessions ADD COLUMN auto_compact INTEGER;' },
       {
         name: 'session_allow_rules_001',
         sql: `
@@ -207,7 +211,7 @@ export class SessionStore {
 
   insert(r: SessionRow): void {
     this.db
-      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         r.id,
         r.kind,
@@ -228,6 +232,7 @@ export class SessionStore {
         r.context?.used ?? null,
         r.context?.window ?? null,
         r.archived ? 1 : 0,
+        r.autoCompact == null ? null : r.autoCompact ? 1 : 0,
       );
   }
 
@@ -264,11 +269,21 @@ export class SessionStore {
     p: Partial<
       Pick<
         SessionRow,
-        'title' | 'status' | 'permissionMode' | 'model' | 'sdkSessionId' | 'effort' | 'browser' | 'context' | 'profileId' | 'archived'
+        | 'title'
+        | 'status'
+        | 'permissionMode'
+        | 'model'
+        | 'sdkSessionId'
+        | 'effort'
+        | 'browser'
+        | 'context'
+        | 'profileId'
+        | 'archived'
+        | 'autoCompact'
       >
     >,
   ): void {
-    const { context, browser, archived, ...rest } = p;
+    const { context, browser, archived, autoCompact, ...rest } = p;
     const map: Record<string, string> = {
       title: 'title',
       status: 'status',
@@ -287,6 +302,10 @@ export class SessionStore {
     if (archived !== undefined) {
       sets.push('archived = ?');
       vals.push(archived ? 1 : 0);
+    }
+    if (autoCompact !== undefined) {
+      sets.push('auto_compact = ?');
+      vals.push(autoCompact == null ? null : autoCompact ? 1 : 0);
     }
     if (context !== undefined) {
       sets.push('context_used = ?', 'context_window = ?');

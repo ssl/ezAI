@@ -39,9 +39,12 @@ export function createSessionData(profiles, prompts = () => []) {
   };
   // an ACP agent (Google) takes no /compact; every other engine compacts on it
   const compacts = () => !!session && profileOf(session.profileId)?.type !== 'google';
+  // Ollama does not tell the size of its window, so a chat there only compacts when asked
+  const autoCompacts = () => compacts() && profileOf(session?.profileId)?.type !== 'ollama';
   const ownWindows = () => limits.find((l) => l.profileId === session?.profileId)?.windows;
 
   return {
+    autoCompacts,
     get session() {
       return session;
     },
