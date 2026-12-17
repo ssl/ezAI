@@ -24,7 +24,7 @@ test('Files opens in the folder the last session was started in', async () => {
       /** @type {AppState} */ ({
         profiles: [],
         sessions: [],
-        settings: { language: 'en', theme: 't' },
+        settings: { language: 'en', theme: 't', autoCompact: true, autoCompactPercent: 80 },
         update: null,
         updating: false,
         memory: null,

@@ -23,6 +23,8 @@ const MODELS = {
     { id: 'qwen/coder', context_length: 131_072, supported_parameters: ['tools', 'temperature'] },
     { id: 'tiny', context_length: 8192, supported_parameters: ['tools'] },
     { id: 'notools', context_length: 131_072, supported_parameters: ['temperature'] },
+    // a window the fake's 18 tokens of context fill past half
+    { id: 'mini', context_length: 30, supported_parameters: ['temperature'] },
   ],
 };
 
@@ -208,6 +210,80 @@ describe('sessions on API accounts', () => {
       key: sha(KEY_OAI),
       model: 'gpt-x',
     });
+  });
+
+  test('a chat compacts on /compact: a note with the summary, no reply, and the next turn goes on from the summary', async () => {
+    const s = await create({ kind: 'chat', profileId: 'router', model: 'qwen/coder', prompt: 'plan the trip' });
+    await settled(s.id);
+    await c.request('sessions.send', { id: s.id, prompt: '/compact' });
+    const g = await settled(s.id);
+    assert.equal(g.session.status, 'idle');
+    assert.deepEqual(
+      g.messages.map((m) => m.role),
+      ['user', 'assistant', 'user', 'system'],
+    );
+    const part = must(g.messages.at(-1)?.parts[0]);
+    assert.ok(part.type === 'compaction' && !part.auto && /^Echo: Summarize the conversation above/.test(part.summary ?? ''));
+    assert.ok(c.eventsOf('session.message', (e) => e.sid === s.id && e.message.role === 'system').length === 1);
+
+    await c.request('sessions.send', { id: s.id, prompt: 'and now?' });
+    await settled(s.id);
+    const req = must(fp.requests.filter((r) => r.path === '/v1/chat/completions').at(-1));
+    const sent = (record(req.body).messages as unknown[]).map((m) => record(m));
+    assert.deepEqual(
+      sent.map((m) => m.role),
+      ['system', 'user'],
+    );
+    assert.match(String(sent[1]?.content), /^This conversation was compacted[\s\S]*and now\?$/);
+  });
+
+  test('a chat past the threshold of the settings compacts on its own, and not when that is switched off', async () => {
+    const before = await c.request('settings.get');
+    try {
+      await c.request('settings.update', { autoCompactPercent: 50 });
+      const on = await create({ kind: 'chat', profileId: 'router', model: 'mini', prompt: 'hello' });
+      const g = await settled(on.id);
+      assert.deepEqual(
+        g.messages.map((m) => m.role),
+        ['user', 'assistant', 'system'],
+      );
+      const part = must(g.messages.at(-1)?.parts[0]);
+      assert.ok(part.type === 'compaction' && part.auto && !!part.summary);
+
+      await c.request('settings.update', { autoCompact: false });
+      const off = await create({ kind: 'chat', profileId: 'router', model: 'mini', prompt: 'hello' });
+      assert.deepEqual(
+        (await settled(off.id)).messages.map((m) => m.role),
+        ['user', 'assistant'],
+      );
+    } finally {
+      await c.request('settings.update', { autoCompact: before.autoCompact, autoCompactPercent: before.autoCompactPercent });
+    }
+  });
+
+  test('Codex compacts its thread on /compact and takes the compaction settings when its thread starts', async () => {
+    const before = await c.request('settings.get');
+    try {
+      const s = await create({ kind: 'code', profileId: 'oai', model: 'gpt-x', prompt: '[compactconfig]' });
+      // on by default, with a window ezAI does not know: Codex's own limit
+      assert.equal(lastText(await settled(s.id)), '{}');
+      await c.request('sessions.send', { id: s.id, prompt: '/compact' });
+      const g = await settled(s.id);
+      assert.equal(g.session.status, 'idle', JSON.stringify(g.messages.at(-1)));
+      const note = must(g.messages.at(-1));
+      assert.equal(note.role, 'system');
+      assert.deepEqual(note.parts, [{ type: 'compaction', auto: false }]);
+
+      // another setting is a new process, which resumes the thread with it; the window is the one Codex reported meanwhile
+      await c.request('settings.update', { autoCompact: false });
+      await c.request('sessions.send', { id: s.id, prompt: '[compactconfig]' });
+      assert.deepEqual(JSON.parse(lastText(await settled(s.id))), {
+        model_context_window: 200_000,
+        model_auto_compact_token_limit: Number.MAX_SAFE_INTEGER,
+      });
+    } finally {
+      await c.request('settings.update', { autoCompact: before.autoCompact, autoCompactPercent: before.autoCompactPercent });
+    }
   });
 
   test('a kind the account or model cannot run is refused with its reason', async () => {

@@ -19,7 +19,16 @@ import { isRecord } from '../lib/guards.ts';
 import type { McpLaunch, McpRemoteLaunch, McpStdioLaunch } from '../lib/mcp-client.ts';
 import type { Engine } from '../lib/providers.ts';
 import type { ToolContent, ToolResult } from '../sessions/browser-tools.ts';
-import type { ApprovalDecision, ApprovalRequest, Runtime, SessionHost, TurnInput, UsageData } from '../sessions/runtime.ts';
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  Compacted,
+  CompactPolicy,
+  Runtime,
+  SessionHost,
+  TurnInput,
+  UsageData,
+} from '../sessions/runtime.ts';
 
 /** Raised when the meaning of a frame changes. `hello`, `hello.ok` and `shutdown` (layer 0) never change, so a daemon can always tell a host of another version to stop. */
 export const HOST_PROTO = 1;
@@ -49,6 +58,7 @@ export type HostEvent =
   | { t: 'rateLimit'; info: unknown }
   | { t: 'limit'; message: string }
   | { t: 'models'; options: ModelOption[] }
+  | { t: 'compacted'; c: Compacted }
   | { t: 'task'; task: AgentTask }
   | { t: 'part'; part: MessagePart }
   | { t: 'goal'; goal: SessionGoal | null }
@@ -263,6 +273,13 @@ const isMessagePart = variants<'type', MessagePart>('type', {
     parentToolUseId: opt(isString),
   }),
   image: obj({ type: exactly('image'), mediaType: isString, data: isString, parentToolUseId: opt(isString) }),
+  compaction: obj({
+    type: exactly('compaction'),
+    auto: isBoolean,
+    summary: opt(isString),
+    tokensBefore: opt(isNumber),
+    parentToolUseId: opt(isString),
+  }),
 });
 
 const isTask = obj<AgentTask>({
@@ -339,6 +356,7 @@ const isTurnInput = obj<WireTurnInput>({
   fork: opt(obj({ at: isString, dropsTurn: opt(isString) })),
   configDir: isString,
   history: list(isSessionMessage),
+  compact: opt(obj<CompactPolicy>({ auto: isBoolean, percent: isNumber, window: opt(isNumber), used: opt(isNumber) })),
 });
 
 const isHostEvent = variants<'t', HostEvent>('t', {
@@ -352,6 +370,10 @@ const isHostEvent = variants<'t', HostEvent>('t', {
   rateLimit: obj({ t: exactly('rateLimit'), info: isAnything }),
   limit: obj({ t: exactly('limit'), message: isString }),
   models: obj({ t: exactly('models'), options: list(isModelOption) }),
+  compacted: obj({
+    t: exactly('compacted'),
+    c: obj<Compacted>({ auto: isBoolean, summary: opt(isString), tokensBefore: opt(isNumber) }),
+  }),
   task: obj({ t: exactly('task'), task: isTask }),
   part: obj({ t: exactly('part'), part: isMessagePart }),
   goal: obj({ t: exactly('goal'), goal: nullable(isGoal) }),

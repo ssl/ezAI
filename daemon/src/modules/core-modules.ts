@@ -56,7 +56,7 @@ export const storeModule: Module = {
 
 export function getSettings(app: App): Settings {
   const found = row<{ value: string }>(app.db, "SELECT value FROM kv WHERE key = 'settings'");
-  const s: Settings = { language: 'en', theme: 'default-dark', approvalTimeoutSec: null };
+  const s: Settings = { ...DEFAULT_SETTINGS };
   // the row is in the store every client can write to: only what is a setting, with a value it can have, is taken over
   const stored: unknown = found ? JSON.parse(found.value) : null;
   if (!isRecord(stored)) return s;
@@ -64,8 +64,21 @@ export function getSettings(app: App): Settings {
   if (typeof stored.theme === 'string') s.theme = stored.theme;
   const timeout = stored.approvalTimeoutSec;
   if (timeout === null || (typeof timeout === 'number' && Number.isInteger(timeout) && timeout >= 10)) s.approvalTimeoutSec = timeout;
+  if (typeof stored.autoCompact === 'boolean') s.autoCompact = stored.autoCompact;
+  const pct = stored.autoCompactPercent;
+  if (typeof pct === 'number' && Number.isInteger(pct) && pct >= COMPACT_PERCENT.min && pct <= COMPACT_PERCENT.max)
+    s.autoCompactPercent = pct;
   return s;
 }
+
+export const COMPACT_PERCENT = { min: 50, max: 95 } as const;
+const DEFAULT_SETTINGS: Settings = {
+  language: 'en',
+  theme: 'default-dark',
+  approvalTimeoutSec: null,
+  autoCompact: true,
+  autoCompactPercent: 80,
+};
 
 export const settingsModule: Module = {
   name: 'settings',
@@ -77,6 +90,8 @@ export const settingsModule: Module = {
         language: S.optStr({ enum: ['nl', 'en'] }),
         theme: S.optStr({ maxLength: 100 }),
         approvalTimeoutSec: { anyOf: [{ type: 'integer', minimum: 10 }, { type: 'null' }], optional: true },
+        autoCompact: S.optBool(),
+        autoCompactPercent: S.optInt({ minimum: COMPACT_PERCENT.min, maximum: COMPACT_PERCENT.max }),
       }),
       handler: (patch: Partial<Settings>) => {
         const next = { ...getSettings(app), ...patch };

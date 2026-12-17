@@ -37,6 +37,8 @@ export function createSessionData(profiles, prompts = () => []) {
       session.kind === 'chat' || p.type === 'claude' || p.type === 'ollama' || (p.type === 'api' && p.api?.codeProtocol === 'anthropic')
     );
   };
+  // an ACP agent (Google) takes no /compact; every other engine compacts on it
+  const compacts = () => !!session && profileOf(session.profileId)?.type !== 'google';
   const ownWindows = () => limits.find((l) => l.profileId === session?.profileId)?.windows;
 
   return {
@@ -104,7 +106,11 @@ export function createSessionData(profiles, prompts = () => []) {
     transferTargets: () => profiles().filter((p) => p.id !== session?.profileId && usable(p) && kindsFor(p)[session?.kind ?? 'code'].ok),
     /** The model option of the session, when the account lists it. */
     currentModel: () => models.find((m) => m.id === session?.model) ?? null,
-    commands: () => withPrompts(commandList({ claude: isClaude(), custom: customCommands }), promptsFor(prompts(), session?.profileId)),
+    commands: () =>
+      withPrompts(
+        commandList({ claude: isClaude(), compact: compacts(), custom: customCommands }),
+        promptsFor(prompts(), session?.profileId),
+      ),
     /** What a typed line sends: a saved prompt's /name becomes its text; null when it calls none. */
     expand: (/** @type {string} */ text) => expandPrompt(text, promptsFor(prompts(), session?.profileId)),
     /** Every limit window of the account of this session, one per line. */

@@ -98,6 +98,8 @@ export interface ProfilesService {
   availability(id: string, kind: SessionKind, model: string): Promise<KindAvailability>;
   /** The chat endpoint of an api profile, with its key; throws unavailable when a key is needed and none is stored. */
   apiTarget(id: string, model?: string): Promise<ApiTarget>;
+  /** The context window an api profile's provider (or its llama.cpp server) reported for `model`; undefined when unknown. */
+  contextWindow(id: string, model: string): number | undefined;
   ollama(): Ollama;
   recordLimit(profileId: string, info: unknown): void;
   limits(): ProfileLimits[];
@@ -265,6 +267,10 @@ function createProfilesService(app: App): ProfilesService & ModelLists {
     async availability(id, kind, model) {
       const p = svc.get(id);
       return kindsOf(p, await factsOf(p, model))[kind];
+    },
+    contextWindow(id, model) {
+      if (svc.get(id).type !== 'api') return undefined;
+      return api.cached(id)?.models.find((m) => m.id === model)?.contextWindow;
     },
     async apiTarget(id, model) {
       const target = await api.target(svc.get(id));

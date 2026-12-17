@@ -95,6 +95,46 @@ export function settingsView(_params, outlet, ctx) {
     })
     .catch(() => {});
 
+  // compaction
+  const compactOk = h('p', { 'data-part': 'settings-saved', 'aria-live': 'polite' });
+  const compactErr = pageError();
+  /** @param {Partial<Settings>} patch */
+  const saveCompact = async (patch) => {
+    compactErr.textContent = '';
+    compactOk.textContent = '';
+    try {
+      const next = await client.request('settings.update', patch);
+      state.set({ settings: next });
+      compactOk.textContent = t('settings.saved');
+      compactPct.disabled = !next.autoCompact;
+    } catch (e) {
+      compactErr.textContent = errText(e);
+      autoCompact.checked = s().autoCompact;
+      compactPct.value = String(s().autoCompactPercent);
+    }
+  };
+  const autoCompact = h('input', {
+    class: 'ez-switch',
+    type: 'checkbox',
+    role: 'switch',
+    id: 'set-auto-compact',
+    'data-part': 'settings-auto-compact',
+    checked: s().autoCompact,
+    onchange: () => saveCompact({ autoCompact: autoCompact.checked }),
+  });
+  const pcts = [60, 70, 80, 90];
+  const compactPct = selectField({
+    id: 'set-compact-percent',
+    'data-part': 'settings-compact-percent',
+    onchange: () => saveCompact({ autoCompactPercent: Number(compactPct.value) }),
+    // a value set elsewhere (the protocol takes 50 to 95) stays selectable
+    options: [...new Set([...pcts, s().autoCompactPercent])]
+      .sort((a, b) => a - b)
+      .map((n) => ({ value: String(n), label: t('settings.compaction.percentOption', { n }) })),
+    value: String(s().autoCompactPercent),
+  });
+  compactPct.disabled = !s().autoCompact;
+
   // startup
   const startState = h('p', { 'data-part': 'startup-state', 'aria-live': 'polite' }, t('common.loading'));
   const startErr = pageError();
@@ -403,6 +443,13 @@ export function settingsView(_params, outlet, ctx) {
       foldersList,
       h('div', { 'data-part': 'folder-add-row' }, folderInput, folderBrowse, folderAdd),
       foldersErr,
+    ),
+    section(
+      'compaction',
+      compactOk,
+      row(t('settings.compaction.auto'), 'set-auto-compact', autoCompact, t('settings.compaction.autoHint')),
+      row(t('settings.compaction.percent'), 'set-compact-percent', compactPct, t('settings.compaction.percentHint')),
+      compactErr,
     ),
     section(
       'startup',

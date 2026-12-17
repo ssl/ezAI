@@ -76,6 +76,9 @@ export class AgentRuntime implements Runtime {
       memoryKey(input.memory),
       input.mcpKey ?? null,
       input.skills ?? null,
+      // the thread takes its compaction settings when it starts or resumes; a window the engine reported after the first turn
+      // waits for the next process, or every session would start twice
+      input.compact ? [input.compact.auto, input.compact.percent] : null,
     ]);
     let slot = this.slots.get(input.sid);
     if (slot && (slot.key !== key || slot.conn.closed)) {

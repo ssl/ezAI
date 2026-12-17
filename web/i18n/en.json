@@ -129,6 +129,7 @@
       "about": "This installation",
       "audit": "Audit log",
       "appearance": "Appearance",
+      "compaction": "Compacting",
       "startup": "Startup",
       "folders": "Folders"
     },
@@ -145,6 +146,13 @@
       "add": "Add folder",
       "browse": "Choose…",
       "forbidden": "Only a device with admin rights can change the folders."
+    },
+    "compaction": {
+      "auto": "Compact automatically",
+      "autoHint": "When a conversation fills its model's context, it is summarised so the session can go on. /compact always does it by hand. Ollama chats only compact by hand: Ollama does not say how much context it gives a model.",
+      "percent": "Compact at",
+      "percentHint": "Share of the model's context window. Claude Code and Codex use it for their own compaction; for a model on an API account, ezAI passes the window the provider reports.",
+      "percentOption": "{n}% full"
     },
     "language": "Language",
     "languages": {
@@ -351,6 +359,12 @@
     "context": {
       "label": "Context",
       "title": "Context fill: {used} of {window} tokens"
+    },
+    "compaction": {
+      "manual": "Conversation compacted",
+      "auto": "Conversation compacted automatically: the context was nearly full",
+      "before": "about {tokens} tokens before",
+      "summary": "Summary"
     },
     "subagent": {
       "steps": "Subagent steps"

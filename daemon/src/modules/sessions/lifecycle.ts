@@ -3,7 +3,7 @@ import { ProtoErr } from '../../core/app.ts';
 import { MAX_INPUT } from '../../host/protocol.ts';
 import { errText } from '../../lib/errors.ts';
 import { chatEngineOf, engineOf } from '../../lib/providers.ts';
-import { RESUME_REJECTED, type TurnInput, type TurnSink } from '../../sessions/runtime.ts';
+import { type CompactPolicy, RESUME_REJECTED, type TurnInput, type TurnSink } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { primePrompt } from '../../sessions/transfer.ts';
 import { getSettings } from '../core-modules.ts';
@@ -57,6 +57,23 @@ function refuseOversize(prompt: string, images: ImageData[] | undefined): void {
 function refuseDuringUpdate(ctx: SessionsCtx): void {
   const blocked = ctx.app.services.update?.blocked();
   if (blocked) throw new ProtoErr('unavailable', blocked);
+}
+
+/**
+ * The settings on compacting, with the window of the session's model: what the provider listed for an API account, else what
+ * the engine reported after an earlier turn. A chat's own window comes only from the provider: Ollama tells the model's
+ * maximum, not the context the server gives it, so an Ollama chat compacts only when asked.
+ */
+export function compactPolicy(ctx: SessionsCtx, cur: SessionRow): CompactPolicy {
+  const s = getSettings(ctx.app);
+  const listed = ctx.profiles.contextWindow(cur.profileId, cur.model);
+  const window = listed ?? (cur.kind === 'code' ? cur.context?.window : undefined);
+  return {
+    auto: s.autoCompact,
+    percent: s.autoCompactPercent,
+    ...(window ? { window } : {}),
+    ...(cur.context?.used !== undefined ? { used: cur.context.used } : {}),
+  };
 }
 
 /** `recovery`: see recoverInterrupted. */
@@ -117,6 +134,7 @@ function startTurn(
         browser: cur.browser,
         additionalDirectories: profile.additionalDirectories ?? [],
         history: store.messages(id),
+        compact: compactPolicy(ctx, cur),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
         ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id), autoAllowTools: browser.autoAllowed } : {}),

@@ -23,6 +23,7 @@ test('a session without Claude Code offers the commands of the app, but not /mcp
 test('a Claude Code session adds its own commands and those of the project, sorted', () => {
   const list = commandList({
     claude: true,
+    compact: true,
     custom: [command({ name: 'deploy', description: 'Ship it', kind: 'command' }), command({ name: 'review', kind: 'skill' })],
   });
   assert.deepEqual(
@@ -32,6 +33,13 @@ test('a Claude Code session adds its own commands and those of the project, sort
   for (const name of ['mcp', 'compact', 'goal', 'deploy', 'review']) assert.ok(names(list).includes(name), name);
   assert.equal(list.find((c) => c.name === 'deploy')?.description, 'Ship it');
   assert.equal(list.find((c) => c.name === 'review')?.description, 'Skill');
+});
+
+test('/compact is offered by every engine that compacts, without the other commands of Claude Code', () => {
+  const codex = names(commandList({ claude: false, compact: true }));
+  assert.ok(codex.includes('compact'));
+  for (const name of ['context', 'init', 'goal', 'mcp']) assert.ok(!codex.includes(name), name);
+  assert.ok(!names(commandList({ claude: false, compact: false })).includes('compact'), 'an ACP agent has no /compact');
 });
 
 test('a project command cannot replace a command of the app, and doubles are dropped', () => {

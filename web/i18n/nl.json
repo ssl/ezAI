@@ -129,6 +129,7 @@
       "about": "Deze installatie",
       "audit": "Auditlog",
       "appearance": "Weergave",
+      "compaction": "Compacteren",
       "startup": "Opstarten",
       "folders": "Mappen"
     },
@@ -145,6 +146,13 @@
       "add": "Map toevoegen",
       "browse": "Kiezen…",
       "forbidden": "Alleen een apparaat met beheerrechten kan de mappen wijzigen."
+    },
+    "compaction": {
+      "auto": "Automatisch compacteren",
+      "autoHint": "Als een gesprek de context van het model vult, wordt het samengevat zodat de sessie kan doorgaan. Met /compact kan het altijd met de hand. Ollama-chats compacteren alleen met de hand: Ollama zegt niet hoeveel context het een model geeft.",
+      "percent": "Compacteren bij",
+      "percentHint": "Deel van het contextvenster van het model. Claude Code en Codex gebruiken het voor hun eigen compactie; voor een model op een API-account geeft ezAI het venster mee dat de provider meldt.",
+      "percentOption": "{n}% vol"
     },
     "language": "Taal",
     "languages": {
@@ -351,6 +359,12 @@
     "context": {
       "label": "Context",
       "title": "Contextvulling: {used} van {window} tokens"
+    },
+    "compaction": {
+      "manual": "Gesprek gecompacteerd",
+      "auto": "Gesprek automatisch gecompacteerd: de context was bijna vol",
+      "before": "ongeveer {tokens} tokens ervoor",
+      "summary": "Samenvatting"
     },
     "subagent": {
       "steps": "Stappen van de subagent"

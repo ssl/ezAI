@@ -141,7 +141,23 @@ function processKey(i: TurnInput): string {
     memoryKey(i.memory),
     i.mcpKey ?? null,
     i.skills ?? null,
+    // the window is left out, like the others: Claude Code reports it only after the first turn
+    i.compact ? [i.compact.auto, i.compact.percent] : null,
   ]);
+}
+
+/**
+ * Claude Code compacts on its own by default; the settings switch that off or move its threshold. The window is passed only
+ * for a provider other than Anthropic, whose models Claude Code does not know.
+ */
+export function compactEnv(i: Pick<TurnInput, 'compact' | 'envModel'>): Record<string, string> {
+  const p = i.compact;
+  if (!p) return {};
+  if (!p.auto) return { DISABLE_AUTO_COMPACT: '1' };
+  return {
+    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(p.percent),
+    ...(i.envModel && p.window ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(p.window) } : {}),
+  };
 }
 
 /** The user's MCP servers from ezAI's MCP page, as the SDK takes them. */
@@ -186,7 +202,7 @@ class ClaudeProcess {
     onClosed: (p: ClaudeProcess) => void,
     loadQuery: () => Promise<QueryFn>,
   ): Promise<ClaudeProcess> {
-    const env = await input.env();
+    const env = { ...(await input.env()), ...compactEnv(input) };
     const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
     const userMcp = input.kind === 'code' && input.mcpServers ? sdkMcpServers(await input.mcpServers()) : {};
     const claudeBin = resolveClaudeBinary(env.PATH);
@@ -451,6 +467,12 @@ class ClaudeProcess {
 
   private onSystem(m: SystemMessage): void {
     switch (m.subtype) {
+      case 'compact_boundary':
+        this.cur?.sink.compacted?.({
+          auto: m.compact_metadata.trigger === 'auto',
+          ...(m.compact_metadata.pre_tokens ? { tokensBefore: m.compact_metadata.pre_tokens } : {}),
+        });
+        break;
       case 'model_refusal_fallback':
         // the main thread fell back and Claude Code swapped the session model: follow it, so a later switch back really happens
         if (m.scope !== 'local' && m.fallback_model) {
