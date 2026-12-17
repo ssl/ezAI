@@ -230,6 +230,7 @@ export class ApiChatRuntime implements Runtime {
     else turns.push({ role: 'user', blocks: [ask] });
     if (turns.length === 1 && !last) throw new ProtoErr('bad_request', 'there is nothing to compact yet');
     const tokensBefore = turns.reduce((n, x) => n + turnTokens(x), 0);
+    sink.compacting?.();
     const acc = await this.request(input, t, SUMMARY_SYSTEM, turns, signal, () => {});
     if (signal.aborted) return null;
     if (acc.limit !== null) throw new ProtoErr('unavailable', redactKey(acc.limit, t.key));

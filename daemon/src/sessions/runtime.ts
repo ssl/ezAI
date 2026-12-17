@@ -120,6 +120,8 @@ export interface TurnSink {
   cutOff?(): void;
   /** The models the agent offers on this account, for engines that only tell per session (ACP). */
   models(options: ModelOption[]): void;
+  /** The engine began to compact the conversation. */
+  compacting?(): void;
   /** The conversation was compacted; `summary` only from ezAI's own chats, which send it in place of what came before. */
   compacted?(c: Compacted): void;
 }

@@ -419,6 +419,11 @@ class CodexConnection implements AgentConnection {
   private onItemStarted(t: Turn, item: CodexItem | undefined): void {
     if (!item?.id) return;
     this.items.set(item.id, item);
+    if (item.type === 'contextCompaction') {
+      this.flush(t);
+      t.sink.compacting?.();
+      return;
+    }
     const call = toolCall(item);
     if (!call) return;
     this.flush(t);

@@ -140,6 +140,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
       store.addMessage(id, note);
       ctx.emit('session.message', { sid: id, message: note }, 'sessions');
     },
+    compacting: () => ctx.emit('session.compacting', { sid: id }, 'sessions'),
     compacted: (c) => {
       if (!store.get(id)) return;
       const note: SessionMessage = {

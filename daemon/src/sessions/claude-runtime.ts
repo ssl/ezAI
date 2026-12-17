@@ -467,6 +467,9 @@ class ClaudeProcess {
 
   private onSystem(m: SystemMessage): void {
     switch (m.subtype) {
+      case 'status':
+        if (m.status === 'compacting') this.cur?.sink.compacting?.();
+        break;
       case 'compact_boundary':
         this.cur?.sink.compacted?.({
           auto: m.compact_metadata.trigger === 'auto',
