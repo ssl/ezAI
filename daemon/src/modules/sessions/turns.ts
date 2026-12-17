@@ -116,7 +116,10 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
       const cur = store.get(id);
       if (!cur) return; // deleted while the turn was still winding down
       if (u.context) {
-        store.patch(id, { context: u.context });
+        // the window the server reports for the model, where ezAI knows it: Codex reports the part it lets itself use (95%),
+        // and only the window it was started with
+        const window = profiles.contextWindow(cur.profileId, cur.model) ?? u.context.window;
+        store.patch(id, { context: { used: u.context.used, window } });
         emitUpdated(ctx, id);
       }
       // Claude Code prices every model at Anthropic's list prices, which says nothing about another provider's bill
