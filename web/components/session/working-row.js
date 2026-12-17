@@ -23,6 +23,7 @@ export function createWorkingRow(messages, onShown) {
   let timer = 0;
   /** @type {string | null} */
   let tool = null;
+  let compacting = false;
 
   function paint() {
     if (!on) {
@@ -31,10 +32,15 @@ export function createWorkingRow(messages, onShown) {
       timer = 0;
       since = 0;
       tool = null;
+      compacting = false;
       return;
     }
     if (!since) since = Date.now();
-    label.textContent = tool ? t('session.working.tool', { tool }) : t('session.working.thinking');
+    label.textContent = compacting
+      ? t('session.working.compacting')
+      : tool
+        ? t('session.working.tool', { tool })
+        : t('session.working.thinking');
     const tick = () => {
       const seconds = Math.floor((Date.now() - since) / 1000);
       time.textContent = seconds >= 1 ? elapsed(seconds) : '';
@@ -56,6 +62,13 @@ export function createWorkingRow(messages, onShown) {
     /** @param {string | null} name null when it is thinking or writing */
     setTool(name) {
       tool = name;
+      compacting = false;
+      paint();
+    },
+    /** @param {boolean} now the conversation is being compacted, until its note or the next output comes */
+    setCompacting(now) {
+      if (compacting === now) return;
+      compacting = now;
       paint();
     },
     tool: () => tool,

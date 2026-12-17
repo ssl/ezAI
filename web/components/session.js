@@ -264,9 +264,14 @@ export function sessionView(params, outlet, ctx) {
     'session.updated': (e) => applySession(e.session),
     'session.delta': (e) => {
       if (working.tool()) working.setTool(null);
+      working.setCompacting(false);
       transcript.delta(e);
     },
-    'session.message': (e) => transcript.message(e.message),
+    'session.message': (e) => {
+      working.setCompacting(false);
+      transcript.message(e.message);
+    },
+    'session.compacting': () => working.setCompacting(true),
     'session.tool': (e) => {
       if (!e.part.parentToolUseId) working.setTool(e.part.type === 'tool_use' ? e.part.name : null);
       transcript.tool(e.part);

@@ -58,6 +58,7 @@ export type HostEvent =
   | { t: 'rateLimit'; info: unknown }
   | { t: 'limit'; message: string }
   | { t: 'models'; options: ModelOption[] }
+  | { t: 'compacting' }
   | { t: 'compacted'; c: Compacted }
   | { t: 'task'; task: AgentTask }
   | { t: 'part'; part: MessagePart }
@@ -370,6 +371,7 @@ const isHostEvent = variants<'t', HostEvent>('t', {
   rateLimit: obj({ t: exactly('rateLimit'), info: isAnything }),
   limit: obj({ t: exactly('limit'), message: isString }),
   models: obj({ t: exactly('models'), options: list(isModelOption) }),
+  compacting: obj({ t: exactly('compacting') }),
   compacted: obj({
     t: exactly('compacted'),
     c: obj<Compacted>({ auto: isBoolean, summary: opt(isString), tokensBefore: opt(isNumber) }),

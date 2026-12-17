@@ -46,6 +46,8 @@ export interface EventPayloads {
   /** `catchUp`: the text so far of a message, for a client that came in late. */
   'session.delta': { sid: string; messageId: string; part: 'text' | 'thinking'; text: string; catchUp?: boolean };
   'session.tool': { sid: string; part: MessagePart };
+  /** The conversation is being compacted now; the `compaction` note follows when it is done. */
+  'session.compacting': { sid: string };
   'session.task': { sid: string; task: AgentTask };
   'session.goal': { sid: string; goal: SessionGoal | null };
   /** With `from`: that message and every later one are gone. Without: the history changed otherwise, read it again. */

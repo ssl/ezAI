@@ -71,6 +71,7 @@ export class OllamaChatRuntime implements Runtime {
     const messages = ollamaMessages(input.history).filter((m) => m.role !== 'system');
     if (!messages.length) throw new ProtoErr('bad_request', 'there is nothing to compact yet');
     const tokensBefore = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
+    sink.compacting?.();
     let summary = '',
       inTok = 0,
       outTok = 0;

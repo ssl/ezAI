@@ -225,6 +225,7 @@ describe('sessions on API accounts', () => {
     const part = must(g.messages.at(-1)?.parts[0]);
     assert.ok(part.type === 'compaction' && !part.auto && /^Echo: Summarize the conversation above/.test(part.summary ?? ''));
     assert.ok(c.eventsOf('session.message', (e) => e.sid === s.id && e.message.role === 'system').length === 1);
+    assert.equal(c.eventsOf('session.compacting', (e) => e.sid === s.id).length, 1);
 
     await c.request('sessions.send', { id: s.id, prompt: 'and now?' });
     await settled(s.id);
@@ -286,6 +287,7 @@ describe('sessions on API accounts', () => {
       const note = must(g.messages.at(-1));
       assert.equal(note.role, 'system');
       assert.deepEqual(note.parts, [{ type: 'compaction', auto: false }]);
+      assert.equal(c.eventsOf('session.compacting', (e) => e.sid === s.id).length, 1);
 
       // another setting is a new process, which resumes the thread with it; the window is the one Codex reported meanwhile
       await c.request('settings.update', { autoCompact: false });

@@ -392,6 +392,7 @@
       "confirm": "{n} tasks are still running. They stop when the Claude Code process closes."
     },
     "working": {
+      "compacting": "Compacting the conversation",
       "thinking": "Thinking",
       "tool": "Running {tool}"
     },

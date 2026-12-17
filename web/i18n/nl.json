@@ -392,6 +392,7 @@
       "confirm": "Er lopen nog {n} taken. Die stoppen als het Claude Code-proces sluit."
     },
     "working": {
+      "compacting": "Gesprek compacteren",
       "thinking": "Denkt na",
       "tool": "Bezig met {tool}"
     },

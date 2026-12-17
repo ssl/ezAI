@@ -5,6 +5,7 @@ const EVENTS = /** @type {const} */ ([
   'session.message',
   'session.delta',
   'session.tool',
+  'session.compacting',
   'session.approval',
   'session.usage',
   'session.error',
