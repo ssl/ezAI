@@ -1,5 +1,5 @@
 // ChatGPT sessions run in OpenAI's Codex CLI (`codex app-server`). Codex keeps its own login in CODEX_HOME.
-import type { ModelOption, PermissionMode } from '../../../protocol/index.ts';
+import type { ImageData, ModelOption, PermissionMode } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
 import { writeCodexMcp } from '../lib/codex-config.ts';
 import { errText } from '../lib/errors.ts';
@@ -350,6 +350,28 @@ class CodexConnection implements AgentConnection {
   interrupt(): void {
     if (this.turnId) this.peer.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
     else if (this.cur) this.stopPending = true;
+  }
+
+  /**
+   * `turn/steer`: Codex takes the message in at its next step, as Claude Code does. Not while turn/start is still on its way,
+   * nor in a turn Codex cannot steer (a compaction); then the message waits for the turn to end. ezAI sends Codex no images.
+   */
+  async steer(prompt: string, images?: ImageData[]): Promise<boolean> {
+    const t = this.cur;
+    if (!t || !this.turnId || this.peer.closed || images?.length) return false;
+    // what Codex said so far stays above the new message
+    this.flush(t);
+    try {
+      await this.peer.request('turn/steer', {
+        threadId: this.threadId,
+        expectedTurnId: this.turnId,
+        input: [{ type: 'text', text: prompt }],
+      });
+      return true;
+    } catch (e) {
+      if (e instanceof RpcError) return false;
+      throw e;
+    }
   }
 
   close(): void {

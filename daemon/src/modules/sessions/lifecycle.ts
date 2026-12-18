@@ -253,7 +253,7 @@ export async function sendMessage(
   const um = userMessage(ctx, prompt, images, undefined, moved.parts);
   const forEngine = withFiles(prompt, moved.parts, cur.kind);
   if (running) {
-    // Claude Code takes a message typed mid-turn in at its next step; other engines cannot, so the UI queues it
+    // Claude Code and Codex take a message typed mid-turn in at their next step; Google cannot, so the UI queues it
     let taken = false;
     try {
       taken = !!(await ctx.runtimeFor(cur.kind, cur.profileId).inject?.(id, forEngine, images, um.id));

@@ -1,7 +1,7 @@
 // Shared lifecycle for agent CLIs that speak JSON-RPC: one process per session, kept warm between turns.
 
 import { randomUUID } from 'node:crypto';
-import type { MessagePart, PermissionMode } from '../../../protocol/index.ts';
+import type { ImageData, MessagePart, PermissionMode } from '../../../protocol/index.ts';
 import { processIdleMs } from './claude-runtime.ts';
 import { memoryKey, type Runtime, type TurnInput, type TurnSink } from './runtime.ts';
 
@@ -11,6 +11,8 @@ export interface AgentConnection {
   interrupt(): void;
   /** Absent when a mode change can only take effect at the next turn. Also called between turns and before the first one. */
   configure?(c: { permissionMode?: PermissionMode }): void;
+  /** Takes a message typed during the running turn into that turn; false when there is none or the agent cannot, so it waits. */
+  steer?(prompt: string, images?: ImageData[]): Promise<boolean>;
   close(): void;
 }
 
@@ -152,6 +154,11 @@ export class AgentRuntime implements Runtime {
     const late = this.launching.get(sid);
     if (late && c.permissionMode) late.permissionMode = c.permissionMode;
     this.slots.get(sid)?.conn.configure?.(c);
+  }
+
+  /** A message for the running turn of `sid`; false sends the client back to waiting for the turn to end. */
+  async inject(sid: string, prompt: string, images?: ImageData[]): Promise<boolean> {
+    return (await this.slots.get(sid)?.conn.steer?.(prompt, images)) ?? false;
   }
 
   close(sid: string): void {
