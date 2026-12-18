@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation, [browser] connects to the side browser's MCP server of the thread config, lists its tools and runs tabs after the approval ([browser:navigate] navigate instead).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,7 +50,18 @@ let resumed: unknown = null;
 let policy: unknown = null;
 let startModel: string | null = null;
 let instructions: string | null = null;
-let threadConfig: unknown = null;
+/** The `config` overrides of the last thread/start or thread/resume. */
+let threadConfig: Record<string, unknown> | null = null;
+
+type BrowserServer = { url: string; env_http_headers?: Record<string, string> };
+/** Posts one JSON-RPC request to the side browser's MCP server of the thread config, as Codex does, with the header from its env. */
+async function browserRpc(method: string, params: object): Promise<{ status: number; body: unknown }> {
+  const b = threadConfig?.['mcp_servers.browser'] as BrowserServer;
+  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+  for (const [name, env] of Object.entries(b.env_http_headers ?? {})) headers[name] = process.env[env] ?? '';
+  const res = await fetch(b.url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  return { status: res.status, body: res.status === 200 ? await res.json() : null };
+}
 
 /** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
 function providerReport(): Record<string, unknown> {
@@ -90,7 +101,11 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   if (text.includes('[resumed]')) reply = JSON.stringify(resumed);
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
-  if (text.includes('[compactconfig]')) reply = JSON.stringify(threadConfig);
+  if (text.includes('[compactconfig]')) {
+    // the side browser's server is in the config of every code session; this marker is about the compaction settings
+    const { 'mcp_servers.browser': _browser, ...rest } = threadConfig ?? {};
+    reply = JSON.stringify(threadConfig ? rest : null);
+  }
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
   if (text.includes('[mcpconfig]')) {
     const file = join(home, 'config.toml');
@@ -106,6 +121,35 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
         ]),
     );
     reply = JSON.stringify({ toml: existsSync(file) ? readFileSync(file, 'utf8') : null, env });
+  }
+  if (text.includes('[browser]')) {
+    // [browser] lists the side browser's tools and runs tabs; [browser:navigate] asks to open a page first
+    const b = threadConfig?.['mcp_servers.browser'] as BrowserServer | undefined;
+    if (!b) reply = 'no browser';
+    else {
+      const init = await browserRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake-codex' } });
+      const list = await browserRpc('tools/list', {});
+      const tools = ((list.body as { result: { tools: { name: string }[] } }).result.tools ?? []).map((x) => x.name);
+      const tool = text.includes('[browser:navigate]') ? 'navigate' : 'tabs';
+      const args = tool === 'navigate' ? { url: 'https://example.com' } : {};
+      const item = { type: 'mcpToolCall', id: `mcp-${turnId}`, server: 'browser', tool, arguments: args, status: 'inProgress' };
+      notify('item/started', { threadId, turnId, item });
+      const answer = await ask('mcpServer/elicitation/request', {
+        threadId,
+        turnId,
+        serverName: 'browser',
+        mode: 'form',
+        message: `Allow browser to run ${tool}?`,
+        requestedSchema: { type: 'object', properties: {} },
+        _meta: { codex_approval_kind: 'mcp_tool_call' },
+      });
+      const ok = answer?.action === 'accept';
+      const called = ok ? await browserRpc('tools/call', { name: tool, arguments: args }) : null;
+      const result = (called?.body as { result?: { content?: { text?: string }[] } } | null)?.result;
+      notify('item/completed', { threadId, turnId, item: { ...item, status: ok ? 'completed' : 'failed', result: result ?? null } });
+      const keys = Object.keys(b).sort();
+      reply = JSON.stringify({ init: init.status, tools, keys, approved: ok, text: result?.content?.[0]?.text ?? null });
+    }
   }
   if (text.includes('[mcptool]')) {
     const file = join(home, 'config.toml');

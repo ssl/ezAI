@@ -79,6 +79,8 @@ export class AgentRuntime implements Runtime {
       // the thread takes its compaction settings when it starts or resumes; a window the engine reported after the first turn
       // waits for the next process, or every session would start twice
       input.compact ? [input.compact.auto, input.compact.percent] : null,
+      // the side browser's tools are fixed when the agent starts: screenshot only for a model that takes pictures
+      input.browser && input.browserTool ? (input.browserImages ? 'browser+images' : 'browser') : null,
     ]);
     let slot = this.slots.get(input.sid);
     if (slot && (slot.key !== key || slot.conn.closed)) {

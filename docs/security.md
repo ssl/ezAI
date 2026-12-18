@@ -118,6 +118,8 @@ In the web app the side browser is a headless Chrome with one profile of ezAI's 
 
 Both are used only through their official clients (`codex app-server`, `agy acp`). "Allow for this session" is the same rule in ezAI's database as for Claude: both CLIs get an answer for that one request only.
 
+Codex reaches the side browser through a small MCP server of its session host on `127.0.0.1`. It answers only requests with that server's own random token, which only that Codex gets in its environment, and refuses any request that carries an `Origin` header, as a web page's would. Codex asks ezAI before each call, so the side browser rules above hold for it as they do for Claude.
+
 ezAI's permission modes map to Codex's approval and sandbox policy, also for API accounts whose code runs through Codex:
 
 | Mode | Approval | Sandbox |

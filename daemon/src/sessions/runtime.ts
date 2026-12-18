@@ -39,14 +39,18 @@ export interface TurnInput {
   mcpServers?: () => Promise<McpLaunch[]>;
   /** SDK `effort` ('default' = leave unset). */
   effort: Effort;
-  /** The side browser is exposed to Claude as mcp__browser__*. */
+  /** The side browser is exposed to the agent as mcp__browser__*. */
   browser: boolean;
-  /** Builds the in-process browser MCP server. */
+  /** Builds the in-process browser MCP server (Claude Code). */
   browserServer?: () => Promise<unknown>;
   /** Computer use is exposed to Claude as mcp__computer__*. */
   computer?: boolean;
   /** Runs one computer tool in the daemon, which owns the screen, mouse and keyboard. */
   computerTool?: (name: string, args: unknown) => Promise<ToolResult>;
+  /** Runs one browser tool; Codex reaches it through a loopback MCP server (sessions/browser-http.ts). */
+  browserTool?: (name: string, args: unknown) => Promise<ToolResult>;
+  /** The session's model takes pictures, so Codex is offered screenshot and gets the pictures of browser results. */
+  browserImages?: boolean;
   /** Tools Claude may use without asking. */
   autoAllowTools?: string[];
   additionalDirectories: string[];

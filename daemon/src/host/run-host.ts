@@ -388,7 +388,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       env,
       host: sessionHost,
       ...(wire.kind === 'code' ? { mcpServers } : {}),
-      ...(wire.browser ? { browserServer: () => browserServer(browserTool) } : {}),
+      ...(wire.browser ? { browserServer: () => browserServer(browserTool), browserTool } : {}),
       ...(wire.computer ? { computerTool } : {}),
     };
     // inside a promise chain, so a runtime that throws before its first await ends the turn as well

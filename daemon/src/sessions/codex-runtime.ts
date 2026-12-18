@@ -1,13 +1,14 @@
 // ChatGPT sessions run in OpenAI's Codex CLI (`codex app-server`). Codex keeps its own login in CODEX_HOME.
 import type { ModelOption, PermissionMode } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
-import { writeCodexMcp } from '../lib/codex-config.ts';
+import { CODEX_BROWSER_AUTH, codexBrowserConfig, writeCodexMcp } from '../lib/codex-config.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
 import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
 import { PACKAGE_VERSION } from '../lib/package.ts';
 import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
+import { type BrowserHttp, serveBrowserMcp } from './browser-http.ts';
 import { autoCompactAt, type CompactPolicy, compactCommand, type TurnInput, type TurnSink } from './runtime.ts';
 import { editsInside } from './tool-paths.ts';
 import { primePrompt } from './transfer.ts';
@@ -242,6 +243,8 @@ class CodexConnection implements AgentConnection {
   private items = new Map<string, CodexItem>();
   private fresh = false;
   private model: string | null = null;
+  /** The side browser's MCP server, while this Codex runs. */
+  private browser: BrowserHttp | null = null;
 
   get closed(): boolean {
     return this.peer.closed;
@@ -251,16 +254,28 @@ class CodexConnection implements AgentConnection {
     const env = await input.env();
     // the user's MCP servers go into the account's config.toml before Codex reads it; their secrets only into Codex's env
     const mcpEnv = input.mcpServers && env.CODEX_HOME ? writeCodexMcp(env.CODEX_HOME, await input.mcpServers()) : {};
-    this.peer = await openCodex(
-      { ...env, ...mcpEnv },
-      {
-        notification: (method, params) => this.onNotification(method, params),
-        request: (method, params) => this.onRequest(method, params),
-        exit: (error) => this.cur?.done(error),
-      },
-      input.cwd ?? undefined,
-      codexSkillArgs(input.skillsOff),
-    );
+    // the side browser: a server of this session only, its token only in Codex's env
+    if (input.kind === 'code' && input.browser && input.browserTool)
+      this.browser = await serveBrowserMcp(input.browserTool, { images: input.browserImages ?? false });
+    const browserEnv: Record<string, string> = this.browser ? { [CODEX_BROWSER_AUTH]: this.browser.authorization } : {};
+    try {
+      this.peer = await openCodex(
+        { ...env, ...mcpEnv, ...browserEnv },
+        {
+          notification: (method, params) => this.onNotification(method, params),
+          request: (method, params) => this.onRequest(method, params),
+          exit: (error) => {
+            this.stopBrowser();
+            this.cur?.done(error);
+          },
+        },
+        input.cwd ?? undefined,
+        codexSkillArgs(input.skillsOff),
+      );
+    } catch (e) {
+      this.stopBrowser();
+      throw e;
+    }
     const policy = codexPolicy(input.permissionMode);
     const params = {
       cwd: input.cwd,
@@ -269,7 +284,14 @@ class CodexConnection implements AgentConnection {
       ...(input.model && input.model !== 'default' ? { model: input.model } : {}),
       // developer instructions of the thread; resume takes them as well, so a changed memory reaches a resumed thread
       ...(input.memory ? { developerInstructions: input.memory } : {}),
-      ...(input.compact ? { config: codexCompactConfig(input.compact) } : {}),
+      ...(input.compact || this.browser
+        ? {
+            config: {
+              ...(input.compact ? codexCompactConfig(input.compact) : {}),
+              ...(this.browser ? codexBrowserConfig(this.browser.url) : {}),
+            },
+          }
+        : {}),
     };
     try {
       if (input.sdkSessionId) {
@@ -354,6 +376,12 @@ class CodexConnection implements AgentConnection {
 
   close(): void {
     this.peer?.close();
+    this.stopBrowser();
+  }
+
+  private stopBrowser(): void {
+    this.browser?.close();
+    this.browser = null;
   }
 
   private flush(t: Turn): void {
