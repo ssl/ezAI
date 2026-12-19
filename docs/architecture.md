@@ -22,6 +22,8 @@ Chat sessions run inside the daemon and have no tools that could be half done. A
 
 Code sessions on API accounts use the engines that already exist: Anthropic-compatible endpoints run Claude Code with the account's base URL and key, OpenAI-compatible ones that speak the Responses API run Codex with a custom model provider in the account's own `CODEX_HOME/config.toml` (with `stream_idle_timeout_ms` at 30 minutes, since a server on your own hardware streams nothing while it reads a long prompt, and Codex's own 5 minutes would retry it from the start); those that only speak Chat Completions (`wireApi: 'chat'`) have no code sessions (`lib/capabilities.ts`). The key is in the environment of that session's engine only, which the host asks the daemon for on every turn.
 
+Every code session's engine also starts ezAI's session tools (`daemon/src/sessions/session-tools-main.ts`) as an MCP server over stdio, wherever the engine runs. It is a client of the daemon like the web app, over the WebSocket with a token of that session ([protocol](protocol.md), section 4.14), so it works the same from a session host and survives a daemon restart, as long as the port stays the same.
+
 `EZAI_SESSION_HOSTS=0` switches session hosts off: code sessions then run inside the daemon as well, and a restart cuts their turns off (see "When a turn is cut off").
 
 ## Starting at login
@@ -95,6 +97,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 | `~/.ezai/hosts/*.sock` | the socket of a session host; in `$TMPDIR/ezh-<hash>/` (or `/tmp/ezh-<hash>/`) instead when the path is too long for a socket |
 | `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events, next to its socket; read once by the next daemon and removed |
 | `~/.ezai/chat/` | the folder Claude chats run in |
+| `~/.ezai/tool-token.key` | the key the tokens of the session tools are made with; mode 600 |
 | `~/.ezai/secrets.json` | the secret store on Linux, and on macOS with `EZAI_SECRETS=file`; mode 600 |
 | `~/.ezai/<type>-<id>/` | the config dir of a ChatGPT, Google or API account; for Codex its `config.toml` |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |

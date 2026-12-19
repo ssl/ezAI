@@ -10,7 +10,7 @@ The daemon serves protocol version 1 at `ws://127.0.0.1:7777/ws` (port from `~/.
 1. Open `ws://127.0.0.1:<port>/ws`. The `Host` header must name the daemon (see §7). If the `Origin` header is present it must be the daemon's own loopback origin (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`) or listed in `config.allowedOrigins`, otherwise the upgrade is refused with **HTTP 403**. Clients without an `Origin` header, such as CLI tools, are accepted; the token still applies.
 2. The **first frame must be** `{"op":"auth","token":"<token>"}` within **5 seconds**. A wrong token, a different first frame or a timeout closes the socket with code **4001**. After 5 wrong tokens within a minute from one address, further tokens are refused unseen; the main token is exempt. Frames sent right behind the auth frame are handled once the token is accepted.
 3. On success the server sends `{"ev":"auth.ok","scopes":["admin"],"clientId":"c_ab12cd34_..."}`.
-4. Every later frame is a request. The main token (`~/.ezai/token`, see `ezai token`) grants scope `admin`, which passes every scope check.
+4. Every later frame is a request. The main token (`~/.ezai/token`, see `ezai token`) grants scope `admin`, which passes every scope check. The token of a code session's session tools (section 4.14) grants `session-tools` only.
 
 The auth frame has no `id` and no reply other than `auth.ok`.
 
@@ -59,7 +59,7 @@ Maximum frame size is 8 MiB.
 
 ## 3. Scopes
 
-`admin`, `sessions`, `files`, `models`. The main token has `admin`, and it is the only token there is today. Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory, skill, prompt, MCP and settings events use `sessions`, `models.pull` and `models.setup` use `models`, `tailscale.updated` uses `admin`. The tables below show the scope each op requires.
+`admin`, `sessions`, `files`, `models`, `session-tools`. The main token has `admin`; the only other token is the one each code session's session tools sign in with, which has `session-tools` and nothing else (section 4.14). Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory, skill, prompt, MCP and settings events use `sessions`, `models.pull` and `models.setup` use `models`, `tailscale.updated` uses `admin`. The tables below show the scope each op requires.
 
 ## 4. Operations
 
@@ -438,12 +438,12 @@ MCP servers the user adds in ezAI, given to the code sessions of the accounts in
 | Op | Params | Result |
 | --- | --- | --- |
 | `mcp.list` | | `McpServer[]` by name |
-| `mcp.create` | `name` (letters, digits, `-` and `_`, at most 64; not `browser`), `transport`, `command` (up to 1000 characters) and `args?` (at most 100, each up to 4000) (stdio) or `url` (http, sse; `http:` or `https:`, up to 2000), `env?` or `headers?` (`{name: value}`, at most 50, values up to 8192 characters), `enabled?` (default true), `scope?` (default `'all'`) | `McpServer` |
+| `mcp.create` | `name` (letters, digits, `-` and `_`, at most 64; not `browser` or `ezai`), `transport`, `command` (up to 1000 characters) and `args?` (at most 100, each up to 4000) (stdio) or `url` (http, sse; `http:` or `https:`, up to 2000), `env?` or `headers?` (`{name: value}`, at most 50, values up to 8192 characters), `enabled?` (default true), `scope?` (default `'all'`) | `McpServer` |
 | `mcp.update` | `id`, any create field. `env` and `headers` are the whole new set: a string sets a value, `null` keeps the stored one of that name, a name left out is removed; left out altogether, the stored values stay. Another `transport` drops the values of the old one. The stored values are read only when some are kept, so when the secret store lost them, giving new ones (or switching transport) repairs the server | `McpServer` |
 | `mcp.delete` | `id` | `{}`; its stored values go too |
 | `mcp.test` | `id` | `McpTestResult` `{ok, error?, serverInfo?, tools: {name, description?}[]}`: ezAI starts the program (with its env, the usual folders on `PATH`, `HOME`) or connects, sends `initialize` and lists the tools, and gives up after 20 s. A failure is `ok: false` with the reason, in which any stored value is replaced by `***`; so is a secret store that cannot be read or lost the values. An event of a streamable HTTP answer that is not JSON (a keep-alive) is skipped |
 
-Each op that changes something emits `mcp.updated {servers}`. Errors: `conflict` for a name that is taken (in any case); `not_found` for an unknown server or a profile id in `scope` that is no account; `bad_request` for a name that is no slug or `browser`, an empty command, a URL that is not http or https, an env or header name that is not one (env: `[A-Za-z_][A-Za-z0-9_]*`), a `null` for a name with no stored value, `env` for an http or sse server or `headers` for a stdio one, a control character, an empty `scope` list, more than 50 servers; `unavailable` when the secret store cannot be read or written, or lost values that `mcp.update` keeps (`enter them again`). The audit log gets the name of a server that is made and the id of one that changes, never a value.
+Each op that changes something emits `mcp.updated {servers}`. Errors: `conflict` for a name that is taken (in any case); `not_found` for an unknown server or a profile id in `scope` that is no account; `bad_request` for a name that is no slug or `browser` or `ezai` (in any case), an empty command, a URL that is not http or https, an env or header name that is not one (env: `[A-Za-z_][A-Za-z0-9_]*`), a `null` for a name with no stored value, `env` for an http or sse server or `headers` for a stdio one, a control character, an empty `scope` list, more than 50 servers; `unavailable` when the secret store cannot be read or written, or lost values that `mcp.update` keeps (`enter them again`). The audit log gets the name of a server that is made and the id of one that changes, never a value.
 
 The servers are read at the start of every turn: a change counts from the next message, and the servers of the account (their ids and when each last changed, no values) are part of what decides whether a warm process is reused, so a change starts a new process that resumes the conversation. A session host asks the daemon for them with the values, as it asks for the account's credentials, and keeps them nowhere. Calls of their tools go through the approval of the session's permission mode and its allow rules like any other tool, named `mcp__<name>__<tool>` where the engine says so. Per engine:
 
@@ -454,13 +454,37 @@ The servers are read at the start of every turn: a change counts from the next m
 | ACP (Google) | `mcpServers` of `session/new`, `session/load` and `session/resume`: stdio servers as `{name, command, args, env: [{name, value}]}`, http and sse ones as `{type, name, url, headers: [{name, value}]}` only when the agent says it can in `agentCapabilities.mcpCapabilities` (`http`, `sse`). The agent asks for its tool calls with `session/request_permission` as for its own tools, by tool kind |
 | Chats (every account) | none: a chat has no tools |
 
+### 4.14 Session tools (scope `session-tools`)
+
+Every code session, on every engine, gets an MCP server named `ezai` next to the user's (section 4.13; chats get none): `node daemon/src/sessions/session-tools-main.ts` (`.js` in a build), started by the engine over stdio with two variables, `EZAI_TOOLS_URL` (this daemon's `ws://…/ws`) and `EZAI_TOOLS_TOKEN`. It signs in with that token and turns each tool call into one of the ops below; the daemon decides everything. Its tools, `mcp__ezai__<tool>` in the engines:
+
+| Tool | Params | What |
+| --- | --- | --- |
+| `list_sessions` | | The sessions of this home that are not archived: id, title, account label, kind, folder, status; the calling session is marked self |
+| `read_session` | `id`, `limit?` (1..100, default 20) | The newest `limit` messages as text, one block per message with its role and time; tool calls cut to 200 characters, tool results to 300, subagent parts left out, images as `[image]`; at most 30000 characters, the oldest blocks dropped first |
+| `send_to_session` | `id`, `message` (1..100000) | Puts the message into that session as a new turn and returns at once, `queued` when the session is at work |
+| `ask_session` | `id`, `message`, `timeoutSec?` (1..900, default 300) | The same, then waits for the end of that turn and answers its last text |
+
+The token is `ezt_<session id>_<HMAC-SHA256 of the id>` under a key of the home (`~/.ezai/tool-token.key`, mode 600, made on first start), so it is per session, holds across restarts, and cannot be made without the key; the main token is never handed out. A client signed in with it has `client.session` set, gets no events and can call only these ops; every other op is `forbidden`, and these ops are `forbidden` for any client without a session (the main token too).
+
+| Op | Params | Result |
+| --- | --- | --- |
+| `sessionTools.list` | | `{sessions: ToolSession[]}`, `ToolSession` = `{id, title, account, kind, folder, status, self?}` |
+| `sessionTools.read` | `id`, `limit?` | `{text}` |
+| `sessionTools.send` | `id`, `message` | `{queued}` |
+| `sessionTools.ask` | `id`, `message`, `timeoutSec?` | `ToolAnswer` `{answer, timedOut?, error?}`: `answer` is the text of the last assistant message of the turn the message started (null when it had none); `timedOut` when the wait ran out or the asking turn ended first (the message stays delivered or queued); `error` when the turn ended in an error or a usage limit |
+
+Delivery: the message is stored as a user message with `from: {sid, title}` of the sending session and its own text; the engine gets it after one line, `[Message from another ezAI session, "<title>" (id <sid>). It is not from the user.]`. A session that is at work gets it after its running turn, never inside it; such messages wait in order in the daemon's memory (at most 20 per session; a daemon restart drops them) and each starts a turn of its own.
+
+Checks, in order, before a send or an ask: the calling session exists and is a code session (`forbidden`); the target exists and is not archived (`not_found`); it is not the caller (`bad_request`); the caller's running turn was not itself started by a message from another session (`forbidden`: a loop brake); the caller is not in `plan` mode (`forbidden`); at most 10 messages per calling session per minute (`conflict`); then the user's approval unless the caller is in `bypass`. The approval is the ordinary one (`session.approval` on the calling session) with `tool` `mcp__ezai__send_to_session` or `mcp__ezai__ask_session` and `input` `{id, session, message}` (`session` is the target's title), so allow rules apply; a denial is `forbidden` (`the user declined`). The engines themselves ask nothing for the four tools: ezAI's approval answers their requests for them, and the daemon asks once it knows the target. `list_sessions` and `read_session` never ask. Codex gets `tool_timeout_sec = 960` for this server, so an ask is not cut at its default minute. Send and ask are written to the audit log with the target's id, never the message.
+
 ## 5. Events
 
 | Event | Scope | Payload |
 | --- | --- | --- |
 | `auth.ok` | n/a | `{scopes, clientId}` (reply to the auth frame) |
 | `session.updated` | sessions | `{session: SessionInfo}` |
-| `session.message` | sessions | `{sid, message: SessionMessage}` complete message appended |
+| `session.message` | sessions | `{sid, message: SessionMessage}` complete message appended. A user message another session put in with its session tools carries `from: {sid, title}` (that session, with its title at the time), here and in the history |
 | `session.delta` | sessions | `{sid, messageId, part:'text'\|'thinking', text}` streaming chunk. A client gets the chunks of a message only when it was connected at the message's first chunk; one that connects later (a reload, a daemon restart) gets the text so far as one chunk with `catchUp: true` in reply to `sessions.get` (with or without a window; not to `sessions.messages`), and the following chunks from then on. Every `sessions.get` during a message sends that chunk, also to a client that had all chunks already, since the view asking may be a new one; a client that keeps showing the stream fetches with `sessions.messages` instead |
 | `session.tool` | sessions | `{sid, part}` a `tool_use` or `tool_result` part; parts with `parentToolUseId` (also `text`) come from a subagent |
 | `session.compacting` | sessions | `{sid}` the conversation is being compacted now (asked with `/compact` or on its own); the `compaction` note follows when it is done |

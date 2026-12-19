@@ -28,6 +28,7 @@
 * **Shared memory.** Notes every session gets, such as how you write commits.
 * **Skills.** Write your own, import a folder, or browse and install from skills.sh, switched off until you have looked.
 * **MCP servers.** Add a server once and give it to the accounts you pick.
+* **Sessions talk to each other.** A code session can read another, send it a message or ask it and wait for the answer, with your approval.
 * **Saved prompts.** Call your own text with `/name` in any session.
 * **Background work.** Agents, scheduled routines and one-off tasks that notify you when they are done.
 * **Files, browser, usage.** Edit files in the folders you allow, watch the agent's browser next to the chat, see tokens per account, model and day.
