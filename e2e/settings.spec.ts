@@ -114,8 +114,10 @@ test('settings: folders are added, made the default and removed; a missing defau
 
 test('settings: a folder is chosen by walking to it, also outside the current ones', async ({ page }) => {
   const { work } = e2eInfo();
-  const outside = mkdtempSync(join(tmpdir(), 'ezai-e2e-pick-'));
-  mkdirSync(join(outside, 'picked'));
+  // a parent of its own: the picker walks up into it, and a temp folder can hold more entries than the picker lists
+  const parent = mkdtempSync(join(tmpdir(), 'ezai-e2e-pick-'));
+  const outside = join(parent, 'outside');
+  mkdirSync(join(outside, 'picked'), { recursive: true });
   try {
     await page.goto('/#/settings');
     const section = page.locator('[data-part="page-section"][data-section="folders"]');
@@ -131,7 +133,7 @@ test('settings: a folder is chosen by walking to it, also outside the current on
     await expect(section.locator(`[data-part="folder-row"][data-path="${join(realpathSync(outside), 'picked')}"]`)).toBeVisible();
   } finally {
     await daemonRequest('folders.set', { roots: [work] });
-    rmSync(outside, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true });
   }
 });
 
