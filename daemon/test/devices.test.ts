@@ -1,12 +1,13 @@
 // Signing in a phone with a one-time pairing code: its own revocable token, stored hashed, ended by `ezai token --rotate`.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
-import { rotateMainToken } from '../src/core/token.ts';
+import { rotateMainToken, toolToken } from '../src/core/token.ts';
 import { deviceName, PAIRING_TTL_MS } from '../src/modules/devices.ts';
-import { connect, killSessionHosts, startTestDaemon, type TestClient, type TestDaemon } from './helpers.ts';
+import { connect, killSessionHosts, startTestDaemon, type TestClient, type TestDaemon, within } from './helpers.ts';
 
 const NAME = 'ezai-mac.tail1234.ts.net';
 const IPHONE =
@@ -161,6 +162,86 @@ test('ezai token --rotate ends every device: open ones are closed, tokens refuse
   } finally {
     db.close();
   }
+});
+
+/** Sends a request on a signed-in socket: the result, or the error code. */
+function ask(ws: WebSocket, op: string, params: object = {}): Promise<{ result?: unknown; error?: string }> {
+  return new Promise((resolve) => {
+    const id = Math.floor(Math.random() * 1e9);
+    const on = (data: unknown) => {
+      const f = JSON.parse(String(data));
+      if (f.id !== id) return;
+      ws.off('message', on);
+      resolve(f.ok ? { result: f.result } : { error: f.error?.code });
+    };
+    ws.on('message', on);
+    ws.send(JSON.stringify({ id, op, params }));
+  });
+}
+const pairDevice = async () => {
+  const paired = await signIn({ op: 'auth', pair: (await c.request('devices.pair')).code });
+  if (!paired.ws) throw new Error('not paired');
+  return { ws: paired.ws, token: String(paired.ok?.token), id: String(paired.ok?.token).slice(4, 20) };
+};
+
+test('a pairing code made before a rotation is refused after it, also before the daemon noticed the rotation', async () => {
+  const early = (await c.request('devices.pair')).code;
+  const late = (await c.request('devices.pair')).code;
+  process.env.EZAI_HOME = td.home;
+  token = rotateMainToken();
+  // right away, before the daemon heard of the new token
+  assert.equal(td.app.services.devices?.redeem(early, IPHONE), null);
+  await within(closeOf(c.ws), 5000, 'the old main connection closing');
+  c = await connect(td, { token });
+  assert.deepEqual(await signIn({ op: 'auth', pair: late }), { closed: 4001, reason: 'unauthorized' });
+  assert.deepEqual(await c.request('devices.list'), []);
+});
+
+test('only this computer or the access token makes pairing codes; a device lists the devices and removes only itself', async () => {
+  const one = await pairDevice();
+  const two = await pairDevice();
+  assert.equal((await ask(one.ws, 'devices.pair')).error, 'forbidden', 'a device makes no more devices');
+  const listed = (await ask(one.ws, 'devices.list')).result as Array<{ id: string; current: boolean }>;
+  assert.deepEqual(
+    listed.map((d) => [d.id, d.current]),
+    [
+      [one.id, true],
+      [two.id, false],
+    ],
+  );
+  assert.equal((await ask(one.ws, 'devices.remove', { id: two.id })).error, 'forbidden', 'a stolen phone cannot remove the others');
+
+  const remote = await signIn({ op: 'auth', token });
+  if (!remote.ws) throw new Error('no socket');
+  assert.equal(typeof (await ask(remote.ws, 'devices.pair')).result, 'object', 'the access token from afar');
+  remote.ws.close();
+
+  // its own connection closes before the reply
+  const closed = closeOf(one.ws);
+  void ask(one.ws, 'devices.remove', { id: one.id });
+  assert.equal((await within(closed, 5000, 'signing itself out')).reason, 'device removed');
+  assert.deepEqual(
+    (await c.request('devices.list')).map((d) => d.id),
+    [two.id],
+  );
+  await c.request('devices.remove', { id: two.id });
+  two.ws.close();
+});
+
+test('a rotation or a hand edit of the token file closes the old connections without waiting for a sign-in', async () => {
+  const device = await pairDevice();
+  const closed = [closeOf(c.ws), closeOf(device.ws)];
+  process.env.EZAI_HOME = td.home;
+  token = rotateMainToken();
+  for (const p of closed) assert.equal((await within(p, 5000, 'closing after the rotation')).reason, 'token rotated');
+
+  c = await connect(td, { token });
+  const tool = await connect(td, { token: toolToken(td.app.toolKey(), '00000000-0000-4000-8000-000000000003') });
+  const again = [closeOf(c.ws), closeOf(tool.ws)];
+  token = 'edited-by-hand';
+  writeFileSync(join(td.home, 'token'), `${token}\n`);
+  for (const p of again) assert.equal((await within(p, 5000, 'closing after the edit')).reason, 'token rotated');
+  c = await connect(td, { token });
 });
 
 test('a device is named by its browser and system', () => {

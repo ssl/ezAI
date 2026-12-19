@@ -46,7 +46,7 @@ export async function stopThenExit(
   exit(code);
 }
 
-/** A daemon reads the token file at every sign-in, so signing in once after a rotation makes it close the connections on the old token. */
+/** A daemon reads the token file at every sign-in, so signing in once after a rotation makes it close the connections on the old token at once (it also watches the file). */
 function signIn(config: Config, token: string): Promise<boolean> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`${localUrl(config, 'ws')}/ws`);
@@ -240,7 +240,7 @@ export const COMMANDS: Record<string, Command> = {
     console.error(
       !refusal && (await signIn(config, token))
         ? 'The running daemon closed every connection made with the old token.'
-        : `${refusal ?? 'No daemon answered on the configured port.'} A daemon refuses the old token from now on, and closes its open connections at the next sign-in.`,
+        : `${refusal ?? 'No daemon answered on the configured port.'} A running daemon refuses the old token from now on, and closes its open connections within seconds.`,
     );
   },
   async status() {

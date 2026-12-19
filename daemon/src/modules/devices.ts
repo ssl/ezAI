@@ -30,7 +30,7 @@ export interface DevicesService {
   redeem(code: string, userAgent: string): { id: string; token: string } | null;
   /** The device a token belongs to, noted as seen; null for any other text, a removed device, or one paired before a rotation. */
   signIn(token: string): string | null;
-  /** Forgets the devices of an earlier main token. */
+  /** Forgets the devices and the pairing codes of an earlier main token. */
   prune(): void;
 }
 
@@ -74,8 +74,8 @@ export const devicesModule: Module = {
         sql: 'CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, user_agent TEXT NOT NULL, epoch TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL)',
       },
     ]);
-    /** sha256 of a code -> when it expires; only the hash is kept, like the device tokens. */
-    const codes = new Map<string, number>();
+    /** sha256 of a code -> when it expires and the main token it was made under; only the hash is kept, like the device tokens. */
+    const codes = new Map<string, { until: number; epoch: string }>();
     const list = (current?: string): Device[] =>
       rows<Row>(app.db, 'SELECT * FROM devices WHERE epoch = ? ORDER BY created_at', app.tokenEpoch()).map((r) => ({
         id: r.id,
@@ -94,21 +94,22 @@ export const devicesModule: Module = {
     const service: DevicesService = {
       pair() {
         const now = Date.now();
-        for (const [k, until] of codes) if (until <= now) codes.delete(k);
+        for (const [k, { until }] of codes) if (until <= now) codes.delete(k);
         for (const k of codes.keys()) {
           if (codes.size < PAIRING_MAX_OPEN) break;
           codes.delete(k);
         }
         const code = randomBytes(16).toString('base64url');
-        codes.set(hashToken(code), now + PAIRING_TTL_MS);
+        codes.set(hashToken(code), { until: now + PAIRING_TTL_MS, epoch: app.tokenEpoch() });
         return { code, expiresAt: new Date(now + PAIRING_TTL_MS).toISOString() };
       },
       redeem(code, userAgent) {
         const key = hashToken(code);
-        const until = codes.get(key);
-        if (until === undefined) return null;
+        const made = codes.get(key);
+        if (!made) return null;
         codes.delete(key);
-        if (until <= Date.now()) return null;
+        // also before the daemon noticed a rotation: a code of the old token must not make a device under the new one
+        if (made.until <= Date.now() || made.epoch !== app.tokenEpoch()) return null;
         const id = randomBytes(8).toString('hex');
         const secret = randomBytes(32).toString('base64url');
         const ua = userAgent.slice(0, UA_MAX);
@@ -128,8 +129,8 @@ export const devicesModule: Module = {
         return r.id;
       },
       prune() {
-        if (!app.db.prepare('DELETE FROM devices WHERE epoch != ?').run(app.tokenEpoch()).changes) return;
         codes.clear();
+        if (!app.db.prepare('DELETE FROM devices WHERE epoch != ?').run(app.tokenEpoch()).changes) return;
         revoked('all');
         announce();
       },
@@ -138,13 +139,24 @@ export const devicesModule: Module = {
     // the main token may have been rotated while the daemon was not running
     service.prune();
 
-    app.op('devices.pair', { scope: 'admin', audit: () => 'pairing code made', handler: () => service.pair() });
+    app.op('devices.pair', {
+      scope: 'admin',
+      audit: () => 'pairing code made',
+      handler: (_p, { client }) => {
+        // a device (a phone that may be stolen) cannot make more of itself: removing it must be enough
+        if (client.device || (client.remote && !client.main))
+          throw new ProtoErr('forbidden', 'pairing codes are made on this computer or with the access token');
+        return service.pair();
+      },
+    });
     app.op('devices.list', { scope: 'admin', handler: (_p, { client }) => list(client.device) });
     app.op('devices.remove', {
       scope: 'admin',
       params: S.obj({ id: S.str({ minLength: 1, maxLength: 64 }) }),
       audit: (p: { id: string }) => `device ${p.id} removed`,
       handler: (p: { id: string }, { client }) => {
+        // a device may sign itself out, never the others: a stolen phone cannot lock the owner's devices out
+        if (client.device && p.id !== client.device) throw new ProtoErr('forbidden', 'a device can remove only itself');
         if (!app.db.prepare('DELETE FROM devices WHERE id = ?').run(p.id).changes) throw new ProtoErr('not_found', `no device ${p.id}`);
         revoked([p.id]);
         announce();

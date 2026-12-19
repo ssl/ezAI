@@ -31,6 +31,8 @@ export interface Client {
   device?: string;
   /** Reached through a proxy such as Tailscale Serve or Funnel, not straight from this machine (core/server.ts `isRemote`). */
   remote?: boolean;
+  /** Signed in with the main token. */
+  main?: boolean;
   send(frame: object): void;
 }
 

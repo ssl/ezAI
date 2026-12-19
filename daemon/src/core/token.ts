@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, type FSWatcher, readFileSync, renameSync, unwatchFile, watch, watchFile, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { ensureHome, ezaiHome } from './config.ts';
 
 const tokenFile = () => join(ezaiHome(), 'token');
@@ -56,6 +56,35 @@ export function mainTokenSource(): () => string {
       /* keep the last one */
     }
     return token;
+  };
+}
+
+/**
+ * Calls `onChange` soon after the token file is replaced (a rotation renames a new file over it) or edited by hand, so a
+ * running daemon closes the old token's connections right away, whichever port the rotating CLI looked at. fs.watch on
+ * the folder, since a watch on the file itself would follow the old file; a stat poll catches what fs.watch misses.
+ */
+export function watchMainToken(onChange: () => void, pollMs = 2000): () => void {
+  const file = tokenFile();
+  let timer: NodeJS.Timeout | undefined;
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(onChange, 50);
+  };
+  let watcher: FSWatcher | null = null;
+  try {
+    watcher = watch(dirname(file), { persistent: false }, (_event, name) => {
+      if (!name || name === basename(file)) changed();
+    });
+    watcher.on('error', () => {});
+  } catch {
+    /* the poll alone */
+  }
+  watchFile(file, { interval: pollMs, persistent: false }, changed);
+  return () => {
+    clearTimeout(timer);
+    watcher?.close();
+    unwatchFile(file, changed);
   };
 }
 

@@ -2,11 +2,15 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect as tcp } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 import {
   AUTH_MAX_ADDRESSES,
+  AUTH_TIMEOUT_MS,
+  addressKey,
+  CLOSE_GRACE_MS,
   failureTable,
   isRemote,
   PENDING_MAX_PER_ADDRESS,
@@ -217,6 +221,93 @@ test('remote sockets that have not signed in are capped per address and in all; 
   for (const ws of open) ws.terminate();
 });
 
+/** A WebSocket opened by hand that never answers a close frame, like a client that wants to hold its slot. */
+function stubborn(headers: Record<string, string>, frame?: object): Promise<{ status: number; closed: Promise<number> }> {
+  return new Promise((resolve, reject) => {
+    const s = tcp(td.port, '127.0.0.1', () => {
+      const lines = Object.entries({ host: NAME, ...headers }).map(([k, v]) => `${k}: ${v}\r\n`);
+      s.write(
+        `GET /ws HTTP/1.1\r\n${lines.join('')}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+      );
+    });
+    const closed = new Promise<number>((done) => s.on('close', () => done(Date.now())));
+    s.once('data', (d) => {
+      const status = Number(/^HTTP\/1\.1 (\d+)/.exec(String(d))?.[1] ?? 0);
+      if (status === 101 && frame) {
+        // one masked text frame (a zero mask leaves the payload as it is)
+        const body = Buffer.from(JSON.stringify(frame));
+        s.write(Buffer.concat([Buffer.from([0x81, 0x80 | body.length, 0, 0, 0, 0]), body]));
+      }
+      resolve({ status, closed });
+    });
+    s.on('error', reject);
+  });
+}
+
+test('a refused socket frees its slot at once and is cut off soon, also when it ignores the close frame', async () => {
+  const from = { 'x-forwarded-for': '203.0.113.77' };
+  const start = Date.now();
+  const silent = [];
+  for (let i = 0; i < PENDING_MAX_PER_ADDRESS; i++) silent.push(await stubborn(from));
+  assert.ok(silent.every((s) => s.status === 101));
+  assert.equal((await stubborn(from)).status, 503, 'full');
+  await new Promise((r) => setTimeout(r, AUTH_TIMEOUT_MS + 200));
+  const next = await stubborn(from);
+  assert.equal(next.status, 101, 'free right after the auth timeout');
+  const cut = Math.max(...(await Promise.all(silent.map((s) => s.closed)))) - start;
+  assert.ok(cut < AUTH_TIMEOUT_MS + CLOSE_GRACE_MS + 1000, `cut off after ${cut} ms`);
+
+  const wrong = { 'x-forwarded-for': '203.0.113.78' };
+  const refused = [];
+  for (let i = 0; i < PENDING_MAX_PER_ADDRESS; i++) refused.push(await stubborn(wrong, { op: 'auth', token: `wrong-${i}` }));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await stubborn(wrong)).status, 101, 'a wrong token frees the slot at once');
+  const t = Date.now();
+  await Promise.all(refused.map((s) => s.closed));
+  assert.ok(Date.now() - t < CLOSE_GRACE_MS + 1000);
+});
+
+test('IPv6 addresses count by their /64, for the socket cap and for wrong tokens', async () => {
+  assert.equal(addressKey('2001:db8:1:2::a'), '2001:db8:1:2::/64');
+  assert.equal(addressKey('2001:0DB8:0001:0002:ffff:1:2:3'), '2001:db8:1:2::/64');
+  assert.equal(addressKey('fe80::1%en0'), 'fe80:0:0:0::/64');
+  assert.equal(addressKey('::ffff:203.0.113.5'), '203.0.113.5');
+  assert.equal(addressKey('203.0.113.5'), '203.0.113.5');
+  const open = [];
+  for (let i = 0; i < PENDING_MAX_PER_ADDRESS; i++) open.push(await stubborn({ 'x-forwarded-for': `2001:db8:1:2::${i + 1}` }));
+  assert.ok(open.every((s) => s.status === 101));
+  assert.equal((await stubborn({ 'x-forwarded-for': '2001:db8:1:2:abcd::9' })).status, 503, 'same /64');
+  assert.equal((await stubborn({ 'x-forwarded-for': '2001:db8:1:3::1' })).status, 101, 'another /64');
+
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      await closeCodeOf(td.wsUrl, {
+        headers: { host: NAME, 'x-forwarded-for': `2001:db8:5:6::${i + 1}` },
+        send: { op: 'auth', token: `wrong-${i}` },
+      }),
+      4001,
+    );
+  const { code } = await c.request('devices.pair');
+  const pair = (address: string) => signIn({ op: 'auth', pair: code }, { host: NAME, 'x-forwarded-for': address });
+  assert.equal((await pair('2001:db8:5:6:ffff::1')).closed, 4001, 'limited: another address of the /64');
+  const paired = await pair('2001:db8:5:7::1');
+  assert.equal(paired.ev, 'auth.ok', 'another /64');
+  const [d] = await c.request('devices.list');
+  await c.request('devices.remove', { id: d?.id ?? '' });
+});
+
+test('a JSON array frame closes as an invalid frame', async () => {
+  for (const frame of [[1, 2, 3], []]) {
+    const r = await new Promise<{ code: number; reason: string }>((resolve) => {
+      const ws = new WebSocket(td.wsUrl);
+      ws.on('open', () => ws.send(JSON.stringify(frame)));
+      ws.on('close', (code, reason) => resolve({ code, reason: String(reason) }));
+      ws.on('error', () => {});
+    });
+    assert.deepEqual(r, { code: 4002, reason: 'invalid frame' });
+  }
+});
+
 test('the failure table drops the address that failed longest ago, and one that fails again moves to the end', () => {
   const t = failureTable(3);
   for (const ip of ['a', 'b', 'c']) t.fail(ip);
@@ -242,7 +333,16 @@ test('a remote request without X-Forwarded-For shares no rate limit with this ma
 test('static files: no build-only or hidden files, framing denied, no repeated connect-src entry', async () => {
   // as in a config that lists the loopback origin of its own port
   td.app.config.allowedOrigins.push(`http://127.0.0.1:${td.port}`);
-  for (const path of ['/tsconfig.json', '/types/globals.d.ts', '/types/model.d.ts', '/.hidden'])
+  // any case: macOS finds /TSCONFIG.JSON as tsconfig.json
+  for (const path of [
+    '/tsconfig.json',
+    '/types/globals.d.ts',
+    '/types/model.d.ts',
+    '/.hidden',
+    '/TSCONFIG.JSON',
+    '/Types/globals.d.ts',
+    '/types/Model.D.TS',
+  ])
     assert.equal((await get(path)).status, 404, path);
   const page = await get('/');
   assert.equal(page.headers['x-frame-options'], 'DENY');

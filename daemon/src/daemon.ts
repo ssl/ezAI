@@ -4,7 +4,7 @@ import { type Config, ensureHome, loadConfig, localUrl } from './core/config.ts'
 import { openDb } from './core/db.ts';
 import { createSecrets } from './core/secrets.ts';
 import { type StartedServer, startServer, type TokenResolver } from './core/server.ts';
-import { mainTokenSource, tokenEpoch, toolKeySource } from './core/token.ts';
+import { mainTokenSource, tokenEpoch, toolKeySource, watchMainToken } from './core/token.ts';
 import { errText } from './lib/errors.ts';
 import { acquireInstanceLock } from './lib/instance-lock.ts';
 import { defaultUpdateEnv, headRev, type UpdateEnv } from './lib/updater.ts';
@@ -121,6 +121,7 @@ export async function startDaemon(
     throw e;
   }
   const running = app;
+  const unwatchToken = watchMainToken(() => http.tokenChanged());
   running.port = http.port;
   running.bus.emit('server.listening', http.port);
   const token = currentToken();
@@ -135,6 +136,7 @@ export async function startDaemon(
       // a crash and a signal may both ask: the database is closed once
       stopped ??= (async () => {
         try {
+          unwatchToken();
           await running.stop(mode);
           await http.close();
           running.db.close();

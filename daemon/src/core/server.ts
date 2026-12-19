@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIPv4, isIPv6 } from 'node:net';
 import { extname, join, normalize, relative, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -63,6 +63,8 @@ export type TokenResolver = (token: string) => Promise<Scope[] | null> | Scope[]
 export interface StartedServer {
   server: Server;
   port: number;
+  /** Looks at the main token again: when it was rotated or edited, the connections of the old one close now (startDaemon watches the file). */
+  tokenChanged(): void;
   close(): Promise<void>;
 }
 
@@ -76,6 +78,8 @@ export const AUTH_MAX_ADDRESSES = 10_000;
 /** Sockets from remote clients that have not signed in yet, per address and in all; a direct local client is never held back by them. */
 export const PENDING_MAX_PER_ADDRESS = 10;
 export const PENDING_MAX_REMOTE = 200;
+/** How long a socket refused before sign-in may take to answer the close frame before it is cut off (ws would wait 30 s). */
+export const CLOSE_GRACE_MS = 1000;
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 /** Headers only a proxy adds: tailscaled sets X-Forwarded-For, and Tailscale-* headers such as Tailscale-Funnel-Request. */
 const PROXY_HEADERS = new Set(['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip']);
@@ -95,18 +99,36 @@ export function isRemote(req: Pick<IncomingMessage, 'headers' | 'socket'>, hosts
   return !hosts.includes((req.headers.host ?? '').toLowerCase());
 }
 
+/** An IPv6 address stands for its /64: one customer gets a whole /64, so each of its addresses must not count as another client. */
+export function addressKey(address: string): string {
+  const ip = address.split('%')[0] ?? '';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (mapped && isIPv4(mapped)) return mapped;
+  if (!isIPv6(ip)) return address;
+  const groups = (part: string) => (part ? part.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const [head = '', tail] = ip.split('::');
+  const front = groups(head);
+  const back = tail === undefined ? [] : groups(tail);
+  const all = [...front, ...Array<string>(8 - front.length - back.length).fill('0'), ...back];
+  return `${all
+    .slice(0, 4)
+    .map((g) => Number.parseInt(g, 16).toString(16))
+    .join(':')}::/64`;
+}
+
 /**
  * Who a wrong token is counted against. Tailscale Serve and Funnel reach the daemon from loopback, with the client's
  * address in X-Forwarded-For (tailscaled sets it, replacing what the client sent): the last entry is the one the proxy
  * saw. Anyone else on loopback could write the header too, but a local process can read the token file anyway. A remote
- * request without the header gets a bucket of its own, never the one of this machine's own clients.
+ * request without the header gets a bucket of its own, never the one of this machine's own clients. IPv6 addresses go by
+ * their /64 (`addressKey`).
  */
 export function authAddress(req: Pick<IncomingMessage, 'headers' | 'socket'>, remote = false): string {
   const peer = req.socket.remoteAddress ?? '?';
-  if (!LOOPBACK_PEERS.has(peer)) return peer;
+  if (!LOOPBACK_PEERS.has(peer)) return addressKey(peer);
   const forwarded = req.headers['x-forwarded-for'];
   const last = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? '')).split(',').pop()?.trim();
-  if (last) return `fwd:${last}`;
+  if (last) return `fwd:${addressKey(last)}`;
   return remote ? 'fwd:unknown' : peer;
 }
 /** Whether a Host header names an allowed origin; a proxy may send the scheme's default port along (`name:443`). */
@@ -156,8 +178,11 @@ function safeDecode(p: string): string | null {
 const MAX_FRAME = 8 * 1024 * 1024;
 /** Until a socket has signed in: an auth frame is a few hundred bytes. */
 export const PRE_AUTH_MAX_FRAME = 4096;
-/** Build files in web/ the app does not load. */
-const BUILD_ONLY = (rel: string) => rel === 'tsconfig.json' || rel.startsWith(`types${sep}`) || rel.endsWith('.d.ts');
+/** Build files in web/ the app does not load; any case, since the file system may ignore it (macOS). */
+const BUILD_ONLY = (path: string) => {
+  const rel = path.toLowerCase();
+  return rel === 'tsconfig.json' || rel.startsWith(`types${sep}`) || rel.endsWith('.d.ts');
+};
 
 /** ws fixes maxPayload for a whole server; a socket that signed in gets the large limit on its own receiver (ws 8). */
 function allowLargeFrames(ws: WebSocket): void {
@@ -428,8 +453,17 @@ export function startServer(
     const send = (frame: object) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));
     };
+    /** The close code tells an honest client why; its slot is free at once, and a peer that ignores the close frame is cut off after CLOSE_GRACE_MS. */
+    const cutOff = () => {
+      stopWaiting();
+      setTimeout(() => ws.terminate(), CLOSE_GRACE_MS).unref();
+    };
+    const refuse = (code: number, reason: string) => {
+      ws.close(code, reason);
+      cutOff();
+    };
     const authTimer = setTimeout(() => {
-      if (!client) ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'auth timeout');
+      if (!client) refuse(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'auth timeout');
     }, opts.authTimeoutMs ?? AUTH_TIMEOUT_MS);
 
     /** Set while the token of the auth frame is being checked: frames sent right behind it wait for the outcome. */
@@ -440,11 +474,11 @@ export function startServer(
       try {
         msg = JSON.parse(String(raw));
       } catch {
-        ws.close(CLOSE_PROTOCOL_ERROR, 'invalid json');
+        refuse(CLOSE_PROTOCOL_ERROR, 'invalid json');
         return;
       }
-      if (!isRecord(msg)) {
-        ws.close(CLOSE_PROTOCOL_ERROR, 'invalid frame');
+      if (!isRecord(msg) || Array.isArray(msg)) {
+        refuse(CLOSE_PROTOCOL_ERROR, 'invalid frame');
         return;
       }
 
@@ -454,7 +488,7 @@ export function startServer(
 
       if (!client) {
         if (msg.op !== 'auth') {
-          ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'unauthorized');
+          refuse(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'unauthorized');
           return;
         }
         // a resolver that throws is a failed sign-in, not an unhandled rejection
@@ -466,7 +500,7 @@ export function startServer(
         const auth = await checking;
         authenticating = null;
         if (!auth || ws.readyState !== ws.OPEN) {
-          ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'unauthorized');
+          refuse(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'unauthorized');
           return;
         }
         clearTimeout(authTimer);
@@ -478,6 +512,7 @@ export function startServer(
           ...(auth.session ? { session: auth.session } : {}),
           ...(auth.device ? { device: auth.device } : {}),
           ...(remote ? { remote } : {}),
+          ...(auth.credential === 'main' ? { main: true } : {}),
           send,
         };
         signedIn.set(ws, { credential: auth.credential, ...(auth.device ? { device: auth.device } : {}) });
@@ -505,7 +540,10 @@ export function startServer(
         app.bus.emit('client.closed', client);
       }
     });
-    ws.on('error', () => {});
+    // ws closes on a bad frame (too large: 1009) by itself
+    ws.on('error', () => {
+      if (!client) cutOff();
+    });
   }
 
   /** A request as it came off the wire: id and op are checked, everything else still has to be. */
@@ -577,6 +615,7 @@ export function startServer(
         resolveP({
           server,
           port,
+          tokenChanged: () => void currentMain(),
           close: () =>
             new Promise((r) => {
               app.bus.off('devices.revoked', closeDevices);
