@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   CanUseTool,
@@ -58,6 +59,53 @@ function chatDir(): string {
 export function resolveClaudeBinary(path: string | undefined): string | undefined {
   if (process.env.EZAI_CLAUDE_BIN) return process.env.EZAI_CLAUDE_BIN;
   return findOnPath('claude', path) ?? undefined;
+}
+
+/** The oldest Claude Code the Agent SDK can start: older ones cannot read MCP servers from stdin, and the SDK ends them. */
+export const SDK_MIN_CLAUDE = '2.1.326';
+
+/** -1, 0 or 1 as dotted version `a` is older, the same or newer than `b`. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return Math.sign(d);
+  }
+  return 0;
+}
+
+const versionCache = new Map<string, string | null>();
+/** `claude --version` of a binary, cached by path and modification time (an update replaces the file). */
+function claudeVersion(bin: string): string | null {
+  let key = bin;
+  try {
+    key = `${bin}:${statSync(bin).mtimeMs}`;
+  } catch {
+    /* not statable: cache by path */
+  }
+  if (versionCache.has(key)) return versionCache.get(key) ?? null;
+  let v: string | null = null;
+  try {
+    const out = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
+    v = /\d+\.\d+\.\d+/.exec(out)?.[0] ?? null;
+  } catch {
+    v = null;
+  }
+  versionCache.set(key, v);
+  return v;
+}
+
+/**
+ * The executable the Agent SDK starts: the user's `claude` when it is new enough for this SDK, otherwise undefined, so
+ * the SDK uses its bundled build. EZAI_CLAUDE_BIN is always taken as given.
+ */
+export function sdkClaudeBinary(path: string | undefined): string | undefined {
+  if (process.env.EZAI_CLAUDE_BIN) return process.env.EZAI_CLAUDE_BIN;
+  const bin = resolveClaudeBinary(path);
+  if (!bin) return undefined;
+  const v = claudeVersion(bin);
+  return v && compareVersions(v, SDK_MIN_CLAUDE) >= 0 ? bin : undefined;
 }
 
 /** How long an idle process (no turn, no running task) stays alive. */
@@ -205,7 +253,7 @@ class ClaudeProcess {
     const env = { ...(await input.env()), ...compactEnv(input) };
     const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
     const userMcp = input.kind === 'code' && input.mcpServers ? sdkMcpServers(await input.mcpServers()) : {};
-    const claudeBin = resolveClaudeBinary(env.PATH);
+    const claudeBin = sdkClaudeBinary(env.PATH);
     // the SDK's callbacks need the process and the process needs the SDK's query: they meet here
     let proc: ClaudeProcess | null = null;
     const common = {

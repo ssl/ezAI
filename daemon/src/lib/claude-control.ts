@@ -1,6 +1,6 @@
 // Control queries: a Claude Code process started without a prompt (costs no tokens) to read models and MCP status.
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { resolveClaudeBinary } from '../sessions/claude-runtime.ts';
+import { sdkClaudeBinary } from '../sessions/claude-runtime.ts';
 
 export interface ControlModel {
   value: string;
@@ -32,7 +32,7 @@ async function withControl<T>(env: Record<string, string>, fn: (q: Query) => Pro
       },
     }),
   };
-  const bin = resolveClaudeBinary(env.PATH);
+  const bin = sdkClaudeBinary(env.PATH);
   const options: Options = { env, ...(bin ? { pathToClaudeCodeExecutable: bin } : {}), executableArgs: [] };
   const q: Query = query({ prompt: never, options });
   let timer: ReturnType<typeof setTimeout> | undefined;
