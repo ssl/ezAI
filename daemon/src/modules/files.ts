@@ -88,6 +88,15 @@ export const PREVIEW_IDLE_MS = 60 * 60 * 1000;
 /** And this long after it was made, used or not. */
 export const PREVIEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PREVIEW_MAX_OPEN = 200;
+/**
+ * What a page may load from below its own folder: styles, scripts, pictures, fonts and media, the files a site keeps in
+ * css/, js/ or img/. Data and source (json, yaml, txt, md, keys, ...) in subfolders stay out; the page's own folder is served whole.
+ */
+const PAGE_ASSETS = new Set(
+  '.html .htm .css .js .mjs .png .jpg .jpeg .gif .webp .avif .svg .ico .bmp .woff .woff2 .ttf .otf .mp3 .mp4 .webm .ogg .wav .m4a'.split(
+    ' ',
+  ),
+);
 
 interface Preview {
   file: string;
@@ -97,7 +106,10 @@ interface Preview {
   used: number;
 }
 
-/** A token is a capability anyone holding the URL can use without signing in, so it covers only the file, or for a page its folder minus hidden files, and only for a while. */
+/**
+ * A token is a capability anyone holding the URL can use without signing in (only from this machine, core/server.ts), so
+ * it covers only the file, or for a page its folder minus hidden files plus the page assets below it, and only for a while.
+ */
 export function createPreviews(follow: (path: string) => Promise<{ real: string }>, now: () => number = Date.now) {
   const open = new Map<string, Preview>();
   const expired = (p: Preview) => now() - p.used >= PREVIEW_IDLE_MS || now() - p.made >= PREVIEW_MAX_AGE_MS;
@@ -129,7 +141,9 @@ export function createPreviews(follow: (path: string) => Promise<{ real: string 
         const abs = resolve(root, rel.replace(/^\/+/, ''));
         if (!isWithin(root, abs)) return null;
         const { real } = await follow(abs);
-        if (real !== p.file && (!p.dir || !isWithin(p.dir, real) || hidden(p.dir, real))) return null;
+        const covered = (dir: string) =>
+          isWithin(dir, real) && !hidden(dir, real) && (dirname(real) === dir || PAGE_ASSETS.has(extname(real).toLowerCase()));
+        if (real !== p.file && (!p.dir || !covered(p.dir))) return null;
         const st = await stat(real);
         if (!st.isFile()) return null;
         p.used = now();
@@ -253,7 +267,8 @@ export const filesModule: Module = {
     app.op('files.preview', {
       scope: 'files',
       params: P({ cwd: S.optStr() }),
-      async handler(p: { path: string; cwd?: string }) {
+      async handler(p: { path: string; cwd?: string }, { client }) {
+        if (client.remote) throw new ProtoErr('forbidden', 'previews open only on this computer');
         const real = await locate(p);
         return { url: `/preview/${previews.open(real)}/${encodeURIComponent(basename(real))}` };
       },

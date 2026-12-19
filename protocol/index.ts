@@ -50,7 +50,7 @@ export const CLOSE_PROTOCOL_ERROR = 4002;
 // 'session-tools': the token of one code session's session tools (list, read, send, ask); never with any other scope
 export const SCOPES = ['admin', 'sessions', 'files', 'models', 'session-tools'] as const;
 export type Scope = (typeof SCOPES)[number];
-// First frame from client: { op: 'auth', token }  (no id needed; server replies { ev: 'auth.ok', scopes } or closes 4001)
+// First frame from client: { op: 'auth', token } or { op: 'auth', pair } (no id needed; server replies { ev: 'auth.ok', scopes } or closes 4001)
 
 export interface HelloResult {
   protocol: number;
@@ -754,6 +754,22 @@ export interface TailscaleStatus {
   settings: { serve: boolean; funnel: boolean };
   /** Why the last change or the start's re-apply failed; null after one that worked. */
   error: TailscaleError | null;
+}
+/** `devices.pair`: a one-time code a phone signs in with (`{op:'auth', pair}`), for a device token of its own. */
+export interface PairingCode {
+  code: string;
+  expiresAt: string;
+}
+/** A device that signed in with a pairing code and holds a token of its own, until it is removed or the main token is rotated. */
+export interface Device {
+  id: string;
+  /** Browser and system read from its user agent, e.g. "Safari · iPhone"; empty when neither is known. */
+  name: string;
+  userAgent: string;
+  createdAt: string;
+  lastSeenAt: string;
+  /** The device of the client that asked. */
+  current: boolean;
 }
 /** One of the folders ezAI may open (`fileRoots`), as `folders.get` lists them; the first is where a new session starts. */
 export interface FolderRoot {

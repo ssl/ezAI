@@ -27,6 +27,10 @@ export interface Client {
   scopes: Set<Scope>;
   /** The code session a client of the session tools acts for (see core/token.ts `toolToken`). */
   session?: string;
+  /** The signed-in device whose token this client used (modules/devices.ts). */
+  device?: string;
+  /** Reached through a proxy such as Tailscale Serve or Funnel, not straight from this machine (core/server.ts `isRemote`). */
+  remote?: boolean;
   send(frame: object): void;
 }
 
@@ -85,8 +89,16 @@ export class App {
   update: UpdateEnv;
   /** The script a session host is started with, when code engines run in a process of their own that outlives this daemon. */
   sessionHosts: { entry: string } | null = null;
-  /** Signs the tokens of the session tools; startDaemon puts the home's key here, so they hold across restarts. */
-  toolKey: Buffer = randomBytes(32);
+  /** Signs the tokens of the session tools; startDaemon reads the home's key here, so they hold across restarts and follow a rotation. */
+  toolKey: () => Buffer = (
+    (key) => () =>
+      key
+  )(randomBytes(32));
+  /** Ties device tokens to the main token as it is now (core/token.ts `tokenEpoch`); startDaemon follows the token file. */
+  tokenEpoch: () => string = (
+    (epoch) => () =>
+      epoch
+  )(randomBytes(8).toString('hex'));
   /** The port the server listens on, once it does (`server.listening` on the bus); differs from `config.port` with `--port` or port 0. */
   port: number | null = null;
   private startHooks: Array<() => void | Promise<void>> = [];

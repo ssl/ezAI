@@ -3,6 +3,7 @@ import { accountsModule } from './accounts.ts';
 import { agentsModule } from './agents.ts';
 import { browserModule } from './browser.ts';
 import { auditModule, settingsModule, storeModule } from './core-modules.ts';
+import { devicesModule } from './devices.ts';
 import { filesModule } from './files.ts';
 import { foldersModule } from './folders.ts';
 import { mcpModule } from './mcp.ts';
@@ -25,6 +26,7 @@ export const MODULES: Module[] = [
   storeModule,
   settingsModule,
   auditModule,
+  devicesModule,
   profilesModule,
   accountsModule,
   memoryModule,

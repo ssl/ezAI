@@ -185,7 +185,7 @@ test('a chat is a target but has no tools', async () => {
 test('the token of a session: only the session tools, only for that session, at most so many messages a minute', async () => {
   const a = await session('token owner', { permissionMode: 'bypass' });
   const b = await session('token target');
-  const tc = await connect(td, { token: toolToken(td.app.toolKey, a.id) });
+  const tc = await connect(td, { token: toolToken(td.app.toolKey(), a.id) });
   try {
     for (const op of ['sessions.list', 'sessions.get', 'sessions.send', 'mcp.list', 'settings.get', 'files.list']) {
       const r = await tc.raw(op, { id: b.id });
@@ -212,12 +212,12 @@ test('the token of a session: only the session tools, only for that session, at 
   await idle(b.id);
   assert.equal((await messages(b.id)).filter((m) => m.role === 'assistant').length, 11);
 
-  const forged = `${toolToken(td.app.toolKey, a.id).slice(0, -2)}xx`;
+  const forged = `${toolToken(td.app.toolKey(), a.id).slice(0, -2)}xx`;
   assert.equal(await closeCodeOf(td.wsUrl, { send: { op: 'auth', token: forged } }), 4001);
   assert.equal(await closeCodeOf(td.wsUrl, { send: { op: 'auth', token: toolToken(Buffer.alloc(32), a.id) } }), 4001, "another home's key");
-  assert.ok(toolTokenKey().equals(td.app.toolKey), 'the key of the home, so a token holds after a restart');
+  assert.ok(toolTokenKey().equals(td.app.toolKey()), 'the key of the home, so a token holds after a restart');
   await c.request('sessions.delete', { id: a.id });
-  const gone = await connect(td, { token: toolToken(td.app.toolKey, a.id) });
+  const gone = await connect(td, { token: toolToken(td.app.toolKey(), a.id) });
   try {
     assert.equal((await gone.raw('sessionTools.list')).error?.code, 'forbidden');
   } finally {

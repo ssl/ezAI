@@ -3,7 +3,7 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, relative, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -71,26 +71,77 @@ export const AUTH_TIMEOUT_MS = 5000;
 /** Wrong tokens from one address within `AUTH_WINDOW_MS` before further attempts are refused unseen. */
 const AUTH_MAX_FAILURES = 5;
 const AUTH_WINDOW_MS = 60_000;
-/** Addresses with recent failures kept at most; past it the stale ones go, so a crowd of addresses cannot grow the map without end. */
-const AUTH_MAX_ADDRESSES = 10_000;
+/** Addresses with recent failures kept at most; past it the oldest go, so a crowd of addresses cannot grow the map without end. */
+export const AUTH_MAX_ADDRESSES = 10_000;
+/** Sockets from remote clients that have not signed in yet, per address and in all; a direct local client is never held back by them. */
+export const PENDING_MAX_PER_ADDRESS = 10;
+export const PENDING_MAX_REMOTE = 200;
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+/** Headers only a proxy adds: tailscaled sets X-Forwarded-For, and Tailscale-* headers such as Tailscale-Funnel-Request. */
+const PROXY_HEADERS = new Set(['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip']);
+
+/**
+ * Whether a request is remote: it came through a proxy (Tailscale Serve or Funnel) or from another machine, not straight
+ * from this one. tailscaled connects from loopback too, so the peer address alone says nothing. A request is direct
+ * (local) only when all of these hold: the peer is a loopback address; it has none of the proxy headers above and no
+ * header starting with `Tailscale-`; and its Host is a loopback name with the port the daemon listens on (`hosts`).
+ * tailscaled passes the client's Host on (the tailnet name) and adds X-Forwarded-For, plus Tailscale-Funnel-Request for
+ * Funnel, so each of these marks its requests, and a client cannot take away what the proxy adds. A local process can
+ * make itself look remote, which only takes rights away from it.
+ */
+export function isRemote(req: Pick<IncomingMessage, 'headers' | 'socket'>, hosts: readonly string[]): boolean {
+  if (!LOOPBACK_PEERS.has(req.socket.remoteAddress ?? '')) return true;
+  if (Object.keys(req.headers).some((h) => PROXY_HEADERS.has(h) || h.startsWith('tailscale-'))) return true;
+  return !hosts.includes((req.headers.host ?? '').toLowerCase());
+}
 
 /**
  * Who a wrong token is counted against. Tailscale Serve and Funnel reach the daemon from loopback, with the client's
  * address in X-Forwarded-For (tailscaled sets it, replacing what the client sent): the last entry is the one the proxy
- * saw. Anyone else on loopback could write the header too, but a local process can read the token file anyway.
+ * saw. Anyone else on loopback could write the header too, but a local process can read the token file anyway. A remote
+ * request without the header gets a bucket of its own, never the one of this machine's own clients.
  */
-export function authAddress(req: Pick<IncomingMessage, 'headers' | 'socket'>): string {
+export function authAddress(req: Pick<IncomingMessage, 'headers' | 'socket'>, remote = false): string {
   const peer = req.socket.remoteAddress ?? '?';
+  if (!LOOPBACK_PEERS.has(peer)) return peer;
   const forwarded = req.headers['x-forwarded-for'];
   const last = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? '')).split(',').pop()?.trim();
-  return LOOPBACK_PEERS.has(peer) && last ? `fwd:${last}` : peer;
+  if (last) return `fwd:${last}`;
+  return remote ? 'fwd:unknown' : peer;
 }
 /** Whether a Host header names an allowed origin; a proxy may send the scheme's default port along (`name:443`). */
 export function originHost(origin: string, host: string): boolean {
   const u = URL.parse(origin);
   if (!u) return false;
   return host === u.host || (!u.port && host === `${u.hostname}:${u.protocol === 'https:' ? 443 : 80}`);
+}
+/**
+ * Wrong tokens per address within `AUTH_WINDOW_MS`. An address that fails again moves to the end, so a full table drops
+ * the one that failed longest ago: constant work per failure, however many addresses there are.
+ */
+export function failureTable(maxAddresses = AUTH_MAX_ADDRESSES, now: () => number = Date.now) {
+  const table = new Map<string, number[]>();
+  return {
+    limited(ip: string): boolean {
+      const all = table.get(ip);
+      if (!all) return false;
+      const list = all.filter((t) => now() - t < AUTH_WINDOW_MS);
+      if (!list.length)
+        table.delete(ip); // no stale entries per address
+      else if (list.length !== all.length) table.set(ip, list);
+      return list.length >= AUTH_MAX_FAILURES;
+    },
+    fail(ip: string): void {
+      const list = table.get(ip) ?? [];
+      table.delete(ip);
+      table.set(ip, [...list, now()].slice(-AUTH_MAX_FAILURES));
+      if (table.size > maxAddresses) {
+        const oldest = table.keys().next().value;
+        if (oldest !== undefined) table.delete(oldest);
+      }
+    },
+    addresses: (): string[] => [...table.keys()],
+  };
 }
 /** A preview is streamed, so this is not about memory: it keeps a link to a huge file from tying up the daemon. */
 export const PREVIEW_MAX_BYTES = 64 * 1024 * 1024;
@@ -103,6 +154,17 @@ function safeDecode(p: string): string | null {
   }
 }
 const MAX_FRAME = 8 * 1024 * 1024;
+/** Until a socket has signed in: an auth frame is a few hundred bytes. */
+export const PRE_AUTH_MAX_FRAME = 4096;
+/** Build files in web/ the app does not load. */
+const BUILD_ONLY = (rel: string) => rel === 'tsconfig.json' || rel.startsWith(`types${sep}`) || rel.endsWith('.d.ts');
+
+/** ws fixes maxPayload for a whole server; a socket that signed in gets the large limit on its own receiver (ws 8). */
+function allowLargeFrames(ws: WebSocket): void {
+  const receiver: unknown = Reflect.get(ws, '_receiver');
+  if (!isRecord(receiver) || typeof receiver._maxPayload !== 'number') throw new Error('ws receiver has no _maxPayload');
+  receiver._maxPayload = MAX_FRAME;
+}
 /** A loopback bind listens on the other loopback address as well, on the same port (no IPv6 is fine). */
 const LOOPBACK_TWIN: Record<string, string> = { '127.0.0.1': '::1', '::1': '127.0.0.1' };
 /** `localhost` would bind whichever address the resolver gives first, so it binds both, like `127.0.0.1`. */
@@ -129,40 +191,65 @@ export function startServer(
     if (mtime !== scriptSrcFor.mtime) scriptSrcFor = { mtime, value: `'self' ${inlineScriptHashes(webRoot)}`.trim() };
     return scriptSrcFor.value;
   };
-  const authFailures = new Map<string, number[]>();
+  const failures = failureTable();
+  const rateLimited = failures.limited;
+  const failed = failures.fail;
   let knownMain = opts.mainToken();
-  /** The connections signed in with the main token: closed when it is rotated. */
-  const mainSockets = new Set<WebSocket>();
+  type Credential = 'main' | 'tool' | 'device' | 'other';
+  /** Signed-in sockets by what they signed in with: a rotation closes the main, tool and device ones, removing a device its own. */
+  const signedIn = new Map<WebSocket, { credential: Credential; device?: string }>();
+  /** Sockets of remote clients that have not signed in yet, per address. */
+  const pending = new Map<string, number>();
+  let pendingTotal = 0;
 
-  /** The current main token; when it was rotated, whoever signed in with the old one is disconnected first. */
+  /** The current main token; when it was rotated, whoever signed in with the old one (or a tool or device token of its time) is disconnected first. */
   const currentMain = (): string => {
     const now = opts.mainToken();
     if (now !== knownMain) {
       knownMain = now;
-      for (const ws of mainSockets) ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'token rotated');
-      mainSockets.clear();
+      for (const [ws, s] of signedIn) {
+        if (s.credential === 'other') continue;
+        signedIn.delete(ws);
+        ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'token rotated');
+      }
+      app.services.devices?.prune();
     }
     return now;
   };
-
-  /** The main token is never rate limited: every connection comes from the same loopback address, so a limit would let any local process lock the user out. */
-  const resolveToken = async (t: unknown, ip: string): Promise<{ scopes: Scope[]; main: boolean; session?: string } | null> => {
-    if (typeof t !== 'string' || !t) return null;
-    if (tokenEquals(t, currentMain())) return { scopes: ['admin'], main: true };
-    if (rateLimited(ip)) return null;
-    const session = toolTokenSession(app.toolKey, t);
-    if (session) return { scopes: ['session-tools'], main: false, session };
-    const scopes = (await opts.extraTokens?.(t)) ?? null;
-    if (scopes) return { scopes, main: false };
-    authFailures.set(ip, [...(authFailures.get(ip) ?? []), Date.now()]);
-    if (authFailures.size > AUTH_MAX_ADDRESSES) {
-      for (const key of [...authFailures.keys()]) rateLimited(key);
-      // still too many recent ones: the oldest addresses go first
-      for (const key of authFailures.keys()) {
-        if (authFailures.size <= AUTH_MAX_ADDRESSES) break;
-        authFailures.delete(key);
-      }
+  const closeDevices = (ids: string[] | 'all') => {
+    for (const [ws, s] of signedIn) {
+      if (s.credential !== 'device' || (ids !== 'all' && !ids.includes(s.device ?? ''))) continue;
+      signedIn.delete(ws);
+      ws.close(CLOSE_AUTH_TIMEOUT_OR_FAILED, 'device removed');
     }
+  };
+  app.bus.on('devices.revoked', closeDevices);
+
+  type Auth = { scopes: Scope[]; credential: Credential; session?: string; device?: string; token?: string };
+  /**
+   * The main token is never rate limited: every connection comes from the same loopback address, so a limit would let any
+   * local process lock the user out. A tool token counts only from a direct local connection (`isRemote`).
+   */
+  const resolveToken = async (frame: Record<string, unknown>, ip: string, remote: boolean, userAgent: string): Promise<Auth | null> => {
+    const { token: t, pair } = frame;
+    if (typeof pair === 'string' && pair) {
+      currentMain();
+      if (rateLimited(ip)) return null;
+      const paired = app.services.devices?.redeem(pair, userAgent);
+      if (paired) return { scopes: ['admin'], credential: 'device', device: paired.id, token: paired.token };
+      failed(ip);
+      return null;
+    }
+    if (typeof t !== 'string' || !t) return null;
+    if (tokenEquals(t, currentMain())) return { scopes: ['admin'], credential: 'main' };
+    if (rateLimited(ip)) return null;
+    const session = remote ? null : toolTokenSession(app.toolKey(), t);
+    if (session) return { scopes: ['session-tools'], credential: 'tool', session };
+    const device = app.services.devices?.signIn(t);
+    if (device) return { scopes: ['admin'], credential: 'device', device };
+    const scopes = (await opts.extraTokens?.(t)) ?? null;
+    if (scopes) return { scopes, credential: 'other' };
+    failed(ip);
     return null;
   };
 
@@ -174,10 +261,12 @@ export function startServer(
   /** The page may open the WebSocket on its own origin, also when it is reached through an allowed origin (a phone over a private network). */
   const connectSrc = () =>
     [
-      "'self'",
-      `ws://127.0.0.1:${listeningPort()}`,
-      `ws://localhost:${listeningPort()}`,
-      ...app.config.allowedOrigins.map((origin) => origin.replace(/^http/, 'ws')),
+      ...new Set([
+        "'self'",
+        `ws://127.0.0.1:${listeningPort()}`,
+        `ws://localhost:${listeningPort()}`,
+        ...app.config.allowedOrigins.map((origin) => origin.replace(/^http/, 'ws')),
+      ]),
     ].join(' ');
   /** The names this server answers to on loopback, as they appear in a Host header and in an origin. */
   const loopbackHosts = () => [`127.0.0.1:${listeningPort()}`, `localhost:${listeningPort()}`, `[::1]:${listeningPort()}`];
@@ -213,14 +302,17 @@ export function startServer(
         res.end();
         return;
       }
+      const remote = isRemote(req, loopbackHosts());
       if (url.pathname === '/healthz') {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, version: app.version, rev: app.rev, protocol: PROTOCOL_VERSION }));
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        // the version and commit only for this machine (the CLI asks them): a stranger learns nothing about the build
+        res.end(JSON.stringify(remote ? { ok: true } : { ok: true, version: app.version, rev: app.rev, protocol: PROTOCOL_VERSION }));
         return;
       }
       const [, previewId, previewPath] = /^\/preview\/([0-9a-f]{24})\/(.*)$/.exec(path) ?? [];
       if (previewId && previewPath !== undefined && app.services.preview) {
-        const hit = await app.services.preview.read(previewId, previewPath);
+        // a preview URL is a capability without sign-in: one that leaked must not work from outside this machine
+        const hit = remote ? null : await app.services.preview.read(previewId, previewPath);
         if (!hit) {
           res.writeHead(404);
           res.end('not found');
@@ -237,6 +329,7 @@ export function startServer(
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
+          'x-frame-options': 'DENY',
           // the page may run its own scripts, but in an opaque origin: it cannot reach the app's storage or the daemon
           'content-security-policy': "sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'none'",
         });
@@ -258,7 +351,9 @@ export function startServer(
         res.end();
         return;
       }
-      const st = await stat(file).catch(() => null);
+      const inWeb = vendored ? '' : relative(webRoot, file);
+      const hidden = inWeb.split(sep).some((part) => part.startsWith('.'));
+      const st = hidden || BUILD_ONLY(inWeb) ? null : await stat(file).catch(() => null);
       if (!st?.isFile()) {
         res.writeHead(404);
         res.end('not found');
@@ -270,6 +365,7 @@ export function startServer(
         'cache-control': 'no-cache',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
+        'x-frame-options': 'DENY',
         'content-security-policy': `default-src 'self'; script-src ${scriptSrc()}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ${connectSrc()}; frame-ancestors 'none'; base-uri 'none'`,
       });
       res.end(body);
@@ -282,9 +378,16 @@ export function startServer(
       }
     }
   };
-  const server = createServer(handle);
+  /** A slow client cannot hold a connection open for long without sending a whole request. */
+  const limitSlow = (s: Server) => {
+    s.headersTimeout = 10_000;
+    s.requestTimeout = 30_000;
+    return s;
+  };
+  const server = limitSlow(createServer(handle));
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
+  // the large limit comes once a socket signed in (`allowLargeFrames`)
+  const wss = new WebSocketServer({ noServer: true, maxPayload: PRE_AUTH_MAX_FRAME });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -294,21 +397,33 @@ export function startServer(
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req));
+    const remote = isRemote(req, loopbackHosts());
+    const ip = authAddress(req, remote);
+    if (remote && ((pending.get(ip) ?? 0) >= PENDING_MAX_PER_ADDRESS || pendingTotal >= PENDING_MAX_REMOTE)) {
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req, remote, ip));
   };
   server.on('upgrade', onUpgrade);
 
-  function rateLimited(ip: string): boolean {
-    const now = Date.now();
-    const list = (authFailures.get(ip) ?? []).filter((t) => now - t < AUTH_WINDOW_MS);
-    if (list.length) authFailures.set(ip, list);
-    else authFailures.delete(ip); // no stale entries per address
-    return list.length >= AUTH_MAX_FAILURES;
-  }
-
-  function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const ip = authAddress(req);
+  function onConnection(ws: WebSocket, req: IncomingMessage, remote: boolean, ip: string) {
     let client: Client | null = null;
+    /** Counted among the remote sockets that have not signed in, until it does or goes. */
+    let waiting = remote;
+    if (waiting) {
+      pending.set(ip, (pending.get(ip) ?? 0) + 1);
+      pendingTotal++;
+    }
+    const stopWaiting = () => {
+      if (!waiting) return;
+      waiting = false;
+      pendingTotal--;
+      const n = (pending.get(ip) ?? 1) - 1;
+      if (n > 0) pending.set(ip, n);
+      else pending.delete(ip);
+    };
     const send = (frame: object) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));
     };
@@ -342,7 +457,7 @@ export function startServer(
           return;
         }
         // a resolver that throws is a failed sign-in, not an unhandled rejection
-        const checking = resolveToken(msg.token, ip).catch((e: unknown) => {
+        const checking = resolveToken(msg, ip, remote, String(req.headers['user-agent'] ?? '')).catch((e: unknown) => {
           app.log.error('token check failed', { e: errText(e) });
           return null;
         });
@@ -354,15 +469,19 @@ export function startServer(
           return;
         }
         clearTimeout(authTimer);
+        stopWaiting();
+        allowLargeFrames(ws);
         client = {
-          id: `c_${hashToken(String(msg.token)).slice(0, 8)}_${app.newId().slice(0, 8)}`,
+          id: `c_${hashToken(String(auth.device ?? msg.token)).slice(0, 8)}_${app.newId().slice(0, 8)}`,
           scopes: new Set(auth.scopes),
           ...(auth.session ? { session: auth.session } : {}),
+          ...(auth.device ? { device: auth.device } : {}),
+          ...(remote ? { remote } : {}),
           send,
         };
-        if (auth.main) mainSockets.add(ws);
+        signedIn.set(ws, { credential: auth.credential, ...(auth.device ? { device: auth.device } : {}) });
         app.clients.add(client);
-        send(eventFrame('auth.ok', { scopes: auth.scopes, clientId: client.id }));
+        send(eventFrame('auth.ok', { scopes: auth.scopes, clientId: client.id, ...(auth.token ? { token: auth.token } : {}) }));
         return;
       }
 
@@ -378,7 +497,8 @@ export function startServer(
 
     ws.on('close', () => {
       clearTimeout(authTimer);
-      mainSockets.delete(ws);
+      stopWaiting();
+      signedIn.delete(ws);
       if (client) {
         app.clients.delete(client);
         app.bus.emit('client.closed', client);
@@ -458,6 +578,7 @@ export function startServer(
           port,
           close: () =>
             new Promise((r) => {
+              app.bus.off('devices.revoked', closeDevices);
               for (const c of wss.clients) c.terminate();
               wss.close();
               twin?.close();
@@ -470,7 +591,7 @@ export function startServer(
       const other = LOOPBACK_TWIN[listenHost(opts.host)];
       if (!other) return finish(null);
       // `localhost` may reach either loopback address: one left free could be taken by another user, who then gets the token
-      const twin = createServer(handle);
+      const twin = limitSlow(createServer(handle));
       twin.on('upgrade', onUpgrade);
       twin.once('error', (e: NodeJS.ErrnoException) => {
         if (e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT') return finish(null);

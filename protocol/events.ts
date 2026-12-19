@@ -3,6 +3,7 @@ import type {
   Agent,
   AgentJob,
   AgentTask,
+  Device,
   ErrorCode,
   McpServer,
   MemoryBlock,
@@ -29,7 +30,8 @@ import type {
 export interface EventPayloads {
   // connection (sent to one client, by the server itself)
   /** The answer to the auth frame. */
-  'auth.ok': { scopes: Scope[]; clientId: string };
+  /** `token`: the new device token, only after a sign-in with a pairing code; the client keeps it instead of the code. */
+  'auth.ok': { scopes: Scope[]; clientId: string; token?: string };
   /** A frame after auth that is not a request (no numeric id or no op). */
   error: { message: string };
 
@@ -97,6 +99,8 @@ export interface EventPayloads {
   'settings.updated': { settings: Settings };
 
   // phone access (scope admin)
+  /** The signed-in devices after one paired or was removed, or a rotation ended them; `current` is per client. */
+  'devices.updated': { devices: Device[] };
   /** After `tailscale.set` and after the re-apply at start. */
   'tailscale.updated': { status: TailscaleStatus };
 

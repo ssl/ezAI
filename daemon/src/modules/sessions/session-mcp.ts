@@ -23,12 +23,12 @@ export function sessionToolsLaunch(ctx: SessionsCtx, sid: string): McpStdioLaunc
     args: [ENTRY],
     env: {
       [TOOLS_URL_ENV]: `${localUrl({ bind: app.config.bind, port: app.port }, 'ws')}/ws`,
-      [TOOLS_TOKEN_ENV]: toolToken(app.toolKey, sid),
+      [TOOLS_TOKEN_ENV]: toolToken(app.toolKey(), sid),
     },
   };
 }
 
-/** The MCP servers of a code session's turn: the user's, then the session tools; and the key of the two together. */
+/** The MCP servers of a code session's turn: the user's, then the session tools; and the key of the two together, which changes with the tools' token after `ezai token --rotate`, so the engine starts them again with the new one. */
 export function sessionMcp(ctx: SessionsCtx, row: Pick<SessionRow, 'id' | 'kind' | 'profileId'>) {
   const mcp = ctx.app.services.mcp;
   const own = sessionToolsLaunch(ctx, row.id);
@@ -36,7 +36,7 @@ export function sessionMcp(ctx: SessionsCtx, row: Pick<SessionRow, 'id' | 'kind'
   const key =
     own || userKey
       ? createHash('sha256')
-          .update(JSON.stringify([userKey, own?.env[TOOLS_URL_ENV] ?? null]))
+          .update(JSON.stringify([userKey, own?.env[TOOLS_URL_ENV] ?? null, own?.env[TOOLS_TOKEN_ENV] ?? null]))
           .digest('hex')
           .slice(0, 16)
       : null;
