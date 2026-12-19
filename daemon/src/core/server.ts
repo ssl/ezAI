@@ -86,6 +86,12 @@ export function authAddress(req: Pick<IncomingMessage, 'headers' | 'socket'>): s
   const last = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? '')).split(',').pop()?.trim();
   return LOOPBACK_PEERS.has(peer) && last ? `fwd:${last}` : peer;
 }
+/** Whether a Host header names an allowed origin; a proxy may send the scheme's default port along (`name:443`). */
+export function originHost(origin: string, host: string): boolean {
+  const u = URL.parse(origin);
+  if (!u) return false;
+  return host === u.host || (!u.port && host === `${u.hostname}:${u.protocol === 'https:' ? 443 : 80}`);
+}
 /** A preview is streamed, so this is not about memory: it keeps a link to a huge file from tying up the daemon. */
 export const PREVIEW_MAX_BYTES = 64 * 1024 * 1024;
 /** Percent-decoded path, or null when the encoding is broken (answered with 400 instead of a 500). */
@@ -182,9 +188,7 @@ export function startServer(
     const host = header.toLowerCase();
     const bound = `${opts.host.includes(':') ? `[${opts.host}]` : opts.host}:${listeningPort()}`;
     return (
-      loopbackHosts().includes(host) ||
-      host === bound.toLowerCase() ||
-      app.config.allowedOrigins.some((origin) => URL.parse(origin)?.host === host)
+      loopbackHosts().includes(host) || host === bound.toLowerCase() || app.config.allowedOrigins.some((origin) => originHost(origin, host))
     );
   };
 

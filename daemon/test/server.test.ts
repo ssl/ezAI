@@ -177,6 +177,22 @@ test('a request is answered only under a name the daemon is meant to be reached 
   assert.equal((await closeOf(new WebSocket(wsUrl, { headers: { host: `evil.example:${port}` } }))).code, 403);
 });
 
+test('a Host header with the default port of an allowed https origin is the same name; another port is not', async () => {
+  const { port } = await boot({ allowedOrigins: ['https://mac.tailnet.example'] });
+  const status = (host: string) =>
+    new Promise<number>((resolve, reject) => {
+      const req = request({ port, path: '/healthz', headers: { host } }, (r) => {
+        r.resume();
+        resolve(r.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  assert.equal(await status('mac.tailnet.example:443'), 200);
+  assert.equal(await status('mac.tailnet.example:80'), 403);
+  assert.equal(await status('mac.tailnet.example:8443'), 403);
+});
+
 test('the app reached through an allowed origin, such as a phone on a private network, may open its socket', async () => {
   const { port, wsUrl } = await boot({ allowedOrigins: ['https://mac.tailnet.example'] });
   const res = await new Promise<{ status: number; csp: string }>((resolve, reject) => {
