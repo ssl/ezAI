@@ -21,6 +21,8 @@ export function phoneAccess({ client, row }) {
   let alive = true;
   /** @type {TailscaleStatus | null} */
   let last = null;
+  /** Signed in as one of the devices: the daemon lets it remove only itself and make no pairing codes. */
+  let asDevice = false;
   const state = h('p', { 'data-part': 'phone-state', 'aria-live': 'polite' }, t('common.loading'));
   const err = pageError();
   const link = h('a', { 'data-part': 'phone-link', target: '_blank', rel: 'noreferrer', hidden: true });
@@ -139,6 +141,8 @@ export function phoneAccess({ client, row }) {
   /** @param {Device[]} list */
   const showDevices = (list) => {
     if (!alive) return;
+    asDevice = list.some((d) => d.current);
+    codeRow.hidden = asDevice || !last?.served;
     deviceList.replaceChildren(
       ...(list.length
         ? list.map((d) => {
@@ -162,17 +166,19 @@ export function phoneAccess({ client, row }) {
                   t('settings.phone.deviceSeen', { when: fmtRelative(d.lastSeenAt) }),
                 ),
               ),
-              h(
-                'button',
-                {
-                  class: 'ez-btn',
-                  type: 'button',
-                  'data-part': 'device-remove',
-                  'aria-label': t('settings.phone.deviceRemoveNamed', { name }),
-                  onclick: () => removeDevice(d.id),
-                },
-                t('settings.phone.deviceRemove'),
-              ),
+              asDevice && !d.current
+                ? null
+                : h(
+                    'button',
+                    {
+                      class: 'ez-btn',
+                      type: 'button',
+                      'data-part': 'device-remove',
+                      'aria-label': t('settings.phone.deviceRemoveNamed', { name }),
+                      onclick: () => removeDevice(d.id),
+                    },
+                    t('settings.phone.deviceRemove'),
+                  ),
             );
           })
         : [h('li', { class: 'ez-faint', 'data-part': 'device-none' }, t('settings.phone.devicesNone'))]),
@@ -231,7 +237,7 @@ export function phoneAccess({ client, row }) {
       address.href = st.url;
       address.textContent = st.url.replace(/^https:\/\//, '');
     }
-    codeRow.hidden = !st.served;
+    codeRow.hidden = asDevice || !st.served;
     link.hidden = true;
     if (!st.installed) showLink('not_installed', DOWNLOAD_URL);
     else if (st.loginUrl) showLink('logged_out', st.loginUrl);
