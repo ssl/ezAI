@@ -242,6 +242,34 @@ test('wrong tokens are rate limited, and that never keeps the main token out', a
   c.close();
 });
 
+test('behind Tailscale each forwarded address has its own limit, and none keeps the main token out', async () => {
+  let asked = 0;
+  const td = await boot({
+    extraTokens: () => {
+      asked++;
+      return null;
+    },
+  });
+  const from = (address: string) => ({ 'x-forwarded-for': address });
+  for (let i = 0; i < 6; i++)
+    assert.equal(await closeCodeOf(td.wsUrl, { headers: from('203.0.113.9'), send: { op: 'auth', token: `wrong-${i}` } }), 4001);
+  assert.equal(asked, 5);
+  // another client of the proxy, and this machine itself, are still asked
+  assert.equal(await closeCodeOf(td.wsUrl, { headers: from('198.51.100.4'), send: { op: 'auth', token: 'wrong' } }), 4001);
+  assert.equal(await closeCodeOf(td.wsUrl, { send: { op: 'auth', token: 'wrong' } }), 4001);
+  assert.equal(asked, 7);
+  const ok = await new Promise<string>((resolve) => {
+    const ws = new WebSocket(td.wsUrl, { headers: from('203.0.113.9') });
+    ws.on('open', () => ws.send(JSON.stringify({ op: 'auth', token: td.token })));
+    ws.on('message', (data) => {
+      resolve(JSON.parse(String(data)).ev);
+      ws.close();
+    });
+    ws.on('close', (code) => resolve(`closed ${code}`));
+  });
+  assert.equal(ok, 'auth.ok');
+});
+
 test('frames sent right behind the auth frame wait for the token check instead of closing the socket', async () => {
   let release: (scopes: Scope[]) => void = () => {};
   const checked = new Promise<Scope[]>((resolve) => {

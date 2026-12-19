@@ -14,6 +14,7 @@ import { routinesModule } from './routines.ts';
 import { sessionsModule } from './sessions.ts';
 import { skillsModule } from './skills.ts';
 import { startupModule } from './startup.ts';
+import { tailscaleModule } from './tailscale.ts';
 import { tasksModule } from './tasks.ts';
 import { themesModule } from './themes.ts';
 import { updateModule } from './update.ts';
@@ -42,4 +43,5 @@ export const MODULES: Module[] = [
   agentsModule,
   updateModule,
   startupModule,
+  tailscaleModule,
 ];

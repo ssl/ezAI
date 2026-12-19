@@ -702,6 +702,34 @@ export interface StartupStatus {
   /** Open the desktop app once when ezAI started at login. */
   openDesktop: boolean;
 }
+/** Why a change of Phone access failed: in `TailscaleStatus.error`, and as the `details` of the error of `tailscale.set`. */
+export interface TailscaleError {
+  reason: 'not_installed' | 'logged_out' | 'serve_disabled' | 'funnel_disabled' | 'taken' | 'failed';
+  message: string;
+  /** Where to sign in, or where the tailnet's admin allows Serve or Funnel. */
+  url?: string;
+}
+/** `tailscale.status`: reaching ezAI over Tailscale, on the tailnet (Serve) or from the internet (Funnel). */
+export interface TailscaleStatus {
+  installed: boolean;
+  version: string | null;
+  /** Tailscale's BackendState (Running, NeedsLogin, Stopped, ...); null when it could not be read. */
+  state: string | null;
+  loggedIn: boolean;
+  online: boolean;
+  /** `https://<this machine's name on the tailnet>`; null before sign-in. */
+  url: string | null;
+  /** https on that name reaches this daemon now. */
+  served: boolean;
+  /** And from the internet. */
+  funneled: boolean;
+  /** Where to sign in to Tailscale, while it asks for that. */
+  loginUrl: string | null;
+  /** What is saved; ezAI puts it back at every start. */
+  settings: { serve: boolean; funnel: boolean };
+  /** Why the last change or the start's re-apply failed; null after one that worked. */
+  error: TailscaleError | null;
+}
 /** One of the folders ezAI may open (`fileRoots`), as `folders.get` lists them; the first is where a new session starts. */
 export interface FolderRoot {
   /** As stored: absolute, or starting with `~/`. */

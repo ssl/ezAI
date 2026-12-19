@@ -71,6 +71,21 @@ export const AUTH_TIMEOUT_MS = 5000;
 /** Wrong tokens from one address within `AUTH_WINDOW_MS` before further attempts are refused unseen. */
 const AUTH_MAX_FAILURES = 5;
 const AUTH_WINDOW_MS = 60_000;
+/** Addresses with recent failures kept at most; past it the stale ones go, so a crowd of addresses cannot grow the map without end. */
+const AUTH_MAX_ADDRESSES = 10_000;
+const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * Who a wrong token is counted against. Tailscale Serve and Funnel reach the daemon from loopback, with the client's
+ * address in X-Forwarded-For (tailscaled sets it, replacing what the client sent): the last entry is the one the proxy
+ * saw. Anyone else on loopback could write the header too, but a local process can read the token file anyway.
+ */
+export function authAddress(req: Pick<IncomingMessage, 'headers' | 'socket'>): string {
+  const peer = req.socket.remoteAddress ?? '?';
+  const forwarded = req.headers['x-forwarded-for'];
+  const last = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? '')).split(',').pop()?.trim();
+  return LOOPBACK_PEERS.has(peer) && last ? `fwd:${last}` : peer;
+}
 /** A preview is streamed, so this is not about memory: it keeps a link to a huge file from tying up the daemon. */
 export const PREVIEW_MAX_BYTES = 64 * 1024 * 1024;
 /** Percent-decoded path, or null when the encoding is broken (answered with 400 instead of a 500). */
@@ -132,6 +147,14 @@ export function startServer(
     const scopes = (await opts.extraTokens?.(t)) ?? null;
     if (scopes) return { scopes, main: false };
     authFailures.set(ip, [...(authFailures.get(ip) ?? []), Date.now()]);
+    if (authFailures.size > AUTH_MAX_ADDRESSES) {
+      for (const key of [...authFailures.keys()]) rateLimited(key);
+      // still too many recent ones: the oldest addresses go first
+      for (const key of authFailures.keys()) {
+        if (authFailures.size <= AUTH_MAX_ADDRESSES) break;
+        authFailures.delete(key);
+      }
+    }
     return null;
   };
 
@@ -278,7 +301,7 @@ export function startServer(
   }
 
   function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const ip = req.socket.remoteAddress ?? '?';
+    const ip = authAddress(req);
     let client: Client | null = null;
     const send = (frame: object) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));

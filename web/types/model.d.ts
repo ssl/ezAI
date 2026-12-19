@@ -44,6 +44,7 @@ type SkillDetail = import('../../protocol/index.ts').SkillDetail;
 type SkillHubResult = import('../../protocol/index.ts').SkillHubResult;
 type SkillPreview = import('../../protocol/index.ts').SkillPreview;
 type StartupStatus = import('../../protocol/index.ts').StartupStatus;
+type TailscaleStatus = import('../../protocol/index.ts').TailscaleStatus;
 type SavedPrompt = import('../../protocol/index.ts').SavedPrompt;
 type TaskInfo = import('../../protocol/index.ts').TaskInfo;
 type Agent = import('../../protocol/index.ts').Agent;

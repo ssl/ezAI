@@ -33,6 +33,8 @@ if (!process.env.EZAI_E2E_DIR) {
 
 /** The run's folder; the e2e daemon creates it and removes it when it stops. */
 export const E2E_DIR = String(process.env.EZAI_E2E_DIR);
+/** Where the stand-in Tailscale CLI of the run keeps its state (daemon/test/fakes/fake-tailscale.ts). */
+export const TAILSCALE_DIR = join(E2E_DIR, 'tailscale');
 export const E2E_PORT = Number(process.env.EZAI_E2E_PORT);
 export const OLLAMA_STUB_PORT = Number(process.env.EZAI_E2E_OLLAMA_PORT);
 export const CDP_PORT = Number(process.env.EZAI_E2E_CDP_PORT);

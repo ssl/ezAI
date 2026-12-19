@@ -20,6 +20,7 @@ import type {
   SessionUsage,
   Settings,
   Skill,
+  TailscaleStatus,
   TaskInfo,
   UpdatePhase,
   UpdateStatus,
@@ -94,6 +95,10 @@ export interface EventPayloads {
 
   // settings
   'settings.updated': { settings: Settings };
+
+  // phone access (scope admin)
+  /** After `tailscale.set` and after the re-apply at start. */
+  'tailscale.updated': { status: TailscaleStatus };
 
   // update
   /** A step of a running `update.apply` begins; `message` is detail for a log line (e.g. why a rollback started). */

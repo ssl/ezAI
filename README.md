@@ -63,7 +63,7 @@ ezai start     # prints the address to open
 
 ## Use it from your phone
 
-Put your computer and phone on a private network such as [Tailscale](https://tailscale.com), run `tailscale serve --bg 7777`, add the address it prints to `allowedOrigins` in `~/.ezai/config.json` and restart ezAI. On your phone, open that address with `/#token=` and the token from `ezai token`. The token gives full control over your computer, so only use a network you trust.
+Install [Tailscale](https://tailscale.com) on your computer and phone and sign in. In Settings › Phone access, turn on Tailnet (or Internet, with Funnel, to reach ezAI without Tailscale on the phone), then scan the sign-in code. ezAI turns it back on at every start. The token gives full control over your computer: see [Phone access](docs/security.md#phone-access-tailscale).
 
 ## Development
 

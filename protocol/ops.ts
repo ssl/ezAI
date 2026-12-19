@@ -40,6 +40,7 @@ import type {
   SkillsList,
   StartupStatus,
   SystemStats,
+  TailscaleStatus,
   TaskInfo,
   Theme,
   ThemeMeta,
@@ -189,6 +190,10 @@ export interface OpResults {
   'folders.browse': FolderListing;
   'startup.get': StartupStatus;
   'startup.set': StartupStatus;
+
+  'tailscale.status': TailscaleStatus;
+  /** Applies at once with the Tailscale CLI; fails with the reason in the error's `details` (`TailscaleError`). */
+  'tailscale.set': TailscaleStatus;
 
   'store.delete': Empty;
   /** `value` is whatever JSON was stored under the key; null when there is none. */

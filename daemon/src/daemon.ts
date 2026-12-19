@@ -119,6 +119,8 @@ export async function startDaemon(
     throw e;
   }
   const running = app;
+  running.port = http.port;
+  running.bus.emit('server.listening', http.port);
   const token = currentToken();
   const url = localUrl({ bind: config.bind, port: http.port });
   let stopped: Promise<void> | null = null;

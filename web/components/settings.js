@@ -1,4 +1,4 @@
-// Route /settings: appearance, the folders ezAI may open, starting at login, this installation, and the log of changes.
+// Route /settings: appearance, the folders ezAI may open, starting at login, phone access, this installation, and the log of changes.
 
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
@@ -8,6 +8,7 @@ import { selectField } from '../core/select.js';
 import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
 import { openFolderPicker } from './folder-picker.js';
+import { phoneAccess } from './phone-access.js';
 
 /** @type {Pick<ThemeMeta, 'id' | 'name'>[]} */
 const FALLBACK_THEMES = [
@@ -192,6 +193,8 @@ export function settingsView(_params, outlet, ctx) {
         startState.textContent = errText(e);
       });
   loadStartup();
+
+  const phone = phoneAccess({ client, row });
 
   // folders: fileRoots, the first is where a new session starts
   const foldersList = h('ul', { 'data-part': 'folder-list' }, h('li', { class: 'ez-faint' }, t('common.loading')));
@@ -458,6 +461,7 @@ export function settingsView(_params, outlet, ctx) {
       row(t('settings.startup.openDesktop'), 'set-start-desktop', openDesktop),
       startErr,
     ),
+    section('phone', phone.state, ...phone.body),
     section(
       'about',
       null,
@@ -479,5 +483,6 @@ export function settingsView(_params, outlet, ctx) {
 
   return () => {
     alive = false;
+    phone.stop();
   };
 }

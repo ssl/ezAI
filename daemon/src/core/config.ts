@@ -38,6 +38,14 @@ export interface Config {
   profiles: ProfileConfig[];
   /** Open the desktop app when ezAI starts at login. */
   openDesktop?: boolean;
+  /** Settings › Phone access. `origin` is the entry of `allowedOrigins` ezAI added itself, the only one it removes again. */
+  tailscale?: TailscaleConfig;
+}
+
+export interface TailscaleConfig {
+  serve: boolean;
+  funnel: boolean;
+  origin?: string;
 }
 
 /** EZAI_HOME overrides ~/.ezai (used by tests). */
@@ -98,6 +106,7 @@ const CONFIG_SCHEMA: Schema = S.obj(
     claudeConfigDir: S.optStr({ minLength: 1 }),
     ollamaUrl: S.optStr({ minLength: 1 }),
     openDesktop: S.optBool(),
+    tailscale: { ...S.obj({ serve: S.bool(), funnel: S.bool(), origin: S.optStr() }, true), optional: true },
     profiles: {
       type: 'array',
       optional: true,

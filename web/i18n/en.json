@@ -131,7 +131,8 @@
       "appearance": "Appearance",
       "compaction": "Compacting",
       "startup": "Startup",
-      "folders": "Folders"
+      "folders": "Folders",
+      "phone": "Phone access"
     },
     "folders": {
       "lead": "The folders ezAI may open: sessions run in them, and the file browser shows them. A new session starts in the first one.",
@@ -226,6 +227,35 @@
       "installed": "Starts at login",
       "off": "Not installed",
       "unsupported": "Not available on this system"
+    },
+    "phone": {
+      "serve": "Tailnet",
+      "funnel": "Internet (Funnel)",
+      "address": "Address",
+      "copy": "Copy",
+      "code": "Sign-in code",
+      "showCode": "Show code",
+      "hideCode": "Hide code",
+      "applying": "Applying…",
+      "funnelTitle": "Open ezAI to the internet?",
+      "funnelText": "Anyone can reach the sign-in page. Only the token protects ezAI.",
+      "funnelConfirm": "Turn on Funnel",
+      "states": {
+        "missing": "Tailscale not installed",
+        "down": "Tailscale not running",
+        "signed-out": "Signed out of Tailscale",
+        "off": "Off",
+        "tailnet": "On your tailnet",
+        "internet": "On the internet"
+      },
+      "links": {
+        "not_installed": "Install Tailscale",
+        "logged_out": "Sign in to Tailscale",
+        "serve_disabled": "Allow Serve",
+        "funnel_disabled": "Allow Funnel",
+        "taken": "Open link",
+        "failed": "Open link"
+      }
     }
   },
   "session": {

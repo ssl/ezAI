@@ -83,6 +83,8 @@ export class App {
   update: UpdateEnv;
   /** The script a session host is started with, when code engines run in a process of their own that outlives this daemon. */
   sessionHosts: { entry: string } | null = null;
+  /** The port the server listens on, once it does (`server.listening` on the bus); differs from `config.port` with `--port` or port 0. */
+  port: number | null = null;
   private startHooks: Array<() => void | Promise<void>> = [];
   private stopHooks: Array<(mode: StopMode) => void | Promise<void>> = [];
   /** How long one stop hook gets: more than the slowest honest one (the session hosts get 5 s to stop), less than whoever waits for the daemon to exit. */

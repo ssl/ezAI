@@ -131,7 +131,8 @@
       "appearance": "Weergave",
       "compaction": "Compacteren",
       "startup": "Opstarten",
-      "folders": "Mappen"
+      "folders": "Mappen",
+      "phone": "Telefoontoegang"
     },
     "folders": {
       "lead": "De mappen die ezAI mag openen: sessies draaien erin en de bestandsbrowser toont ze. Een nieuwe sessie begint in de eerste.",
@@ -226,6 +227,35 @@
       "installed": "Start bij inloggen",
       "off": "Niet geïnstalleerd",
       "unsupported": "Niet beschikbaar op dit systeem"
+    },
+    "phone": {
+      "serve": "Tailnet",
+      "funnel": "Internet (Funnel)",
+      "address": "Adres",
+      "copy": "Kopiëren",
+      "code": "Inlogcode",
+      "showCode": "Code tonen",
+      "hideCode": "Code verbergen",
+      "applying": "Bezig…",
+      "funnelTitle": "ezAI op internet openzetten?",
+      "funnelText": "Iedereen kan de inlogpagina bereiken. Alleen het token beschermt ezAI.",
+      "funnelConfirm": "Funnel aanzetten",
+      "states": {
+        "missing": "Tailscale niet geïnstalleerd",
+        "down": "Tailscale draait niet",
+        "signed-out": "Afgemeld bij Tailscale",
+        "off": "Uit",
+        "tailnet": "Op je tailnet",
+        "internet": "Op internet"
+      },
+      "links": {
+        "not_installed": "Tailscale installeren",
+        "logged_out": "Aanmelden bij Tailscale",
+        "serve_disabled": "Serve toestaan",
+        "funnel_disabled": "Funnel toestaan",
+        "taken": "Link openen",
+        "failed": "Link openen"
+      }
     }
   },
   "session": {

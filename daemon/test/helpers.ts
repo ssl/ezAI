@@ -108,6 +108,8 @@ export async function startTestDaemon(
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'ezai-test-'));
   process.env.EZAI_HOME = home;
   process.env.EZAI_SECRETS = 'file';
+  // never the Tailscale of this machine: a test that wants one sets the stand-in first
+  process.env.EZAI_TAILSCALE ??= join(home, 'no-tailscale');
   const { defaultConfig, loadConfig, saveConfig } = await import('../src/core/config.ts');
   const { startDaemon } = await import('../src/daemon.ts');
   const { silentLogger } = await import('../src/core/app.ts');

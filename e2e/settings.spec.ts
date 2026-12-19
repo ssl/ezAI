@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { fakeTailscaleIn } from '../daemon/test/fakes/fake-tailscale.ts';
+import { TAILSCALE_DIR } from './env.ts';
 import { choose, daemonRequest, e2eInfo, login, setFolder } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -130,5 +132,98 @@ test('settings: a folder is chosen by walking to it, also outside the current on
   } finally {
     await daemonRequest('folders.set', { roots: [work] });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('settings: phone access over Tailscale, Funnel after a confirm, the address copied and the sign-in code only on demand', async ({
+  page,
+}) => {
+  const ts = fakeTailscaleIn(TAILSCALE_DIR);
+  ts.set({ state: 'Running', funnelAllowed: false, config: {} });
+  await page.goto('/#/settings');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => void Object.assign(window, { copiedText: text }) },
+    });
+  });
+  const section = page.locator('[data-part="page-section"][data-section="phone"]');
+  const state = section.locator('[data-part="phone-state"]');
+  const serve = section.locator('[data-part="phone-serve"]');
+  const funnel = section.locator('[data-part="phone-funnel"]');
+  const qr = section.locator('[data-part="phone-qr"]');
+  const toggleQr = section.locator('[data-part="phone-qr-toggle"]');
+  try {
+    await expect(state).toHaveText('Off');
+    await expect(section.locator('[data-part="phone-url"]')).toHaveText('ezai-mac.tail1234.ts.net');
+    await expect(toggleQr).toBeHidden();
+
+    await serve.click();
+    await expect(state).toHaveText('On your tailnet');
+    await expect(serve).toBeChecked();
+    await section.locator('[data-part="phone-copy"]').click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedText'))).toBe('https://ezai-mac.tail1234.ts.net');
+
+    // the code holds the token: drawn only when asked, gone when hidden
+    await expect(qr).toBeHidden();
+    await expect(qr.locator('svg')).toHaveCount(0);
+    await toggleQr.click();
+    await expect(toggleQr).toHaveAttribute('aria-expanded', 'true');
+    const drawn = await qr.locator('svg path').getAttribute('d');
+    const expected = await page.evaluate(
+      async ({ file, token }) => {
+        const { qrMatrix } = await import(file);
+        return qrMatrix(`https://ezai-mac.tail1234.ts.net/#token=${token}`).flat().filter(Boolean).length;
+      },
+      { file: '/core/qr.js', token: e2eInfo().token },
+    );
+    expect(drawn?.match(/M/g)?.length).toBe(expected);
+    await toggleQr.click();
+    await expect(qr.locator('svg')).toHaveCount(0);
+    await expect(qr).toBeHidden();
+
+    // Funnel asks first; cancelled, nothing changes
+    await funnel.click();
+    await expect(page.locator('[data-part="dialog-confirm"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(funnel).not.toBeChecked();
+    expect(ts.calls().filter((c) => c.startsWith('funnel'))).toEqual([]);
+
+    // a tailnet that does not allow it: the link to allow it
+    await funnel.click();
+    await page.locator('[data-part="dialog-confirm"]').click();
+    const allow = section.locator('[data-part="phone-link"]');
+    await expect(allow).toHaveText('Allow Funnel');
+    await expect(allow).toHaveAttribute('href', 'https://login.tailscale.com/f/funnel?node=nFAKE');
+    await expect(funnel).not.toBeChecked();
+    await expect(state).toHaveText('On your tailnet');
+
+    ts.set({ funnelAllowed: true });
+    await funnel.click();
+    await page.locator('[data-part="dialog-confirm"]').click();
+    await expect(state).toHaveText('On the internet');
+    await expect(funnel).toBeChecked();
+    await expect(allow).toBeHidden();
+
+    await serve.click();
+    await expect(state).toHaveText('Off');
+    await expect(funnel).not.toBeChecked();
+    expect(ts.state().config.Web ?? {}).toEqual({});
+  } finally {
+    await daemonRequest('tailscale.set', { serve: false, funnel: false });
+  }
+});
+
+test('settings: phone access when Tailscale is signed out links to its sign-in', async ({ page }) => {
+  const ts = fakeTailscaleIn(TAILSCALE_DIR);
+  ts.set({ state: 'NeedsLogin', authUrl: 'https://login.tailscale.com/a/fake0login', config: {} });
+  try {
+    await page.goto('/#/settings');
+    const section = page.locator('[data-part="page-section"][data-section="phone"]');
+    await expect(section.locator('[data-part="phone-state"]')).toHaveText('Signed out of Tailscale');
+    await expect(section.locator('[data-part="phone-link"]')).toHaveAttribute('href', 'https://login.tailscale.com/a/fake0login');
+    await expect(section.locator('[data-part="phone-serve"]')).toBeDisabled();
+    await expect(section.locator('[data-part="phone-url"]')).toBeHidden();
+  } finally {
+    ts.set({ state: 'Running' });
   }
 });

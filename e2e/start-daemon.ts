@@ -13,6 +13,7 @@ import {
   OLLAMA_STUB_PORT,
   OLLAMA_STUB_URL,
   PHONE_ORIGIN,
+  TAILSCALE_DIR,
 } from './env.ts';
 
 const E2E_TOKEN = 'e2e-test-token-0123456789abcdef';
@@ -120,6 +121,10 @@ process.env.PATH = `${startupBin}:${process.env.PATH}`;
 process.env.EZAI_LAUNCHD_DIR = join(E2E_DIR, 'launchd');
 process.env.EZAI_LAUNCHD_DRYRUN = '1';
 process.env.EZAI_SYSTEMD_DIR = join(E2E_DIR, 'systemd');
+// Phone access in Settings: a stand-in Tailscale that is signed in, never this machine's
+mkdirSync(TAILSCALE_DIR, { recursive: true });
+const { fakeTailscale } = await import('../daemon/test/fakes/fake-tailscale.ts');
+process.env.EZAI_TAILSCALE = fakeTailscale(TAILSCALE_DIR).bin;
 
 const { defaultConfig, saveConfig } = await import('../daemon/src/core/config.ts');
 const { createSecrets } = await import('../daemon/src/core/secrets.ts');
