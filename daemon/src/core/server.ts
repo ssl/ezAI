@@ -390,9 +390,10 @@ export function startServer(
   const wss = new WebSocketServer({ noServer: true, maxPayload: PRE_AUTH_MAX_FRAME });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+    // a path such as `//x:99999` is no URL: it must be refused, not throw before any check
+    const url = URL.parse(req.url ?? '/', 'http://x');
     const origin = req.headers.origin;
-    if (url.pathname !== '/ws' || !hostAllowed(req.headers.host) || (origin !== undefined && !originAllowed(origin))) {
+    if (url?.pathname !== '/ws' || !hostAllowed(req.headers.host) || (origin !== undefined && !originAllowed(origin))) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

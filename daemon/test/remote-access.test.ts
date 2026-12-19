@@ -253,3 +253,30 @@ test('static files: no build-only or hidden files, framing denied, no repeated c
   assert.equal((await get('/i18n/en.json')).status, 200);
   td.app.config.allowedOrigins.pop();
 });
+
+test('an upgrade to a path that is no URL is refused and the daemon keeps running', async () => {
+  const { connect: tcp } = await import('node:net');
+  const td = await startTestDaemon();
+  try {
+    for (const path of ['//x:99999', '//[::1', '//%zz:1/ws']) {
+      const reply = await new Promise<string>((resolve, reject) => {
+        const s = tcp(td.port, '127.0.0.1', () => {
+          s.write(
+            `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${td.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+          );
+        });
+        let got = '';
+        s.on('data', (d) => {
+          got += d;
+        });
+        s.on('close', () => resolve(got));
+        s.on('error', reject);
+      });
+      assert.match(reply, /^HTTP\/1\.1 403/, path);
+    }
+    const res = await fetch(`http://127.0.0.1:${td.port}/healthz`);
+    assert.equal(res.status, 200);
+  } finally {
+    await td.stop();
+  }
+});
