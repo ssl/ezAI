@@ -145,6 +145,21 @@
   overflow-wrap: anywhere;
   align-self: flex-end;
 }
+/* a message another session put in: the bubble is the same, the label says whose it is */
+[data-part="message-from"] {
+  align-self: flex-end;
+  max-width: min(85%, 560px);
+  margin-bottom: -4px;
+  padding: 0 12px;
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+[data-part="message-from"]:hover {
+  color: var(--ez-text);
+  text-decoration: underline;
+}
 [data-part="message"][data-pending="true"] [data-part="message-user"] {
   opacity: 0.6;
 }

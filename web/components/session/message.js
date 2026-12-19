@@ -200,6 +200,20 @@ export function createLive(id) {
 }
 
 /**
+ * The label over a user message that another session put in with its session tools; null on one the user typed.
+ * @param {SessionMessage} msg
+ * @returns {HTMLAnchorElement | null}
+ */
+export function fromLabel(msg) {
+  if (msg.role !== 'user' || !msg.from) return null;
+  return h(
+    'a',
+    { 'data-part': 'message-from', href: `#/s/${encodeURIComponent(msg.from.sid)}` },
+    t('session.from', { title: msg.from.title }),
+  );
+}
+
+/**
  * `toolUse` returns the card, or null when it is already shown; without `subPart`, subagent parts render like any other.
  * @param {SessionMessage} msg
  * @param {{ toolUse: (part: MessagePartOf<'tool_use'>) => HTMLElement | null, toolResult: (part: MessagePartOf<'tool_result'>) => void, subPart?: (part: MessagePart) => void }} handlers

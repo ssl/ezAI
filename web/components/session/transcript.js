@@ -1,6 +1,6 @@
 import { copyButton } from '../../core/copy.js';
 import { h, icon, t } from '../../core/ui.js';
-import { createLive, messageWrap, noteRow, renderMessageNodes, userBubble } from './message.js';
+import { createLive, fromLabel, messageWrap, noteRow, renderMessageNodes, userBubble } from './message.js';
 import { createApprovalCard, createToolCard } from './toolcall.js';
 
 /**
@@ -166,12 +166,14 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
       return;
     }
     // tool cards are rows of their own; text bubbles get a message wrapper
+    let from = fromLabel(msg);
     for (const node of nodes) {
       if (node.dataset?.part === 'tool-call') {
         put(node);
         continue;
       }
-      const wrap = put(messageWrap(msg, [node]));
+      const wrap = put(messageWrap(msg, from ? [from, node] : [node]));
+      from = null;
       if (msg.role === 'user') addRewind(wrap, msg.id);
       if (msg.role === 'system') addNoteUndo(node, msg);
       addCopy(wrap, msg);

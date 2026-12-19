@@ -100,6 +100,10 @@ function fullInput(name, input) {
   }
 }
 
+/** The session tools that put a message into another session: their card names that session and shows the message. */
+/** @type {Record<string, string>} */
+const SENDING_TOOLS = { mcp__ezai__send_to_session: 'session.approval.sendTo', mcp__ezai__ask_session: 'session.approval.ask' };
+
 const OWN_UI = new Set(['AskUserQuestion', 'ExitPlanMode']); // shown as their own card, not as a raw tool row
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 const MAX_DIFF = 240;
@@ -512,6 +516,9 @@ export function createApprovalCard({ tool, input, remember, url, onAnswer }) {
       ),
       mk('deny', 'ghost', t('session.ask.cancel')),
     ].reverse();
+  } else if (SENDING_TOOLS[tool] && typeof fields.message === 'string') {
+    titleText = t(SENDING_TOOLS[tool], { title: typeof fields.session === 'string' ? fields.session : '' });
+    body = h('pre', { 'data-part': 'approval-input' }, fields.message);
   } else if (tool === 'mcp__browser__navigate' || tool === 'mcp__browser__new_tab') {
     titleText = tool === 'mcp__browser__navigate' ? t('session.approval.browserNavigate') : t('session.approval.browserNewTab');
     body = h('pre', { 'data-part': 'approval-input' }, url ?? fullInput(tool, input));

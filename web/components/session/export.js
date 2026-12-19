@@ -9,11 +9,11 @@ import { toolPreview } from './toolcall.js';
 export const assistantName = (profile) => (profile ? PROVIDER_NAMES[profile.type] : null) ?? t('session.export.assistant');
 
 /**
- * @param {SessionMessage['role']} role
+ * @param {SessionMessage} message
  * @param {string} assistant
  */
-function speaker(role, assistant) {
-  if (role === 'user') return t('session.export.you');
+function speaker({ role, from }, assistant) {
+  if (role === 'user') return from ? t('session.from', { title: from.title }) : t('session.export.you');
   return role === 'assistant' ? assistant : t('session.export.note');
 }
 
@@ -39,7 +39,7 @@ export function codeSpan(text) {
 export function chatMarkdown(title, messages, assistant) {
   const lines = [`# ${title}`, ''];
   for (const message of messages) {
-    lines.push(`## ${speaker(message.role, assistant)}`, '');
+    lines.push(`## ${speaker(message, assistant)}`, '');
     for (const part of message.parts) {
       if (part.type === 'text') lines.push(part.text, '');
       else if (part.type === 'image') lines.push(`[${t('session.image')}]`, '');

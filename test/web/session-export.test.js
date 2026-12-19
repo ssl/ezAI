@@ -32,6 +32,11 @@ test('chatMarkdown writes a heading per message and one line per image or tool c
   assert.equal(lines.filter((l) => /^\[.+\]$/.test(l)).length, 1, 'an image is one placeholder line');
 });
 
+test('chatMarkdown names the session a message came from', () => {
+  const md = chatMarkdown('Mine', [message({ role: 'user', parts: [textPart('ping')], from: { sid: 's1', title: 'Other' } })], 'Claude');
+  assert.ok(md.split('\n').includes('## From Other'));
+});
+
 test('exportName makes a safe file name of the title', () => {
   assert.equal(exportName('Fix: the login/logout bug!'), 'Fix-the-login-logout-bug.md');
   assert.equal(exportName('Één café'), 'Één-café.md');
