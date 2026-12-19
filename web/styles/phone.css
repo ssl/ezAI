@@ -1,7 +1,7 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: ezAI's own tokens (existing Settings system) · signature: the sign-in code, drawn only on demand · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H5 E5 S4 R5 V3 · weakest: V, it reuses the Settings rows on purpose; the QR is the one new object */
 
-/* Settings › Phone access. A QR code scans only dark on light, whatever the theme. */
+/* Settings › Remote Tailscale access. A QR code scans only dark on light, whatever the theme. */
 :root {
   --ez-qr-paper: oklch(100% 0 0);
   --ez-qr-ink: oklch(0% 0 0);
@@ -23,9 +23,8 @@
   min-width: 0;
 }
 [data-part="phone-qr"] {
-  justify-self: start;
-  width: min(100%, 240px);
-  margin-top: var(--ez-s3);
+  width: min(100%, 280px);
+  margin: 0 auto;
 }
 [data-part="phone-qr"] svg {
   display: block;

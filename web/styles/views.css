@@ -55,20 +55,23 @@ div[data-part="new-session"] > [data-part="composer"] {
 [data-part="ns-prompt"]:focus-visible {
   outline: none;
 }
-/* chat or code: one segmented control, as the usage page's range */
-[data-part="ns-kind"] {
+/* chat or code, and remote access: one segmented control, as the usage page's range */
+[data-part="ns-kind"],
+[data-part="remote-mode"] {
   display: flex;
   gap: 4px;
   padding: 4px;
   border-radius: var(--ez-radius-pill);
   background: var(--ez-surface-2);
 }
-[data-part="ns-kind-option"][aria-pressed="true"] {
+[data-part="ns-kind-option"][aria-pressed="true"],
+[data-part="remote-mode-option"][aria-pressed="true"] {
   background: var(--ez-glass-lens);
   box-shadow: var(--ez-lens-shadow);
   color: var(--ez-text);
 }
-[data-part="ns-kind-option"]:disabled {
+[data-part="ns-kind-option"]:disabled,
+[data-part="remote-mode-option"]:disabled {
   color: var(--ez-text-faint);
   background: transparent;
   cursor: default;

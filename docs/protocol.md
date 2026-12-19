@@ -535,7 +535,7 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 | `EZAI_PROCESS_IDLE_MS` | daemon | idle time after which a session's process exits (see section 8) |
 | `EZAI_SESSION_HOSTS=0` | daemon | code sessions run inside the daemon instead of in session hosts |
 | `EZAI_LAUNCHD_DIR`, `EZAI_LAUNCHD_DRYRUN=1` | `ezai service`, daemon | where the plist is written, and no `launchctl` call |
-| `EZAI_TAILSCALE` | daemon | the Tailscale CLI to run (Settings › Phone access) |
+| `EZAI_TAILSCALE` | daemon | the Tailscale CLI to run (Settings › Remote Tailscale access) |
 | `EZAI_SYSTEMD_DIR` | daemon | where the systemd user unit is written (default `~/.config/systemd/user`) |
 | `EZAI_URL`, `EZAI_TOKEN`, `EZAI_DESKTOP_USER_DATA`, `EZAI_DESKTOP_CDP_PORT` | desktop app | the daemon to show and its token, the profile folder, the CDP port |
 

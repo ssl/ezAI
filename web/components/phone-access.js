@@ -1,7 +1,7 @@
-// Settings › Phone access: Tailscale Serve and Funnel, the address, and the sign-in link as a QR code on demand.
+// Settings › Remote Tailscale access: off, on the tailnet (Serve) or on the internet (Funnel), the address, and the sign-in link as a QR code in a dialog on demand.
 
 import { copyButton } from '../core/copy.js';
-import { confirmDialog } from '../core/dialogs.js';
+import { confirmDialog, showDialogWith } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { pageError } from '../core/page.js';
 import { qrSvg } from '../core/qr.js';
@@ -24,24 +24,42 @@ export function phoneAccess({ client, row }) {
   const state = h('p', { 'data-part': 'phone-state', 'aria-live': 'polite' }, t('common.loading'));
   const err = pageError();
   const link = h('a', { 'data-part': 'phone-link', target: '_blank', rel: 'noreferrer', hidden: true });
-  /** @param {(on: boolean) => Promise<void>} change @param {string} id @param {string} part */
-  const toggle = (id, part, change) => {
-    const input = h('input', {
-      class: 'ez-switch',
-      type: 'checkbox',
-      role: 'switch',
-      id,
-      'data-part': part,
-      disabled: true,
-      onchange: () => change(input.checked),
-    });
-    return /** @type {HTMLInputElement} */ (input);
+  /** @type {Record<'off' | 'tailnet' | 'internet', { serve: boolean, funnel: boolean }>} */
+  const MODES = { off: { serve: false, funnel: false }, tailnet: { serve: true, funnel: false }, internet: { serve: true, funnel: true } };
+  /** Funnel serves the tailnet as well, so the three are one choice. */
+  const options = /** @type {(keyof typeof MODES)[]} */ (Object.keys(MODES)).map((m) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'ez-pill',
+        'data-part': 'remote-mode-option',
+        'data-mode': m,
+        'aria-pressed': 'false',
+        disabled: true,
+        onclick: () => choose(m),
+      },
+      t(`settings.phone.modes.${m}`),
+    ),
+  );
+  const modeGroup = h(
+    'div',
+    { 'data-part': 'remote-mode', role: 'group', id: 'set-phone-mode', 'aria-label': t('settings.phone.mode') },
+    options,
+  );
+  /** @param {keyof typeof MODES} m */
+  const paintMode = (m) => {
+    for (const b of options) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  };
+  /** @param {boolean} off */
+  const lock = (off) => {
+    for (const b of options) /** @type {HTMLButtonElement} */ (b).disabled = off;
   };
 
   /** @param {{ serve: boolean, funnel: boolean }} want */
   const apply = async (want) => {
     err.textContent = '';
-    serve.disabled = funnel.disabled = true;
+    lock(true);
     state.textContent = t('settings.phone.applying');
     try {
       show(await client.request('tailscale.set', want));
@@ -52,22 +70,24 @@ export function phoneAccess({ client, row }) {
       await load();
     }
   };
-  const serve = toggle('set-phone-serve', 'phone-serve', (on) => apply({ serve: on, funnel: on && funnel.checked }));
-  const funnel = toggle('set-phone-funnel', 'phone-funnel', async (on) => {
+  /** @param {keyof typeof MODES} m */
+  const choose = async (m) => {
+    if (m === current()) return;
     if (
-      on &&
+      m === 'internet' &&
       !(await confirmDialog({
         title: t('settings.phone.funnelTitle'),
         message: t('settings.phone.funnelText'),
         confirmLabel: t('settings.phone.funnelConfirm'),
         danger: true,
       }))
-    ) {
-      funnel.checked = false;
+    )
       return;
-    }
-    await apply({ serve: on || serve.checked, funnel: on });
-  });
+    paintMode(m);
+    await apply(MODES[m]);
+  };
+  /** @returns {keyof typeof MODES} */
+  const current = () => (last?.funneled ? 'internet' : last?.served ? 'tailnet' : 'off');
 
   const address = h('a', { class: 'ez-mono', 'data-part': 'phone-url', target: '_blank', rel: 'noreferrer' });
   const copy = copyButton({
@@ -77,36 +97,24 @@ export function phoneAccess({ client, row }) {
     part: 'phone-copy',
   });
   const addressRow = row(t('settings.phone.address'), 'set-phone-url', h('div', { 'data-part': 'phone-address' }, address, copy));
-  const qrBox = h('div', { 'data-part': 'phone-qr', id: 'set-phone-qr', hidden: true });
   const qrToggle = h(
     'button',
-    {
-      class: 'ez-btn',
-      type: 'button',
-      id: 'set-phone-code',
-      'data-part': 'phone-qr-toggle',
-      'aria-expanded': 'false',
-      'aria-controls': 'set-phone-qr',
-      onclick: () => (qrBox.hidden ? showQr() : hideQr()),
-    },
+    { class: 'ez-btn', type: 'button', id: 'set-phone-code', 'data-part': 'phone-qr-toggle', onclick: () => showQr() },
     t('settings.phone.showCode'),
   );
   const codeRow = row(t('settings.phone.code'), 'set-phone-code', qrToggle);
   // shown once the status names an address
   addressRow.hidden = codeRow.hidden = true;
+  /** The code holds the token: drawn only into the dialog, and gone with it. */
   const showQr = () => {
     const token = tokenStore.get();
     if (!last?.url || !token) return;
-    qrBox.replaceChildren(qrSvg(`${last.url}/#token=${encodeURIComponent(token)}`, t('settings.phone.code')));
-    qrBox.hidden = false;
-    qrToggle.setAttribute('aria-expanded', 'true');
-    qrToggle.textContent = t('settings.phone.hideCode');
-  };
-  const hideQr = () => {
-    qrBox.replaceChildren();
-    qrBox.hidden = true;
-    qrToggle.setAttribute('aria-expanded', 'false');
-    qrToggle.textContent = t('settings.phone.showCode');
+    showDialogWith({
+      title: t('settings.phone.code'),
+      part: 'phone-qr',
+      closePart: 'phone-qr-close',
+      body: qrSvg(`${last.url}/#token=${encodeURIComponent(token)}`, t('settings.phone.code')),
+    });
   };
 
   /** @param {string | undefined} reason @param {string} url */
@@ -118,12 +126,10 @@ export function phoneAccess({ client, row }) {
   /** @param {TailscaleStatus} st */
   const show = (st) => {
     if (!alive) return;
-    if (st.url !== last?.url || !st.served) hideQr();
     last = st;
     const ready = st.installed && st.loggedIn;
-    serve.checked = st.served;
-    funnel.checked = st.funneled;
-    serve.disabled = funnel.disabled = !ready;
+    paintMode(current());
+    lock(!ready);
     state.dataset.state = !st.installed
       ? 'missing'
       : !st.state
@@ -162,19 +168,10 @@ export function phoneAccess({ client, row }) {
 
   return {
     state,
-    body: [
-      row(t('settings.phone.serve'), 'set-phone-serve', serve),
-      row(t('settings.phone.funnel'), 'set-phone-funnel', funnel),
-      addressRow,
-      codeRow,
-      qrBox,
-      link,
-      err,
-    ],
+    body: [row(t('settings.phone.mode'), 'set-phone-mode', modeGroup), addressRow, codeRow, link, err],
     stop() {
       alive = false;
       off();
-      hideQr();
     },
   };
 }

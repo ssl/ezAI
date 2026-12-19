@@ -132,7 +132,7 @@
       "compaction": "Compacteren",
       "startup": "Opstarten",
       "folders": "Mappen",
-      "phone": "Telefoontoegang"
+      "phone": "Remote Tailscale-toegang"
     },
     "folders": {
       "lead": "De mappen die ezAI mag openen: sessies draaien erin en de bestandsbrowser toont ze. Een nieuwe sessie begint in de eerste.",
@@ -229,13 +229,10 @@
       "unsupported": "Niet beschikbaar op dit systeem"
     },
     "phone": {
-      "serve": "Tailnet",
-      "funnel": "Internet (Funnel)",
       "address": "Adres",
       "copy": "Kopiëren",
       "code": "Inlogcode",
       "showCode": "Code tonen",
-      "hideCode": "Code verbergen",
       "applying": "Bezig…",
       "funnelTitle": "ezAI op internet openzetten?",
       "funnelText": "Iedereen kan de inlogpagina bereiken. Alleen het token beschermt ezAI.",
@@ -255,6 +252,12 @@
         "funnel_disabled": "Funnel toestaan",
         "taken": "Link openen",
         "failed": "Link openen"
+      },
+      "mode": "Toegang",
+      "modes": {
+        "off": "Uit",
+        "tailnet": "Tailnet",
+        "internet": "Internet"
       }
     }
   },

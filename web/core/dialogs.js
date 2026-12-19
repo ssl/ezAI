@@ -115,6 +115,27 @@ export function closeAllDialogs() {
 }
 
 /**
+ * A modal that only shows something, with Close; resolves once it is closed.
+ * @param {{ title: string, body: HChild, part: string, closePart: string }} options
+ * @returns {Promise<void>}
+ */
+export function showDialogWith({ title, body, part, closePart }) {
+  return showDialog(
+    title,
+    (close) => {
+      const shut = h(
+        'button',
+        { type: 'button', class: 'ez-btn', 'data-part': closePart, onclick: () => close(undefined) },
+        t('common.close'),
+      );
+      queueMicrotask(() => shut.focus());
+      return [h('div', { 'data-part': part }, body), h('div', { 'data-part': 'session-dialog-actions' }, shut)];
+    },
+    undefined,
+  );
+}
+
+/**
  * @param {{ title: string, message: HChild, confirmLabel?: string, danger?: boolean }} options
  * @returns {Promise<boolean>}
  */

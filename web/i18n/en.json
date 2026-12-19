@@ -132,7 +132,7 @@
       "compaction": "Compacting",
       "startup": "Startup",
       "folders": "Folders",
-      "phone": "Phone access"
+      "phone": "Remote Tailscale access"
     },
     "folders": {
       "lead": "The folders ezAI may open: sessions run in them, and the file browser shows them. A new session starts in the first one.",
@@ -229,13 +229,10 @@
       "unsupported": "Not available on this system"
     },
     "phone": {
-      "serve": "Tailnet",
-      "funnel": "Internet (Funnel)",
       "address": "Address",
       "copy": "Copy",
       "code": "Sign-in code",
       "showCode": "Show code",
-      "hideCode": "Hide code",
       "applying": "Applying…",
       "funnelTitle": "Open ezAI to the internet?",
       "funnelText": "Anyone can reach the sign-in page. Only the token protects ezAI.",
@@ -255,6 +252,12 @@
         "funnel_disabled": "Allow Funnel",
         "taken": "Open link",
         "failed": "Open link"
+      },
+      "mode": "Access",
+      "modes": {
+        "off": "Off",
+        "tailnet": "Tailnet",
+        "internet": "Internet"
       }
     }
   },

@@ -131,6 +131,7 @@ const DYNAMIC = [
   'usage.limits.windows.', // limits.js: windowLabel(), the key of a limit window as the provider names it
   'settings.phone.states.', // phone-access.js: the state of Tailscale
   'settings.phone.links.', // phone-access.js: TailscaleError reason
+  'settings.phone.modes.', // phone-access.js: off, tailnet or internet
 ];
 /** Prefixes that are not found as `prefix${` because the key is built in two steps. */
 const TWO_STEP = new Set(['usage.range.', 'usage.group.']);

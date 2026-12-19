@@ -63,7 +63,7 @@ ezai start     # prints the address to open
 
 ## Use it from your phone
 
-Install [Tailscale](https://tailscale.com) on your computer and phone and sign in. In Settings › Phone access, turn on Tailnet (or Internet, with Funnel, to reach ezAI without Tailscale on the phone), then scan the sign-in code. ezAI turns it back on at every start. The token gives full control over your computer: see [Phone access](docs/security.md#phone-access-tailscale).
+Install [Tailscale](https://tailscale.com) on your computer and phone and sign in. In Settings › Remote Tailscale access, choose Tailnet (or Internet, with Funnel, to reach ezAI without Tailscale on the phone), then scan the sign-in code. ezAI turns it back on at every start. The token gives full control over your computer: see [Remote Tailscale access](docs/security.md#remote-tailscale-access).
 
 ## Development
 
