@@ -14,7 +14,7 @@ import {
   PRE_AUTH_MAX_FRAME,
 } from '../src/core/server.ts';
 import { toolToken } from '../src/core/token.ts';
-import { closeCodeOf, connect, startTestDaemon, type TestClient, type TestDaemon } from './helpers.ts';
+import { closeCodeOf, connect, startTestDaemon, type TestClient, type TestDaemon, within } from './helpers.ts';
 
 const NAME = 'ezai-mac.tail1234.ts.net';
 let td: TestDaemon;
@@ -169,7 +169,7 @@ test('before sign-in a frame may be a few KB; once signed in, the large limit ho
   assert.equal((await signIn(big)).closed, 1009);
   const fresh = await connect(td);
   try {
-    const r = await fresh.raw('hello', { pad: 'x'.repeat(1024 * 1024) });
+    const r = await within(fresh.raw('hello', { pad: 'x'.repeat(1024 * 1024) }), 5000, 'a large frame after sign-in');
     assert.equal(r.ok, true);
   } finally {
     fresh.close();

@@ -69,7 +69,7 @@ test('after a rotation the old tool token is refused and its connection closed; 
   assert.ok(!toolTokenKey().equals(keyFile), 'a new key');
   c.close();
   c = await connect(td, { token: fresh });
-  assert.equal(await oldClosed, 'token rotated');
+  assert.equal(await within(oldClosed, 5000, 'the old tool connection closing'), 'token rotated');
   await assert.rejects(connect(td, { token: oldToken }), 'the old tool token is refused');
 
   const newToken = toolToken(td.app.toolKey(), s.id);
