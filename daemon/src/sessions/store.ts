@@ -334,7 +334,7 @@ export class SessionStore {
         JSON.stringify(m.parts),
         m.model ?? null,
         m.createdAt,
-        m.switch ? JSON.stringify({ switch: m.switch }) : null,
+        m.switch || m.from ? JSON.stringify({ ...(m.switch ? { switch: m.switch } : {}), ...(m.from ? { from: m.from } : {}) }) : null,
       );
   }
 
@@ -469,27 +469,35 @@ export class SessionStore {
   }
 
   private fromMsgRow(r: MsgRow): SessionMessage {
-    const sw = r.meta ? this.parseSwitch(r.meta) : null;
+    const meta = r.meta ? this.parseMeta(r.meta) : {};
     return {
       id: r.id,
       role: r.role,
       parts: this.parseParts(r.id, r.parts),
       createdAt: r.created_at,
       ...(r.model ? { model: r.model } : {}),
-      ...(sw ? { switch: sw } : {}),
+      ...meta,
     };
   }
 
-  private parseSwitch(json: string): SessionMessage['switch'] | null {
+  private parseMeta(json: string): Pick<SessionMessage, 'switch' | 'from'> {
+    const pair = (v: unknown, a: string, b: string): Record<string, string> | null =>
+      v && typeof v === 'object' && typeof Reflect.get(v, a) === 'string' && typeof Reflect.get(v, b) === 'string'
+        ? { [a]: String(Reflect.get(v, a)), [b]: String(Reflect.get(v, b)) }
+        : null;
     try {
       const v: unknown = JSON.parse(json);
-      const sw = v && typeof v === 'object' && 'switch' in v ? v.switch : null;
-      if (sw && typeof sw === 'object' && 'from' in sw && 'to' in sw && typeof sw.from === 'string' && typeof sw.to === 'string')
-        return { from: sw.from, to: sw.to };
+      if (!v || typeof v !== 'object') return {};
+      const sw = pair(Reflect.get(v, 'switch'), 'from', 'to');
+      const from = pair(Reflect.get(v, 'from'), 'sid', 'title');
+      return {
+        ...(sw ? { switch: { from: sw.from ?? '', to: sw.to ?? '' } } : {}),
+        ...(from ? { from: { sid: from.sid ?? '', title: from.title ?? '' } } : {}),
+      };
     } catch {
       /* not ours to fail on */
     }
-    return null;
+    return {};
   }
 
   unfinished(): string[] {

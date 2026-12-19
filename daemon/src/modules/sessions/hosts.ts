@@ -30,6 +30,7 @@ import { type HostLinks, RemoteRuntime } from '../../sessions/remote-runtime.ts'
 import { mustGet, type SessionsCtx } from './context.ts';
 import { recoverInterrupted } from './lifecycle.ts';
 import { hostFor } from './process-host.ts';
+import { sessionMcp } from './session-mcp.ts';
 import { beginTurn } from './turns.ts';
 
 /** `event` runs inside the transaction that counts the event. */
@@ -629,7 +630,7 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
     },
     mcp: async (sid) => {
       const row = mustGet(ctx, sid);
-      return row.kind === 'code' ? (app.services.mcp?.launchFor(row.profileId) ?? []) : [];
+      return row.kind === 'code' ? sessionMcp(ctx, row).servers() : [];
     },
     browserTool: (sid, name, args) => app.service('browser').callTool(sid, name, args),
     settle: (sid, err) => lives.get(sid)?.finish(err),

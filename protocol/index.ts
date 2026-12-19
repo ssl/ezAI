@@ -47,7 +47,8 @@ export const CLOSE_AUTH_TIMEOUT_OR_FAILED = 4001;
 export const CLOSE_PROTOCOL_ERROR = 4002;
 
 // auth & scopes
-export const SCOPES = ['admin', 'sessions', 'files', 'models'] as const;
+// 'session-tools': the token of one code session's session tools (list, read, send, ask); never with any other scope
+export const SCOPES = ['admin', 'sessions', 'files', 'models', 'session-tools'] as const;
 export type Scope = (typeof SCOPES)[number];
 // First frame from client: { op: 'auth', token }  (no id needed; server replies { ev: 'auth.ok', scopes } or closes 4001)
 
@@ -332,6 +333,12 @@ export interface SessionMessage {
   model?: string;
   /** On the system note of a model switch Claude Code made on its own: the model before and after it. */
   switch?: { from: string; to: string };
+  /** On a user message another session put in with its session tools: that session, with its title at the time. */
+  from?: MessageSource;
+}
+export interface MessageSource {
+  sid: string;
+  title: string;
 }
 
 /**
@@ -407,6 +414,24 @@ export interface SessionMcpServer {
   status: string;
   error?: string;
   tools?: number;
+}
+/** A session as the session tools list it (`sessionTools.list`); `self` marks the session that asks. */
+export interface ToolSession {
+  id: string;
+  title: string;
+  /** The label of its account. */
+  account: string;
+  kind: SessionKind;
+  folder: string | null;
+  status: SessionStatus;
+  self?: boolean;
+}
+/** What `sessionTools.ask` got: the text of the turn's last answer; null with `timedOut`, or when the turn ended without one. */
+export interface ToolAnswer {
+  answer: string | null;
+  timedOut?: boolean;
+  /** The turn ended in an error or at a usage limit. */
+  error?: string;
 }
 export interface SessionUsage {
   sid: string;

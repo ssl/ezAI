@@ -20,7 +20,7 @@ import { errText } from '../lib/errors.ts';
 import { isRecord } from '../lib/guards.ts';
 import { PACKAGE_ROOT } from '../lib/package.ts';
 import { type App, type Client, eventFrame, ProtoErr } from './app.ts';
-import { hashToken, tokenEquals } from './token.ts';
+import { hashToken, tokenEquals, toolTokenSession } from './token.ts';
 
 const WEB_ROOT = join(PACKAGE_ROOT, 'web');
 
@@ -146,10 +146,12 @@ export function startServer(
   };
 
   /** The main token is never rate limited: every connection comes from the same loopback address, so a limit would let any local process lock the user out. */
-  const resolveToken = async (t: unknown, ip: string): Promise<{ scopes: Scope[]; main: boolean } | null> => {
+  const resolveToken = async (t: unknown, ip: string): Promise<{ scopes: Scope[]; main: boolean; session?: string } | null> => {
     if (typeof t !== 'string' || !t) return null;
     if (tokenEquals(t, currentMain())) return { scopes: ['admin'], main: true };
     if (rateLimited(ip)) return null;
+    const session = toolTokenSession(app.toolKey, t);
+    if (session) return { scopes: ['session-tools'], main: false, session };
     const scopes = (await opts.extraTokens?.(t)) ?? null;
     if (scopes) return { scopes, main: false };
     authFailures.set(ip, [...(authFailures.get(ip) ?? []), Date.now()]);
@@ -352,7 +354,12 @@ export function startServer(
           return;
         }
         clearTimeout(authTimer);
-        client = { id: `c_${hashToken(String(msg.token)).slice(0, 8)}_${app.newId().slice(0, 8)}`, scopes: new Set(auth.scopes), send };
+        client = {
+          id: `c_${hashToken(String(msg.token)).slice(0, 8)}_${app.newId().slice(0, 8)}`,
+          scopes: new Set(auth.scopes),
+          ...(auth.session ? { session: auth.session } : {}),
+          send,
+        };
         if (auth.main) mainSockets.add(ws);
         app.clients.add(client);
         send(eventFrame('auth.ok', { scopes: auth.scopes, clientId: client.id }));

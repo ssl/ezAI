@@ -331,6 +331,7 @@ const isSessionMessage = obj<SessionMessage>({
   createdAt: isString,
   model: opt(isString),
   switch: opt(obj({ from: isString, to: isString })),
+  from: opt(obj({ sid: isString, title: isString })),
 });
 
 const isTurnInput = obj<WireTurnInput>({

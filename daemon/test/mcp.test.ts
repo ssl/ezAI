@@ -425,7 +425,7 @@ test('Claude Code: the servers go in mcpServers next to the browser, from the ne
   try {
     const s = await cc.request('sessions.create', { kind: 'code', profileId: 'c', prompt: 'one' });
     await done(t, s.id);
-    assert.deepEqual(Object.keys(launches[0]?.mcpServers ?? {}), ['browser'], 'nothing of ours yet');
+    assert.deepEqual(Object.keys(launches[0]?.mcpServers ?? {}).sort(), ['browser', 'ezai'], "only ezAI's own yet");
     const server = await cc.request('mcp.create', stdio());
     await cc.request('mcp.create', { name: 'web', transport: 'http', url: 'https://example.com/mcp', headers: { 'X-Key': 'hv' } });
     await cc.request('mcp.create', stdio({ name: 'for-d', scope: ['d'] }));
@@ -433,7 +433,7 @@ test('Claude Code: the servers go in mcpServers next to the browser, from the ne
     assert.equal(launches.length, 2, 'a new process for the new servers');
     const opts = must(launches[1]);
     assert.equal(opts.resume, 'sdk-1', 'which resumes the conversation');
-    assert.deepEqual(Object.keys(opts.mcpServers ?? {}).sort(), ['browser', 'fake', 'web']);
+    assert.deepEqual(Object.keys(opts.mcpServers ?? {}).sort(), ['browser', 'ezai', 'fake', 'web']);
     assert.deepEqual(opts.mcpServers?.fake, {
       type: 'stdio',
       command: process.execPath,
@@ -443,13 +443,13 @@ test('Claude Code: the servers go in mcpServers next to the browser, from the ne
     assert.deepEqual(opts.mcpServers?.web, { type: 'http', url: 'https://example.com/mcp', headers: { 'X-Key': 'hv' } });
     assert.deepEqual(opts.settingSources, ['user', 'project', 'local'], "the account's own servers still load");
     const listed = await cc.request('sessions.mcp', { id: s.id });
-    assert.deepEqual(listed.servers.map((x) => x.name).sort(), ['browser', 'fake', 'web'], "the session's MCP list shows them");
+    assert.deepEqual(listed.servers.map((x) => x.name).sort(), ['browser', 'ezai', 'fake', 'web'], "the session's MCP list shows them");
     await reply(t, cc, s.id, 'three');
     assert.equal(launches.length, 2, 'the same servers keep the process');
     await cc.request('mcp.update', { id: server.id, enabled: false });
     await reply(t, cc, s.id, 'four');
     assert.equal(launches.length, 3);
-    assert.deepEqual(Object.keys(must(launches[2]).mcpServers ?? {}).sort(), ['browser', 'web']);
+    assert.deepEqual(Object.keys(must(launches[2]).mcpServers ?? {}).sort(), ['browser', 'ezai', 'web']);
 
     const chat = await cc.request('sessions.create', { kind: 'chat', profileId: 'c', prompt: 'hi' });
     await done(t, chat.id);
@@ -496,7 +496,16 @@ test('Codex: config.toml names the servers and the variables, Codex gets the val
     assert.ok(!toml.includes('[mcp_servers.old]'), 'Codex has no SSE client');
     assert.ok(!toml.includes('elsewhere'), 'scoped to another account');
     assert.ok(!toml.includes(SECRET) && !toml.includes('hdr-secret'), 'no value in the file');
-    assert.deepEqual(report.env, { EZAI_MCP_SECRET_0: sha(SECRET), EZAI_MCP_SECRET_1: sha(HEADER_SECRET) });
+    assert.deepEqual(Object.keys(report.env), ['EZAI_MCP_SECRET_0', 'EZAI_MCP_SECRET_1', 'EZAI_MCP_SECRET_2', 'EZAI_MCP_SECRET_3']);
+    assert.deepEqual(
+      { EZAI_MCP_SECRET_0: report.env.EZAI_MCP_SECRET_0, EZAI_MCP_SECRET_1: report.env.EZAI_MCP_SECRET_1 },
+      { EZAI_MCP_SECRET_0: sha(SECRET), EZAI_MCP_SECRET_1: sha(HEADER_SECRET) },
+    );
+    assert.match(
+      toml,
+      /\[mcp_servers\.ezai\]\ncommand = "\/bin\/sh"\nargs = .*session-tools-main\.ts"\]\nenv_vars = \["EZAI_MCP_SECRET_2", "EZAI_MCP_SECRET_3"\]/,
+      'the session tools',
+    );
 
     // the approval goes through ezAI under the tool's MCP name
     await cc.request('sessions.send', { id: s.id, prompt: '[mcptool]' });
@@ -510,10 +519,14 @@ test('Codex: config.toml names the servers and the variables, Codex gets the val
     await cc.request('mcp.delete', { id: server.id });
     const after = JSON.parse(await reply(t, cc, s.id, '[mcpconfig]'));
     assert.ok(!after.toml.includes('[mcp_servers.fake]'), 'a new Codex with the new file');
-    assert.deepEqual(Object.keys(after.env), ['EZAI_MCP_SECRET_0']);
+    assert.deepEqual(Object.keys(after.env), ['EZAI_MCP_SECRET_0', 'EZAI_MCP_SECRET_1', 'EZAI_MCP_SECRET_2']);
     for (const x of await cc.request('mcp.list')) await cc.request('mcp.delete', { id: x.id });
     const none = JSON.parse(await reply(t, cc, s.id, '[mcpconfig]'));
-    assert.ok(!String(none.toml ?? '').includes('mcp_servers'), 'the block is gone with the last server');
+    assert.deepEqual(
+      [...String(none.toml ?? '').matchAll(/^\[mcp_servers\.(\w+)\]/gm)].map((m) => m[1]),
+      ['ezai'],
+      "only ezAI's own server is left",
+    );
   } finally {
     cc.close();
     await t.stop();
@@ -565,10 +578,16 @@ test('Google (ACP): session/new gets the stdio servers with their env, HTTP ones
     const s = await cc.request('sessions.create', { kind: 'code', profileId: p.id, prompt: '[mcp]' });
     await done(t, s.id);
     const got = JSON.parse(lastText((await cc.request('sessions.get', { id: s.id })).messages));
-    assert.deepEqual(got, [
+    assert.deepEqual(got.slice(0, 2), [
       { name: 'fake', command: process.execPath, args: [FAKE_MCP], env: [{ name: 'FAKE_MCP_TOKEN', value: sha(SECRET) }] },
       { type: 'http', name: 'web', url: 'https://example.com/mcp', headers: [{ name: 'Authorization', value: sha(HEADER_SECRET) }] },
     ]);
+    assert.deepEqual(
+      got[2].env.map((e: { name: string }) => e.name),
+      ['EZAI_TOOLS_URL', 'EZAI_TOOLS_TOKEN'],
+      'the session tools, with their token',
+    );
+    assert.equal(got[2].name, 'ezai');
   } finally {
     cc.close();
     await t.stop();
@@ -589,7 +608,10 @@ test('a session host asks the daemon for the servers of its turn', async () => {
     await cc.request('mcp.create', stdio());
     const s = await cc.request('sessions.create', { kind: 'code', profileId: 'h', prompt: '[mcp]' });
     await done(t, s.id);
-    assert.match(lastText((await cc.request('sessions.get', { id: s.id })).messages), /^MCP: fake\(stdio\) key: [0-9a-f]{16}$/);
+    assert.match(
+      lastText((await cc.request('sessions.get', { id: s.id })).messages),
+      /^MCP: fake\(stdio\), ezai\(stdio\) key: [0-9a-f]{16}$/,
+    );
   } finally {
     cc.close();
     await t.stop();

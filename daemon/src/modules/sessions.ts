@@ -6,6 +6,7 @@ import { createSessionsContext, emitUpdated } from './sessions/context.ts';
 import { wireSessionHosts } from './sessions/hosts.ts';
 import { registerSessionOps } from './sessions/ops.ts';
 import { createSessionsService } from './sessions/service.ts';
+import { registerSessionTools } from './sessions/session-tools.ts';
 import { registerUndoOp } from './sessions/undo.ts';
 
 export { titleFrom } from './sessions/lifecycle.ts';
@@ -37,6 +38,7 @@ export const sessionsModule: Module = {
     registerSessionOps(ctx, service);
     registerClaudeCodeOps(ctx);
     registerUndoOp(ctx);
+    registerSessionTools(ctx);
 
     // a changed or removed account: drop idle processes that still hold the old token
     app.bus.on('profile.credentials', (profileId: string) => {

@@ -5,6 +5,7 @@ import { type App, type Module, ProtoErr } from '../core/app.ts';
 import { migrate, row, rows } from '../core/db.ts';
 import { errText } from '../lib/errors.ts';
 import { type McpLaunch, testMcpServer } from '../lib/mcp-client.ts';
+import { SESSION_TOOLS_SERVER } from '../sessions/session-tools.ts';
 import { checkScope, forgetRemovedAccounts, inScope, parseScope, scopeSchema } from './scope.ts';
 
 export interface McpService {
@@ -15,8 +16,8 @@ export interface McpService {
 }
 
 export const MCP_LIMITS = { servers: 50, name: 64, command: 1000, args: 100, arg: 4000, vars: 50, value: 8192, url: 2000 } as const;
-/** The in-process server of the side browser has this name in every code session. */
-export const RESERVED_MCP_NAMES = ['browser'];
+/** The in-process server of the side browser and the session tools have these names in every code session. */
+export const RESERVED_MCP_NAMES = ['browser', SESSION_TOOLS_SERVER];
 const TEST_TIMEOUT_MS = 20_000;
 
 const NAME = /^[A-Za-z0-9_-]+$/;

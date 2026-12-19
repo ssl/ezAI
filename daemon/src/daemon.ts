@@ -4,7 +4,7 @@ import { type Config, ensureHome, loadConfig, localUrl } from './core/config.ts'
 import { openDb } from './core/db.ts';
 import { createSecrets } from './core/secrets.ts';
 import { type StartedServer, startServer, type TokenResolver } from './core/server.ts';
-import { mainTokenSource } from './core/token.ts';
+import { mainTokenSource, toolTokenKey } from './core/token.ts';
 import { errText } from './lib/errors.ts';
 import { acquireInstanceLock } from './lib/instance-lock.ts';
 import { defaultUpdateEnv, headRev, type UpdateEnv } from './lib/updater.ts';
@@ -91,6 +91,7 @@ export async function startDaemon(
   try {
     const update = { ...defaultUpdateEnv(), ...opts.update };
     app = new App(config, openDb(), createSecrets(), opts.logger ?? consoleLogger, { ...defaultEngines, ...opts.engines }, update);
+    app.toolKey = toolTokenKey();
     app.rev = await headRev(update.run, update.root);
     if (opts.sessionHosts && process.env.EZAI_SESSION_HOSTS !== '0')
       // next to this file, as source or as the built .js

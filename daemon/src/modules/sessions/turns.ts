@@ -38,7 +38,7 @@ export interface BegunTurn {
 }
 
 /** `resume` re-opens a turn whose runtime outlived a daemon restart: tool parts that arrive next go to the assistant message the turn had reached. */
-export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean; recovery?: boolean } = {}): BegunTurn {
+export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean; recovery?: boolean; from?: string } = {}): BegunTurn {
   const { app, store, lives, profiles } = ctx;
   const row = mustGet(ctx, id);
   // a user message at the end means the turn had not answered yet: nothing to continue on
@@ -52,6 +52,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
     done: Promise.resolve(),
     finish: (e) => finish(e),
     ...(takesModePerTurn(ctx, row.profileId, row.kind) ? { fixedMode: row.permissionMode } : {}),
+    ...(opts.from ? { from: opts.from } : {}),
   };
   let settle!: () => void;
   live.done = new Promise<void>((r) => {

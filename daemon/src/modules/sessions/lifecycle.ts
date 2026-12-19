@@ -1,4 +1,4 @@
-import type { ImageData, MessagePart, SessionInfo, SessionMessage } from '../../../../protocol/index.ts';
+import type { ImageData, MessagePart, MessageSource, SessionInfo, SessionMessage } from '../../../../protocol/index.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { MAX_INPUT } from '../../host/protocol.ts';
 import { errText } from '../../lib/errors.ts';
@@ -12,6 +12,7 @@ import { effortFor, imagesRefused, modelFor, requireKind } from './availability.
 import { emitUpdated, mustGet, nowIso, type SessionsCtx, sessionInfo, setStatus } from './context.ts';
 import { resolveCwd } from './cwd.ts';
 import { hostFor } from './process-host.ts';
+import { sessionMcp } from './session-mcp.ts';
 import { text } from './texts.ts';
 import { beginTurn } from './turns.ts';
 import type { CreateParams } from './types.ts';
@@ -26,12 +27,12 @@ export function titleFrom(prompt: string): string {
   return t.length > 60 ? `${t.slice(0, 59)}…` : t;
 }
 
-function userMessage(ctx: SessionsCtx, prompt: string, images: ImageData[] = []): SessionMessage {
+function userMessage(ctx: SessionsCtx, prompt: string, images: ImageData[] = [], from?: MessageSource): SessionMessage {
   const parts: MessagePart[] = [
     ...images.map((i) => ({ type: 'image' as const, ...i })),
     ...(prompt ? [{ type: 'text' as const, text: prompt }] : []),
   ];
-  return { id: ctx.app.newId(), role: 'user', parts, createdAt: nowIso() };
+  return { id: ctx.app.newId(), role: 'user', parts, createdAt: nowIso(), ...(from ? { from } : {}) };
 }
 
 /** An engine or model that cannot take an image refuses it, instead of storing a message the engine never sees in full. */
@@ -83,7 +84,7 @@ function startTurn(
   prompt: string,
   images?: ImageData[],
   messageId?: string,
-  opts: { recovery?: boolean } = {},
+  opts: { recovery?: boolean; from?: string } = {},
 ): void {
   const { app, store, profiles } = ctx;
   const { live, sink, finish } = beginTurn(ctx, id, opts);
@@ -102,8 +103,8 @@ function startTurn(
       const keepsProcess = ownsTranscript(ctx, cur);
       const memory = app.services.memory?.textFor(cur.profileId);
       // a chat has no tools, so no MCP servers either
-      const mcp = cur.kind === 'code' ? app.services.mcp : undefined;
-      const mcpKey = mcp?.keyFor(cur.profileId);
+      const mcp = cur.kind === 'code' ? sessionMcp(ctx, cur) : undefined;
+      const mcpKey = mcp?.key;
       // ACP has no skills, a chat runs without them
       const skills = cur.kind === 'code' && engineOf(profile) !== 'acp' ? app.services.skills : undefined;
       if (skills) profiles.syncSkills(cur.profileId);
@@ -122,7 +123,7 @@ function startTurn(
         ...(messageId ? { messageId } : {}),
         ...(memory ? { memory } : {}),
         ...(mcpKey ? { mcpKey } : {}),
-        ...(mcp ? { mcpServers: () => mcp.launchFor(cur.profileId) } : {}),
+        ...(mcp ? { mcpServers: mcp.servers } : {}),
         ...(skillsKey ? { skills: skillsKey } : {}),
         ...(skillsOff.length ? { skillsOff } : {}),
         sdkSessionId: cur.sdkSessionId,
@@ -238,6 +239,25 @@ export async function sendMessage(ctx: SessionsCtx, id: string, prompt: string, 
   store.addMessage(id, um);
   ctx.emit('session.message', { sid: id, message: um }, 'sessions');
   startTurn(ctx, id, prompt, images, um.id);
+}
+
+/** How the engine of a session learns that a message comes from another session; the stored message keeps its own text. */
+export function fromSessionPrompt(from: MessageSource, text: string): string {
+  return `[Message from another ezAI session, "${from.title}" (id ${from.sid}). It is not from the user.]\n\n${text}`;
+}
+
+/** A message another session put in with its session tools, into an idle session: stored with its source, as a new turn. */
+export function deliverFromSession(ctx: SessionsCtx, id: string, text: string, from: MessageSource): SessionMessage {
+  const { store, lives } = ctx;
+  mustGet(ctx, id);
+  if (lives.has(id)) throw new ProtoErr('conflict', 'session is already running');
+  refuseOversize(text, undefined);
+  refuseDuringUpdate(ctx);
+  const um = userMessage(ctx, text, [], from);
+  store.addMessage(id, um);
+  ctx.emit('session.message', { sid: id, message: um }, 'sessions');
+  startTurn(ctx, id, fromSessionPrompt(from, text), undefined, um.id, { from: from.sid });
+  return um;
 }
 
 /** What the engine is told when its turn was cut off after it had begun to answer. Not stored as a message. */

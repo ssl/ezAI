@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { ErrorCode, EventFrameOf, EventName, EventPayloads, OpName, OpResults, Scope } from '../../../protocol/index.ts';
 import type { Schema } from '../../../protocol/schema.ts';
@@ -25,6 +25,8 @@ export class ProtoErr extends Error {
 export interface Client {
   id: string;
   scopes: Set<Scope>;
+  /** The code session a client of the session tools acts for (see core/token.ts `toolToken`). */
+  session?: string;
   send(frame: object): void;
 }
 
@@ -83,6 +85,8 @@ export class App {
   update: UpdateEnv;
   /** The script a session host is started with, when code engines run in a process of their own that outlives this daemon. */
   sessionHosts: { entry: string } | null = null;
+  /** Signs the tokens of the session tools; startDaemon puts the home's key here, so they hold across restarts. */
+  toolKey: Buffer = randomBytes(32);
   /** The port the server listens on, once it does (`server.listening` on the bus); differs from `config.port` with `--port` or port 0. */
   port: number | null = null;
   private startHooks: Array<() => void | Promise<void>> = [];

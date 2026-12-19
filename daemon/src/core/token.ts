@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureHome, ezaiHome } from './config.ts';
@@ -58,4 +58,33 @@ export function tokenEquals(a: string, b: string): boolean {
 
 export function hashToken(t: string): string {
   return createHash('sha256').update(t).digest('hex');
+}
+
+/**
+ * The key that signs the tokens of the session tools, created on first call. A file of its own: these tokens are derived
+ * from it, never from the main token, and they hold after a daemon restart, for a session host that outlived it.
+ */
+export function toolTokenKey(): Buffer {
+  const file = join(ensureHome(), 'tool-token.key');
+  if (!existsSync(file)) {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, randomBytes(32).toString('base64url'), { mode: 0o600 });
+    renameSync(tmp, file);
+  }
+  return Buffer.from(readFileSync(file, 'utf8').trim(), 'base64url');
+}
+
+const TOOL_TOKEN = /^ezt_([0-9a-f-]{36})_([\w-]{43})$/;
+const toolMac = (key: Buffer, sid: string) => createHmac('sha256', key).update(`session-tools:${sid}`).digest('base64url');
+
+/** The token the session tools of session `sid` sign in with: good for that session and the session-tools scope only. */
+export function toolToken(key: Buffer, sid: string): string {
+  return `ezt_${sid}_${toolMac(key, sid)}`;
+}
+
+/** The session a token of the session tools belongs to; null for any other text. */
+export function toolTokenSession(key: Buffer, token: string): string | null {
+  const m = TOOL_TOKEN.exec(token);
+  if (!m?.[1] || !m[2]) return null;
+  return tokenEquals(m[2], toolMac(key, m[1])) ? m[1] : null;
 }

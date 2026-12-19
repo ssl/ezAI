@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CodexWireApi } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
+import { SESSION_TOOL_LIMITS, SESSION_TOOLS_SERVER } from '../sessions/session-tools.ts';
 import { writeAtomic } from './fs.ts';
 import type { McpLaunch } from './mcp-client.ts';
 
@@ -117,6 +118,8 @@ export function codexMcp(servers: McpLaunch[]): { block: string; env: Record<str
     } else continue;
     // every call goes to ezAI, which applies the session's permission mode and allow rules
     lines.push(`default_tools_approval_mode = ${tomlString('prompt')}`);
+    // ask_session waits for another session's turn, longer than Codex's own minute
+    if (s.name === SESSION_TOOLS_SERVER) lines.push(`tool_timeout_sec = ${SESSION_TOOL_LIMITS.askMaxSec + 60}`);
     tables.push(lines.join('\n'));
   }
   return { block: tables.length ? [MCP_BEGIN, ...tables, MCP_END].join('\n\n') : '', env };

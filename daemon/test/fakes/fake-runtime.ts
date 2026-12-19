@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentTask } from '../../../protocol/index.ts';
+import { RpcPeer } from '../../src/lib/jsonrpc.ts';
+import { stdioEnv } from '../../src/lib/mcp-client.ts';
 import { RESUME_REJECTED, type Runtime, type SessionHost, type TurnInput, type TurnSink } from '../../src/sessions/runtime.ts';
 import { HANDOVER_INSTRUCTIONS } from '../../src/sessions/transfer.ts';
 import { chunkText, sleep } from './streaming.ts';
@@ -59,10 +61,37 @@ function record(input: TurnInput, sdkId: string): void {
   appendFileSync(file, `${JSON.stringify(user)}\n${JSON.stringify(reply)}\n`);
 }
 
+/** Starts the session's MCP server `name` the way an engine does, and calls one of its tools. */
+export async function callMcpTool(
+  input: TurnInput,
+  name: string,
+  tool: string,
+  args: unknown,
+  signal: AbortSignal,
+): Promise<{ text: string; isError: boolean }> {
+  const s = ((await input.mcpServers?.()) ?? []).find((m) => m.name === name);
+  if (s?.transport !== 'stdio') return { text: `no MCP server ${name}`, isError: true };
+  const peer = new RpcPeer({ command: s.command, args: s.args, env: stdioEnv(s.env), jsonrpc: true }, {});
+  const stop = () => peer.close();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    await peer.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake', version: '1' } });
+    peer.notify('notifications/initialized');
+    const r = (await peer.request('tools/call', { name: tool, arguments: args }, 0)) as {
+      content?: Array<{ text?: string }>;
+      isError?: boolean;
+    };
+    return { text: (r.content ?? []).map((c) => c.text ?? '').join(''), isError: !!r.isError };
+  } finally {
+    signal.removeEventListener('abort', stop);
+    peer.close();
+  }
+}
+
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, [cost] reports a price with the usage.
+ * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -160,6 +189,20 @@ export class FakeRuntime implements Runtime {
     if (prompt.includes('[mcp]')) {
       const names = ((await input.mcpServers?.()) ?? []).map((m) => `${m.name}(${m.transport})`);
       await this.reply(input, sink, signal, `MCP: ${names.join(', ') || 'none'} key: ${input.mcpKey ?? 'none'}`, delay);
+      return;
+    }
+
+    const sessions = /\[sessions (\w+) (\{.*\})\]/.exec(prompt);
+    if (sessions?.[1] && sessions[2]) {
+      const tool = sessions[1];
+      const args: unknown = JSON.parse(sessions[2]);
+      const toolUseId = `tu_${randomUUID()}`;
+      sink.tool({ type: 'tool_use', toolUseId, name: `mcp__ezai__${tool}`, input: args });
+      const d = await sink.approval({ tool: `mcp__ezai__${tool}`, input: args });
+      const r = d.allow ? await callMcpTool(input, 'ezai', tool, args, signal) : { text: 'denied by the engine', isError: true };
+      if (signal.aborted) return;
+      sink.tool({ type: 'tool_result', toolUseId, content: r.text, ...(r.isError ? { isError: true } : {}) });
+      await this.reply(input, sink, signal, `${r.isError ? 'Tool error' : 'Tool'}: ${r.text}`, delay);
       return;
     }
 

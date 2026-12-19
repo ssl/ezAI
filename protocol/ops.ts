@@ -44,6 +44,8 @@ import type {
   TaskInfo,
   Theme,
   ThemeMeta,
+  ToolAnswer,
+  ToolSession,
   UndoResult,
   UpdateStatus,
   UsageRow,
@@ -179,6 +181,12 @@ export interface OpResults {
   'sessions.transfer': SessionInfo;
   'sessions.undoTo': UndoResult;
   'sessions.update': SessionInfo;
+  /** The session tools: only for the token of a code session (scope 'session-tools'), which acts as that session. */
+  'sessionTools.list': { sessions: ToolSession[] };
+  'sessionTools.read': { text: string };
+  /** `queued`: the session was at work, the message starts a turn once it is done. */
+  'sessionTools.send': { queued: boolean };
+  'sessionTools.ask': ToolAnswer;
 
   'settings.get': Settings;
   'settings.update': Settings;

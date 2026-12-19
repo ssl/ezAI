@@ -36,6 +36,8 @@ export interface LiveTurn {
   finish(err?: unknown): void;
   /** The mode a turn keeps to its end because its engine takes the mode only with a new turn (Codex). */
   fixedMode?: PermissionMode;
+  /** The session whose message started this turn (session tools): such a turn may not message other sessions itself. */
+  from?: string;
 }
 
 export interface ProcessControl {

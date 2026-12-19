@@ -2,6 +2,7 @@ import type { PendingApproval, PermissionMode } from '../../../../protocol/index
 import { ProtoErr } from '../../core/app.ts';
 import { isBrowserTool, NAVIGATION_BROWSER_TOOLS, READ_ONLY_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
 import type { ApprovalDecision, ApprovalRequest } from '../../sessions/runtime.ts';
+import { isSessionTool } from '../../sessions/session-tools.ts';
 import { getSettings } from '../core-modules.ts';
 import { describeRule, isAllowed, requestedPage, ruleFor, ruleTool } from './allow-rules.ts';
 import { type LiveTurn, type SessionsCtx, setStatus } from './context.ts';
@@ -31,11 +32,21 @@ export function pageAllowed(ctx: SessionsCtx, id: string, origin: string): boole
   return row.permissionMode === 'bypass' || ctx.store.allowRules(id, ruleTool('mcp__browser__navigate')).includes(origin);
 }
 
-/** An aborted turn or a timeout denies. */
-export function requestApproval(ctx: SessionsCtx, id: string, live: LiveTurn, req: ApprovalRequest): Promise<ApprovalDecision> {
+/**
+ * An aborted turn or a timeout denies. The engine asks nothing for the session tools: the daemon asks itself, where it
+ * must, once it knows the target (`own`).
+ */
+export function requestApproval(
+  ctx: SessionsCtx,
+  id: string,
+  live: LiveTurn,
+  req: ApprovalRequest,
+  opts: { own?: boolean } = {},
+): Promise<ApprovalDecision> {
   const { app, store } = ctx;
   return new Promise<ApprovalDecision>((resolveP) => {
     const row = store.get(id);
+    if (!opts.own && isSessionTool(req.tool)) return resolveP({ allow: true });
     // the mode is read per request, so a change during the turn holds for the next tool call
     const verdict = browserVerdict(row?.permissionMode, req.tool);
     if (verdict !== null) return resolveP({ allow: verdict });
