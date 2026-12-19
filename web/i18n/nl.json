@@ -24,7 +24,8 @@
     "submit": "Verbinden",
     "empty": "Vul je token in",
     "invalid": "Dat token klopt niet.",
-    "unreachable": "De ezAI-daemon is niet bereikbaar."
+    "unreachable": "De ezAI-daemon is niet bereikbaar.",
+    "pairFailed": "Deze inlogcode is verlopen of al gebruikt."
   },
   "conn": {
     "connecting": "Verbinden…",
@@ -233,6 +234,15 @@
       "copy": "Kopiëren",
       "code": "Inlogcode",
       "showCode": "Code tonen",
+      "codeUntil": "Geldig tot {time}",
+      "devices": "Apparaten",
+      "devicesNone": "Geen",
+      "deviceUnknown": "Onbekend apparaat",
+      "deviceThis": "Dit apparaat",
+      "deviceAdded": "Toegevoegd {when}",
+      "deviceSeen": "Gezien {when}",
+      "deviceRemove": "Verwijderen",
+      "deviceRemoveNamed": "{name} verwijderen",
       "applying": "Bezig…",
       "funnelTitle": "ezAI op internet openzetten?",
       "funnelText": "Iedereen kan de inlogpagina bereiken. Alleen het token beschermt ezAI.",

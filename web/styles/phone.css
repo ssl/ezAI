@@ -43,3 +43,51 @@
   padding-top: var(--ez-s3);
   font-size: var(--ez-fs);
 }
+[data-part="phone-qr-until"] {
+  margin: var(--ez-s2) 0 0;
+  text-align: center;
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+}
+/* the devices signed in with a code, laid out like the folder rows */
+[data-part="phone-devices"] {
+  padding-top: var(--ez-s4);
+}
+[data-part="phone-devices"] h3 {
+  margin: 0 0 var(--ez-s2);
+}
+[data-part="device-list"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-part="device-row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ez-s2) var(--ez-s4);
+  min-height: 48px;
+  padding: var(--ez-s2) 0;
+  border-bottom: 1px solid var(--ez-border);
+}
+[data-part="device-text"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ez-s1) var(--ez-s3);
+  min-width: 0;
+}
+[data-part="device-name"] {
+  overflow-wrap: anywhere;
+}
+[data-part="device-this"],
+[data-part="device-added"],
+[data-part="device-seen"] {
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+[data-part="device-none"] {
+  padding: var(--ez-s2) 0;
+}

@@ -34,7 +34,7 @@ export interface DevicesService {
   prune(): void;
 }
 
-/** Browser and system from a user agent, e.g. "Safari · iPhone"; empty when neither is known. */
+/** Browser and system from a user agent, e.g. "iPhone Safari"; empty when neither is known. */
 export function deviceName(ua: string): string {
   const system = /iPhone/.test(ua)
     ? 'iPhone'
@@ -62,7 +62,7 @@ export function deviceName(ua: string): string {
           : /Safari\//.test(ua)
             ? 'Safari'
             : '';
-  return [browser, system].filter(Boolean).join(' · ');
+  return [system, browser].filter(Boolean).join(' ');
 }
 
 export const devicesModule: Module = {

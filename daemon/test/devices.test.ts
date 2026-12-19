@@ -66,7 +66,7 @@ test('a phone pairs once with a code, gets a device token of its own and signs i
   assert.notEqual(device, token);
   paired.ws?.close();
   const heard = await c.waitEvent('devices.updated', (e) => e.devices.length === 1);
-  assert.equal(heard.devices[0]?.name, 'Safari · iPhone');
+  assert.equal(heard.devices[0]?.name, 'iPhone Safari');
 
   assert.deepEqual(await signIn({ op: 'auth', pair: code }), { closed: 4001, reason: 'unauthorized' }, 'used once');
 
@@ -80,7 +80,7 @@ test('a phone pairs once with a code, gets a device token of its own and signs i
   });
   ws.close();
   assert.equal(listed.length, 1);
-  assert.partialDeepStrictEqual(listed[0], { name: 'Safari · iPhone', userAgent: IPHONE, current: true });
+  assert.partialDeepStrictEqual(listed[0], { name: 'iPhone Safari', userAgent: IPHONE, current: true });
   const mine = await c.request('devices.list');
   assert.equal(mine[0]?.current, false, 'the main token is no device');
   assert.ok(Date.parse(mine[0]?.lastSeenAt ?? '') >= Date.parse(mine[0]?.createdAt ?? ''));
@@ -89,7 +89,7 @@ test('a phone pairs once with a code, gets a device token of its own and signs i
   try {
     const rows = db.prepare('SELECT * FROM devices').all();
     const text = JSON.stringify(rows);
-    const secret = device.split('_')[2] ?? '';
+    const secret = device.slice('ezd_'.length + 16 + 1);
     assert.ok(secret.length === 43 && !text.includes(secret), 'the secret is not stored');
     assert.match(String(rows[0]?.hash), /^[0-9a-f]{64}$/);
   } finally {
@@ -164,15 +164,15 @@ test('ezai token --rotate ends every device: open ones are closed, tokens refuse
 });
 
 test('a device is named by its browser and system', () => {
-  assert.equal(deviceName(IPHONE), 'Safari · iPhone');
+  assert.equal(deviceName(IPHONE), 'iPhone Safari');
   assert.equal(
     deviceName('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'),
-    'Chrome · Android',
+    'Android Chrome',
   );
   assert.equal(
     deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/130.0 Mobile Safari/604.1'),
-    'Chrome · iPhone',
+    'iPhone Chrome',
   );
-  assert.equal(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0; rv:130.0) Gecko/20100101 Firefox/130.0'), 'Firefox · Mac');
+  assert.equal(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0; rv:130.0) Gecko/20100101 Firefox/130.0'), 'Mac Firefox');
   assert.equal(deviceName('curl/8'), '');
 });

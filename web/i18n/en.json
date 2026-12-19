@@ -24,7 +24,8 @@
     "submit": "Connect",
     "empty": "Enter your token",
     "invalid": "That token isn't valid.",
-    "unreachable": "The ezAI daemon isn't reachable."
+    "unreachable": "The ezAI daemon isn't reachable.",
+    "pairFailed": "This sign-in code expired or was used."
   },
   "conn": {
     "connecting": "Connecting…",
@@ -233,6 +234,15 @@
       "copy": "Copy",
       "code": "Sign-in code",
       "showCode": "Show code",
+      "codeUntil": "Valid until {time}",
+      "devices": "Devices",
+      "devicesNone": "None",
+      "deviceUnknown": "Unknown device",
+      "deviceThis": "This device",
+      "deviceAdded": "Added {when}",
+      "deviceSeen": "Seen {when}",
+      "deviceRemove": "Remove",
+      "deviceRemoveNamed": "Remove {name}",
       "applying": "Applying…",
       "funnelTitle": "Open ezAI to the internet?",
       "funnelText": "Anyone can reach the sign-in page. Only the token protects ezAI.",

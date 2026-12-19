@@ -113,9 +113,9 @@ function remoteStore(base) {
 }
 
 /**
- * Takes the token out of a hash such as "#token=…" or "#/s/1?token=…".
+ * Takes the token, or the one-time pairing code of a sign-in code, out of a hash such as "#token=…", "#pair=…" or "#/s/1?token=…".
  * @param {string} hash
- * @returns {{ token: string | null, hash: string }} the hash that is left still names the same page
+ * @returns {{ token: string | null, pair: string | null, hash: string }} the hash that is left still names the same page
  */
 export function splitToken(hash) {
   const [path = '', query] = hash.replace(/^#/, '').split('?');
@@ -123,9 +123,11 @@ export function splitToken(hash) {
   const bare = query === undefined && !path.startsWith('/');
   const params = new URLSearchParams(bare ? path : (query ?? ''));
   const token = params.get('token');
+  const pair = params.get('pair');
   params.delete('token');
+  params.delete('pair');
   const rest = params.toString();
-  return { token, hash: `#${bare ? '/' : path}${rest ? `?${rest}` : ''}` };
+  return { token, pair, hash: `#${bare ? '/' : path}${rest ? `?${rest}` : ''}` };
 }
 
 /** The token stays in the browser, never in a remote store. */

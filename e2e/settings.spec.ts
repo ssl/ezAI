@@ -166,19 +166,30 @@ test('settings: phone access over Tailscale, Funnel after a confirm, the address
     await section.locator('[data-part="phone-copy"]').click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedText'))).toBe('https://ezai-mac.tail1234.ts.net');
 
-    // the code holds the token: drawn only in its dialog, gone when that closes
+    // the code holds a one-time pairing code the daemon made, never the token: drawn only in its dialog, gone when that closes
     await expect(page.locator('[data-part="phone-qr"]')).toHaveCount(0);
+    const codes: string[] = [];
+    page.on('websocket', (ws) =>
+      ws.on('framereceived', ({ payload }) => {
+        const code = /"result":\{"code":"([\w-]+)"/.exec(String(payload))?.[1];
+        if (code) codes.push(code);
+      }),
+    );
+    await page.reload();
     await showQr.click();
     await expect(qr).toBeVisible();
+    await expect(page.locator('[data-part="phone-qr-until"]')).toHaveText(/^Valid until /);
+    expect(codes).toHaveLength(1);
     const drawn = await qr.locator('svg path').getAttribute('d');
     const expected = await page.evaluate(
-      async ({ file, token }) => {
+      async ({ file, code }) => {
         const { qrMatrix } = await import(file);
-        return qrMatrix(`https://ezai-mac.tail1234.ts.net/#token=${token}`).flat().filter(Boolean).length;
+        return qrMatrix(`https://ezai-mac.tail1234.ts.net/#pair=${code}`).flat().filter(Boolean).length;
       },
-      { file: '/core/qr.js', token: e2eInfo().token },
+      { file: '/core/qr.js', code: codes[0] },
     );
     expect(drawn?.match(/M/g)?.length).toBe(expected);
+    expect(e2eInfo().token.includes(codes[0] ?? '-')).toBe(false);
     await page.locator('[data-part="phone-qr-close"]').click();
     await expect(page.locator('[data-part="phone-qr"]')).toHaveCount(0);
 

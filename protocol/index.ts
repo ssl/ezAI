@@ -763,7 +763,7 @@ export interface PairingCode {
 /** A device that signed in with a pairing code and holds a token of its own, until it is removed or the main token is rotated. */
 export interface Device {
   id: string;
-  /** Browser and system read from its user agent, e.g. "Safari · iPhone"; empty when neither is known. */
+  /** Browser and system read from its user agent, e.g. "iPhone Safari"; empty when neither is known. */
   name: string;
   userAgent: string;
   createdAt: string;

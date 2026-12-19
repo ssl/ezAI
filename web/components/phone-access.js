@@ -1,18 +1,18 @@
-// Settings › Remote Tailscale access: off, on the tailnet (Serve) or on the internet (Funnel), the address, and the sign-in link as a QR code in a dialog on demand.
+// Settings › Remote Tailscale access: off, on the tailnet (Serve) or on the internet (Funnel), the address, a one-time sign-in code as a QR code in a dialog on demand, and the devices signed in with one.
 
 import { copyButton } from '../core/copy.js';
 import { confirmDialog, showDialogWith } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
+import { fmtDateTime, fmtRelative } from '../core/format.js';
 import { pageError } from '../core/page.js';
 import { qrSvg } from '../core/qr.js';
-import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
 
 const DOWNLOAD_URL = 'https://tailscale.com/download';
 
 /**
- * The state line, then what goes under it. The QR code holds the token, so it is drawn here from the one this browser
- * already has, only when asked, and dropped again when hidden or when the address changes.
+ * The state line, then what goes under it. The QR code holds a pairing code the daemon makes when asked: good once, for
+ * ten minutes, swapped by the phone for a device token of its own, never the main token.
  * @param {object} o
  * @param {Client} o.client
  * @param {(label: string, id: string, control: HTMLElement) => HTMLElement} o.row
@@ -105,17 +105,101 @@ export function phoneAccess({ client, row }) {
   const codeRow = row(t('settings.phone.code'), 'set-phone-code', qrToggle);
   // shown once the status names an address
   addressRow.hidden = codeRow.hidden = true;
-  /** The code holds the token: drawn only into the dialog, and gone with it. */
-  const showQr = () => {
-    const token = tokenStore.get();
-    if (!last?.url || !token) return;
-    showDialogWith({
-      title: t('settings.phone.code'),
-      part: 'phone-qr',
-      closePart: 'phone-qr-close',
-      body: qrSvg(`${last.url}/#token=${encodeURIComponent(token)}`, t('settings.phone.code')),
-    });
+  /** A fresh pairing code each time, drawn only into the dialog. */
+  const showQr = async () => {
+    const url = last?.url;
+    if (!url) return;
+    err.textContent = '';
+    qrToggle.disabled = true;
+    try {
+      const { code, expiresAt } = await client.request('devices.pair');
+      if (!alive) return;
+      showDialogWith({
+        title: t('settings.phone.code'),
+        part: 'phone-qr',
+        closePart: 'phone-qr-close',
+        body: [
+          qrSvg(`${url}/#pair=${encodeURIComponent(code)}`, t('settings.phone.code')),
+          h(
+            'p',
+            { 'data-part': 'phone-qr-until' },
+            t('settings.phone.codeUntil', { time: fmtDateTime(expiresAt, { timeStyle: 'short' }) }),
+          ),
+        ],
+      });
+    } catch (e) {
+      if (alive) err.textContent = errText(e);
+    } finally {
+      qrToggle.disabled = false;
+    }
   };
+
+  // the devices that signed in with a code: each can be removed, which ends its connections
+  const deviceList = h('ul', { 'data-part': 'device-list', 'aria-labelledby': 'set-phone-devices' });
+  /** @param {Device[]} list */
+  const showDevices = (list) => {
+    if (!alive) return;
+    deviceList.replaceChildren(
+      ...(list.length
+        ? list.map((d) => {
+            const name = d.name || t('settings.phone.deviceUnknown');
+            return h(
+              'li',
+              { 'data-part': 'device-row', 'data-device': d.id },
+              h(
+                'div',
+                { 'data-part': 'device-text' },
+                h('span', { 'data-part': 'device-name', title: d.userAgent }, name),
+                d.current ? h('span', { 'data-part': 'device-this' }, t('settings.phone.deviceThis')) : null,
+                h(
+                  'span',
+                  { 'data-part': 'device-added', title: fmtDateTime(d.createdAt) },
+                  t('settings.phone.deviceAdded', { when: fmtRelative(d.createdAt) }),
+                ),
+                h(
+                  'span',
+                  { 'data-part': 'device-seen', title: fmtDateTime(d.lastSeenAt) },
+                  t('settings.phone.deviceSeen', { when: fmtRelative(d.lastSeenAt) }),
+                ),
+              ),
+              h(
+                'button',
+                {
+                  class: 'ez-btn',
+                  type: 'button',
+                  'data-part': 'device-remove',
+                  'aria-label': t('settings.phone.deviceRemoveNamed', { name }),
+                  onclick: () => removeDevice(d.id),
+                },
+                t('settings.phone.deviceRemove'),
+              ),
+            );
+          })
+        : [h('li', { class: 'ez-faint', 'data-part': 'device-none' }, t('settings.phone.devicesNone'))]),
+    );
+  };
+  /** @param {string} id */
+  const removeDevice = async (id) => {
+    err.textContent = '';
+    try {
+      showDevices(await client.request('devices.remove', { id }));
+    } catch (e) {
+      if (alive) err.textContent = errText(e);
+    }
+  };
+  const loadDevices = () =>
+    client
+      .request('devices.list')
+      .then(showDevices)
+      .catch((/** @type {unknown} */ e) => {
+        if (alive) err.textContent = errText(e);
+      });
+  const devicesBlock = h(
+    'div',
+    { 'data-part': 'phone-devices' },
+    h('h3', { class: 'ez-label', id: 'set-phone-devices' }, t('settings.phone.devices')),
+    deviceList,
+  );
 
   /** @param {string | undefined} reason @param {string} url */
   const showLink = (reason, url) => {
@@ -164,14 +248,17 @@ export function phoneAccess({ client, row }) {
         state.textContent = errText(e);
       });
   load();
+  loadDevices();
   const off = client.on('tailscale.updated', (e) => show(e.status));
+  const offDevices = client.on('devices.updated', (e) => showDevices(e.devices));
 
   return {
     state,
-    body: [row(t('settings.phone.mode'), 'set-phone-mode', modeGroup), addressRow, codeRow, link, err],
+    body: [row(t('settings.phone.mode'), 'set-phone-mode', modeGroup), addressRow, codeRow, link, devicesBlock, err],
     stop() {
       alive = false;
       off();
+      offDevices();
     },
   };
 }

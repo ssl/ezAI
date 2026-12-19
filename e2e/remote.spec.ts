@@ -7,8 +7,8 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { devices, expect, test } from '@playwright/test';
-import { E2E_PORT, PHONE_ORIGIN, PHONE_PORT } from './env.ts';
-import { e2eInfo, startSession } from './helpers.ts';
+import { E2E_PORT, E2E_URL, PHONE_ORIGIN, PHONE_PORT } from './env.ts';
+import { daemonRequest, e2eInfo, login, startSession } from './helpers.ts';
 
 let proxy: Server;
 let certDir: string;
@@ -76,4 +76,41 @@ test('on a phone over a private network, the app signs in, runs a session and ge
   await expect(page.getByText('Echo: hello from the phone')).toBeVisible();
   expect(page.url().startsWith(PHONE_ORIGIN)).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('a phone signs in with a one-time code, keeps a device token of its own, and is signed out when Settings removes it', async ({
+  page,
+  browser,
+}) => {
+  const { code } = (await daemonRequest('devices.pair')) as { code: string };
+  await page.goto(`/#pair=${code}`);
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
+  expect(page.url()).not.toContain(code);
+  const stored = await page.evaluate(() => localStorage.getItem('ezai:token'));
+  expect(stored).toMatch(/^ezd_/);
+  expect(stored).not.toBe(e2eInfo().token);
+
+  // the computer lists it and removes it
+  const desk = await browser.newContext({ baseURL: E2E_URL, isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
+  try {
+    const settings = await desk.newPage();
+    await login(settings);
+    await settings.goto('/#/settings');
+    const row = settings.locator('[data-part="device-row"]');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('[data-part="device-name"]')).toHaveText('iPhone Safari');
+    await expect(row.locator('[data-part="device-seen"]')).toHaveText(/^Seen /);
+    await expect(row.locator('[data-part="device-this"]')).toHaveCount(0);
+    await row.locator('[data-part="device-remove"]').click();
+    await expect(settings.locator('[data-part="device-none"]')).toHaveText('None');
+  } finally {
+    await desk.close();
+  }
+  await page.reload();
+  await expect(page.locator('[data-part="login"]')).toBeVisible();
+
+  // a code works once
+  await page.goto(`/#pair=${code}`);
+  await page.reload();
+  await expect(page.locator('[data-part="login-error"]')).toHaveText('This sign-in code expired or was used.');
 });

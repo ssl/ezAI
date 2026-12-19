@@ -39,11 +39,13 @@ export class EzClient extends EventTarget {
   /**
    * @param {string} url
    * @param {string} token
+   * @param {string} [pair] a one-time pairing code, signed in with instead of the token; the daemon answers with a device token, kept for reconnects
    */
-  constructor(url, token) {
+  constructor(url, token, pair) {
     super();
     this.url = url;
     this.token = token;
+    this.pair = pair;
     /** @type {WebSocket | null} */
     this.ws = null;
     this.nextId = 1;
@@ -73,13 +75,15 @@ export class EzClient extends EventTarget {
         const ws = new WebSocket(this.url);
         this.ws = ws;
         let authed = false;
-        ws.onopen = () => ws.send(JSON.stringify({ op: 'auth', token: this.token }));
+        ws.onopen = () => ws.send(JSON.stringify(this.pair ? { op: 'auth', pair: this.pair } : { op: 'auth', token: this.token }));
         ws.onmessage = (m) => {
           const f = parseFrame(m.data);
           if (!f) return;
           if ('ev' in f && f.ev === 'auth.ok') {
             authed = true;
             this.retry = 0;
+            if (this.pair && f.token) this.token = f.token;
+            this.pair = undefined;
             this.scopes = f.scopes;
             this.clientId = f.clientId;
             this.setStatus('open');

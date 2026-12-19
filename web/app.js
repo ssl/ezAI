@@ -34,9 +34,9 @@ async function boot() {
     .then((r) => r.json())
     .catch(() => ({ store: 'daemon' }));
   const fromHash = splitToken(location.hash);
-  if (fromHash.token) history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
+  if (fromHash.token || fromHash.pair) history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
   const wsUrl = config.daemonUrl ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-  const signedIn = await signIn(wsUrl, fromHash.token);
+  const signedIn = await signIn(wsUrl, fromHash.token, fromHash.pair);
   if (!signedIn || typeof signedIn === 'string') return showLogin(config, signedIn ?? undefined);
   const client = signedIn;
   setImageFetcher((ref) => client.request('sessions.image', { ref }));
@@ -304,10 +304,23 @@ async function boot() {
  * one only once the daemon accepted it. Null when there is no token, else the i18n key of what went wrong.
  * @param {string} wsUrl
  * @param {string | null} fromHash
- * @returns {Promise<Client | 'login.invalid' | 'login.unreachable' | null>}
+ * @param {string | null} pair a one-time pairing code from a sign-in code
+ * @returns {Promise<Client | 'login.invalid' | 'login.unreachable' | 'login.pairFailed' | null>}
  */
-async function signIn(wsUrl, fromHash) {
+async function signIn(wsUrl, fromHash, pair) {
   const stored = tokenStore.get();
+  if (pair) {
+    // a sign-in code: the daemon swaps it for a token of this device, which is kept instead
+    const client = new EzClient(wsUrl, '', pair);
+    try {
+      await client.connect();
+      tokenStore.set(client.token);
+      return client;
+    } catch (e) {
+      if (/** @type {RequestError} */ (e).code !== 4001) return 'login.unreachable';
+      if (!fromHash && !stored) return 'login.pairFailed';
+    }
+  }
   /** @type {string[]} */
   const tried = [];
   for (const token of [fromHash, stored]) if (token && !tried.includes(token)) tried.push(token);
