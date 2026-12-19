@@ -97,7 +97,7 @@ A turn that is cut off again while it is being continued is not continued a seco
 | `~/.ezai/hosts/*.sock` | the socket of a session host; in `$TMPDIR/ezh-<hash>/` (or `/tmp/ezh-<hash>/`) instead when the path is too long for a socket |
 | `~/.ezai/hosts/*.outbox.ndjson` | the spill file of a host that stopped with unconfirmed events, next to its socket; read once by the next daemon and removed |
 | `~/.ezai/chat/` | the folder Claude chats run in |
-| `~/.ezai/tool-token.key` | the key the tokens of the session tools are made with; mode 600 |
+| `~/.ezai/tool-token.key` | the key the tokens of the session tools are made with; mode 600, replaced by `ezai token --rotate` |
 | `~/.ezai/secrets.json` | the secret store on Linux, and on macOS with `EZAI_SECRETS=file`; mode 600 |
 | `~/.ezai/<type>-<id>/` | the config dir of a ChatGPT, Google or API account; for Codex its `config.toml` |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |

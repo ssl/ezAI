@@ -8,9 +8,13 @@ The daemon serves protocol version 1 at `ws://127.0.0.1:7777/ws` (port from `~/.
 ## 1. Connecting and authenticating
 
 1. Open `ws://127.0.0.1:<port>/ws`. The `Host` header must name the daemon (see §7). If the `Origin` header is present it must be the daemon's own loopback origin (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`) or listed in `config.allowedOrigins`, otherwise the upgrade is refused with **HTTP 403**. Clients without an `Origin` header, such as CLI tools, are accepted; the token still applies.
-2. The **first frame must be** `{"op":"auth","token":"<token>"}` within **5 seconds**. A wrong token, a different first frame or a timeout closes the socket with code **4001**. After 5 wrong tokens within a minute from one address, further tokens are refused unseen; the main token is exempt. Frames sent right behind the auth frame are handled once the token is accepted.
+2. The **first frame must be** `{"op":"auth","token":"<token>"}`, or `{"op":"auth","pair":"<pairing code>"}` (below), within **5 seconds**. A wrong token or code, a different first frame or a timeout closes the socket with code **4001**. After 5 wrong tokens or codes within a minute from one address, further ones are refused unseen; the main token is exempt. Frames sent right behind the auth frame are handled once the token is accepted. Until then a frame may be at most **4 KiB**; a larger one closes the socket with **1009**.
 3. On success the server sends `{"ev":"auth.ok","scopes":["admin"],"clientId":"c_ab12cd34_..."}`.
-4. Every later frame is a request. The main token (`~/.ezai/token`, see `ezai token`) grants scope `admin`, which passes every scope check. The token of a code session's session tools (section 4.14) grants `session-tools` only.
+4. Every later frame is a request. The main token (`~/.ezai/token`, see `ezai token`) grants scope `admin`, which passes every scope check. A device token (below) grants `admin` too. The token of a code session's session tools (section 4.14) grants `session-tools` only, and is accepted only on a direct local connection (§7).
+
+**Pairing.** `devices.pair` (section 4.1) makes a one-time pairing code: 16 random bytes (base64url), good once, for 10 minutes, kept in memory as a hash (at most 10 open; a new one pushes out the oldest; a restart drops them). The sign-in code in Settings is `<url>/#pair=<code>`. A client signs in with `{"op":"auth","pair":"<code>"}` and gets `{"ev":"auth.ok","scopes":["admin"],"clientId":"…","token":"ezd_<id>_<secret>"}`: a device token of its own, which it keeps and signs in with from then on. The daemon stores only a sha256 of the secret, with the device's name and user agent (from the upgrade request), when it was added and last seen. `devices.remove` ends one (its connections close with 4001 `device removed`); `ezai token --rotate` ends all of them, also while the daemon is not running (a device token is tied to a hash of the main token it was made under).
+
+The auth frame has no `id` and no reply other than `auth.ok`.
 
 The auth frame has no `id` and no reply other than `auth.ok`.
 
@@ -18,11 +22,13 @@ The auth frame has no `id` and no reply other than `auth.ok`.
 
 | Code | Meaning |
 | --- | --- |
-| 4001 | Authentication failed, auth timeout (5 s), auth rate limit, or the main token was rotated while connected (`CLOSE_AUTH_TIMEOUT_OR_FAILED`) |
+| 4001 | Authentication failed, auth timeout (5 s), auth rate limit, the main token was rotated while connected (reason `token rotated`, also for session-tools and device connections), or the device was removed (reason `device removed`) (`CLOSE_AUTH_TIMEOUT_OR_FAILED`) |
+| 1009 | A frame over 4 KiB before sign-in, or over 8 MiB after |
 | 4002 | Protocol error: frame is not valid JSON or not an object (`CLOSE_PROTOCOL_ERROR`) |
 | HTTP 403 | Upgrade refused: Origin is neither the daemon's own nor in `allowedOrigins`, the Host header does not name the daemon, or path is not `/ws` |
+| HTTP 503 | Upgrade refused: a remote client (§7) already has 10 sockets that have not signed in from its address, or remote clients have 200 in all |
 
-Maximum frame size is 8 MiB.
+Maximum frame size is 4 KiB until sign-in, 8 MiB after.
 
 ## 2. Frames
 
@@ -59,7 +65,7 @@ Maximum frame size is 8 MiB.
 
 ## 3. Scopes
 
-`admin`, `sessions`, `files`, `models`, `session-tools`. The main token has `admin`; the only other token is the one each code session's session tools sign in with, which has `session-tools` and nothing else (section 4.14). Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory, skill, prompt, MCP and settings events use `sessions`, `models.pull` and `models.setup` use `models`, `tailscale.updated` uses `admin`. The tables below show the scope each op requires.
+`admin`, `sessions`, `files`, `models`, `session-tools`. The main token and device tokens (section 1) have `admin`; the only other token is the one each code session's session tools sign in with, which has `session-tools` and nothing else (section 4.14). Every op declares one required scope; `admin` always passes. Events are broadcast only to clients holding the event's scope (or `admin`): session, task, routine, memory, skill, prompt, MCP and settings events use `sessions`, `models.pull` and `models.setup` use `models`, `tailscale.updated` uses `admin`. The tables below show the scope each op requires.
 
 ## 4. Operations
 
@@ -84,6 +90,9 @@ Types (`Profile`, `SessionInfo`, `SessionMessage`, `FileEntry`, ...) are defined
 | `startup.set` | admin | `atLogin?`, `openDesktop?` | `StartupStatus`. `atLogin` writes or removes the launchd agent (`~/Library/LaunchAgents/nl.ezai.daemon.plist`, not loaded now: it starts at the next login) or the systemd user unit (`ezai.service`, `systemctl --user enable`, not started now). Turned off while this daemon runs under it, it is only unregistered (the plist is removed but the job stays loaded; `systemctl --user disable` without `--now`, the unit file stays), so the daemon keeps running. `openDesktop` is saved in `config.json`; the supervisor of `ezai start` opens the desktop app after the first daemon of a login is ready, keeping a `desktop-opened` marker in the ezAI home so restarts after an update or a crash open nothing; a stop by signal (logout) removes it. Error `unavailable` where there is no service manager or it refused |
 | `tailscale.status` | admin | | `TailscaleStatus` `{installed, version, state, loggedIn, online, url, served, funneled, loginUrl, settings: {serve, funnel}, error}`: the Tailscale CLI (`EZAI_TAILSCALE`, else `tailscale` on the PATH and the usual install folders, else `/Applications/Tailscale.app/Contents/MacOS/Tailscale`), read with `tailscale status --json` and `tailscale serve status --json`. `url` is `https://<Self.DNSName>`; `served` and `funneled` say whether the handler at `/` of that name's port 443 proxies to this daemon, without and with Funnel. `loginUrl` is Tailscale's `AuthURL` while it asks for a sign-in. `error` (`TailscaleError` `{reason, message, url?}`) is why the last `tailscale.set` or the re-apply at start failed, null after one that worked. While ezAI serves the name, a changed name moves the origin ezAI added (below) |
 | `tailscale.set` | admin | `serve`, `funnel` (booleans) | `TailscaleStatus`; emits `tailscale.updated`. Funnel implies serve. Runs only what it takes, in the background mode of the CLI: `tailscale serve --bg --yes --https=443 http://127.0.0.1:<port>`, `tailscale funnel --bg --yes --https=443 http://127.0.0.1:<port>`, and for off `tailscale serve --https=443 off` (Funnel off but serve on: `tailscale funnel --https=443 off`, then serve again), never `serve reset`. Off removes only a handler that proxies to this daemon. On adds `https://<name>` to `allowedOrigins` at once (saved in `config.json` with the choice, under `tailscale`); off removes it again, but only when ezAI added it. Each command gets 20 s; one that prints a `login.tailscale.com` link and waits for the tailnet admin is ended once the link is out. Errors, with a `TailscaleError` as `details`: `unavailable` with reason `not_installed`, `logged_out` (`url`: where to sign in), `serve_disabled` or `funnel_disabled` (`url`: where the tailnet allows it), or `failed`; `conflict` (`taken`) when port 443 of the name already serves something else at `/` or by TCP, or when Funnel would also open other paths served there. A failed change to on saves nothing; off is saved even when Tailscale could not be asked. At every start a saved on is applied again in the background, once the server listens |
+| `devices.pair` | admin | | `PairingCode` `{code, expiresAt}`: a one-time code to sign in a device with (section 1), good for 10 minutes. Audited |
+| `devices.list` | admin | | `Device[]` `{id, name, userAgent, createdAt, lastSeenAt, current}`: the devices signed in with a pairing code, oldest first. `name` is the system and browser read from the user agent (`iPhone Safari`), empty when neither is known; `current` marks the device of the client that asked |
+| `devices.remove` | admin | `id` | `Device[]`; closes that device's connections and refuses its token from then on; emits `devices.updated`. `not_found` for an unknown id. Audited |
 | `audit.list` | admin | `limit?` (1..1000, default 200), `before?` (entry id) | `AuditEntry[]`, newest first. Entries hold op, client, profile and a short summary, never secrets or file content |
 
 ```jsonc
@@ -465,7 +474,7 @@ Every code session, on every engine, gets an MCP server named `ezai` next to the
 | `send_to_session` | `id`, `message` (1..100000) | Puts the message into that session as a new turn and returns at once, `queued` when the session is at work |
 | `ask_session` | `id`, `message`, `timeoutSec?` (1..900, default 300) | The same, then waits for the end of that turn and answers its last text |
 
-The token is `ezt_<session id>_<HMAC-SHA256 of the id>` under a key of the home (`~/.ezai/tool-token.key`, mode 600, made on first start), so it is per session, holds across restarts, and cannot be made without the key; the main token is never handed out. A client signed in with it has `client.session` set, gets no events and can call only these ops; every other op is `forbidden`, and these ops are `forbidden` for any client without a session (the main token too).
+The token is `ezt_<session id>_<HMAC-SHA256 of the id>` under a key of the home (`~/.ezai/tool-token.key`, mode 600, made on first start), so it is per session, holds across restarts, and cannot be made without the key; the main token is never handed out. It signs in only on a direct local connection (§7). `ezai token --rotate` replaces the key along with the main token: the daemon closes the connections of the old tokens and refuses them, and since a session's MCP key covers its token, the session's next turn starts the tools again with a new one. A client signed in with it has `client.session` set, gets no events and can call only these ops; every other op is `forbidden`, and these ops are `forbidden` for any client without a session (the main token too).
 
 | Op | Params | Result |
 | --- | --- | --- |
@@ -482,7 +491,7 @@ Checks, in order, before a send or an ask: the calling session exists and is a c
 
 | Event | Scope | Payload |
 | --- | --- | --- |
-| `auth.ok` | n/a | `{scopes, clientId}` (reply to the auth frame) |
+| `auth.ok` | n/a | `{scopes, clientId, token?}` (reply to the auth frame); `token` is the new device token after a sign-in with a pairing code |
 | `session.updated` | sessions | `{session: SessionInfo}` |
 | `session.message` | sessions | `{sid, message: SessionMessage}` complete message appended. A user message another session put in with its session tools carries `from: {sid, title}` (that session, with its title at the time), here and in the history |
 | `session.delta` | sessions | `{sid, messageId, part:'text'\|'thinking', text}` streaming chunk. A client gets the chunks of a message only when it was connected at the message's first chunk; one that connects later (a reload, a daemon restart) gets the text so far as one chunk with `catchUp: true` in reply to `sessions.get` (with or without a window; not to `sessions.messages`), and the following chunks from then on. Every `sessions.get` during a message sends that chunk, also to a client that had all chunks already, since the view asking may be a new one; a client that keeps showing the stream fetches with `sessions.messages` instead |
@@ -507,6 +516,7 @@ Checks, in order, before a send or an ask: the calling session exists and is a c
 | `mcp.updated` | sessions | `{servers: McpServer[]}` every MCP server, after any change (also when a removed account left a server's scope) |
 | `prompts.updated` | sessions | `{prompts: SavedPrompt[]}` every saved prompt, after any change (also when a removed account left a prompt's scope) |
 | `tailscale.updated` | admin | `{status: TailscaleStatus}` after `tailscale.set` and after the re-apply at start |
+| `devices.updated` | admin | `{devices: Device[]}` after a device paired or was removed, or a rotation ended them; `current` is set per client |
 | `update.progress` | sessions | `{phase: 'fetch'\|'merge'\|'install'\|'preflight'\|'rollback'\|'restart', message?}` a step of a running `update.apply` begins |
 | `update.applied` | sessions | `{rev, web, desktop, daemon}` an update is in place, see "4.9 Update" |
 | `update.status` | sessions | `UpdateStatus` (as the op `update.status` returns it): a check the daemon ran on its own found a different `state`, `rev` or `behind` than before |
@@ -568,9 +578,11 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 ## 7. HTTP endpoints
 
 * Every request must carry a `Host` header naming the daemon: `127.0.0.1`, `localhost` or `[::1]` with the listening port, the `config.bind` address with that port, or the host of an entry in `config.allowedOrigins`. Otherwise the answer is 403.
-* `GET /healthz` returns `{ok:true, version, rev, protocol}` (no auth).
-* `GET /preview/<token>/<path>` serves a file opened with `files.preview` (no auth; the token is the permission). For an HTML page the token covers the page's folder without hidden files, for anything else the one file. It expires one hour after its last use and 24 hours after it was made. 404 for an unknown or expired token or a path it does not cover, 413 for a file over 64 MB.
-* Every other `GET`/`HEAD` serves the static web app from `web/`, with a CSP header. Other methods get 405.
+* **Local or remote.** A request is *local* (direct) only when its TCP peer is a loopback address, it carries none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Forwarded`, `X-Real-IP` and no header starting with `Tailscale-`, and its `Host` is `127.0.0.1`, `localhost` or `[::1]` with the listening port. Everything else is *remote*: Tailscale Serve and Funnel proxy from loopback, but pass the tailnet name as `Host` and add `X-Forwarded-For` (and `Tailscale-Funnel-Request` for Funnel). `isRemote` in `daemon/src/core/server.ts` is the one place this is decided.
+* `GET /healthz` returns `{ok:true, version, rev, protocol}` to a local request and `{ok:true}` to a remote one (no auth), with `Cache-Control: no-store`.
+* `GET /preview/<token>/<path>` serves a file opened with `files.preview` (no auth; the token is the permission), to local requests only: a remote one gets 404, and `files.preview` answers `forbidden` to a remote client. For an HTML page the token covers the page's own folder without hidden files, and below it only page assets (styles, scripts, pictures, fonts, media: `.html .htm .css .js .mjs .png .jpg .jpeg .gif .webp .avif .svg .ico .bmp .woff .woff2 .ttf .otf .mp3 .mp4 .webm .ogg .wav .m4a`); for anything else the one file. It expires one hour after its last use and 24 hours after it was made. 404 for an unknown or expired token or a path it does not cover, 413 for a file over 64 MB.
+* Every other `GET`/`HEAD` serves the static web app from `web/`, with a CSP header and `X-Frame-Options: DENY`; build-only files (`tsconfig.json`, `types/`, `*.d.ts`) and names starting with a dot get 404. Other methods get 405.
+* A request has 10 s to send its headers and 30 s in all.
 
 ## 8. One Claude Code process per session
 
