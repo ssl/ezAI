@@ -82,15 +82,22 @@ test('desktop app: session with browser shows a native view; URL bar drives it; 
     await expect(pane.locator('[data-part="browser-url"]')).toHaveValue(`${E2E_URL}/healthz`);
     await pane.locator('[data-part="browser-tab"]').nth(1).locator('[data-part="browser-tab-close"]').click();
     await expect(pane.locator('[data-part="browser-tab"]')).toHaveCount(1);
-    const stage = await pane.locator('[data-part="browser-stage"]').boundingBox();
+    // closing a tab can change the strip, and so the stage: the view follows a frame later
+    const offset = async () => {
+      const stage = await pane.locator('[data-part="browser-stage"]').boundingBox();
+      const bounds = await app.evaluate(({ BrowserWindow }) => {
+        const v = BrowserWindow.getAllWindows()[0]?.contentView.children.find((c) => c.getVisible?.());
+        return v ? v.getBounds() : null;
+      });
+      if (!bounds || !stage) return Number.POSITIVE_INFINITY;
+      return Math.max(Math.abs(bounds.x - stage.x), Math.abs(bounds.height - stage.height));
+    };
+    await expect.poll(offset, { timeout: 5_000 }).toBeLessThan(2);
     const bounds = await app.evaluate(({ BrowserWindow }) => {
       const v = BrowserWindow.getAllWindows()[0]?.contentView.children.find((c) => c.getVisible?.());
       return v ? v.getBounds() : null;
     });
-    expect(bounds).not.toBeNull();
-    if (!bounds || !stage) throw new Error('the native view or the stage has no bounds');
-    expect(Math.abs(bounds.x - stage.x)).toBeLessThan(2);
-    expect(Math.abs(bounds.height - stage.height)).toBeLessThan(2);
+    if (!bounds) throw new Error('the native view has no bounds');
 
     // the native view is drawn above the page, so a toast has to sit beside it while the view stays up
     await win.evaluate(() => {

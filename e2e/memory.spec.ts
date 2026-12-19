@@ -13,7 +13,10 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(clearMemory);
 
+/** Every session here has a reply already: counted before the history is on screen, the old reply would pass for the new one. */
 async function send(page: Page, prompt: string) {
+  await expect(page.locator('[data-part="message-assistant"]').first()).toBeVisible();
+  await expect(page.locator('[data-part="messages"][aria-busy]')).toHaveCount(0);
   const before = await page.locator('[data-part="message-assistant"]').count();
   await page.locator('[data-part="composer-input"]').fill(prompt);
   await page.locator('[data-part="composer-input"]').press('Enter');
