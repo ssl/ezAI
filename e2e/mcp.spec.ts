@@ -65,9 +65,10 @@ test('mcp: add a stdio server with a secret, test it, scope it to one account', 
   await expect(item.locator('[data-part="mcp-tool"]').last()).toContainText(tokenTool);
 
   await startSession(page, 'which servers [mcp]', 'work');
-  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: fake(stdio)');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: fake(stdio), ezai(stdio)');
+  // the other account gets only ezAI's own session tools
   await startSession(page, 'which servers [mcp]', 'personal');
-  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: none');
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('MCP: ezai(stdio) key');
 });
 
 test('an editor opened while a flip of the switch is on its way starts from the flip, and saving keeps it', async ({ page }) => {
