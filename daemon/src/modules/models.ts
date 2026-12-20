@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import type { ModelPullProgress } from '../../../protocol/index.ts';
+import type { CatalogModel, ModelCatalogResult, ModelPullProgress } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
 import { findOnPath, searchPath } from '../lib/bin-path.ts';
 import { CLAUDE_MODELS } from '../lib/claude-models.ts';
 import { errText } from '../lib/errors.ts';
+import { CATALOG_CHECKED, MODEL_CATALOG } from '../lib/model-catalog-data.ts';
+import { isLoopbackHost } from '../lib/model-server.ts';
+import { fitOf, picksFor, refreshCatalog } from '../lib/model-store.ts';
 
 const name = S.str({ minLength: 1, maxLength: 200 });
 
@@ -116,6 +119,41 @@ export const modelsModule: Module = {
           }
         })();
         return {};
+      },
+    });
+
+    app.op('models.hardware', { scope: 'models', handler: () => app.engines.hardware() });
+
+    // the registry's answer counts for a day; without one the bundled list is used and asked again after 15 minutes
+    let catalog: { at: number; models: CatalogModel[]; live: boolean } | null = null;
+    let refreshing: Promise<void> | null = null;
+    const stop = new AbortController();
+    app.onStop(() => stop.abort());
+    const refresh = () =>
+      (refreshing ??= refreshCatalog(app.engines.modelRegistry, MODEL_CATALOG, stop.signal)
+        .then((r) => {
+          catalog = { at: Date.now(), ...r };
+        })
+        .finally(() => {
+          refreshing = null;
+        }));
+    app.op('models.catalog', {
+      scope: 'models',
+      handler: async (): Promise<ModelCatalogResult> => {
+        const stale = !catalog || Date.now() - catalog.at > (catalog.live ? 86_400_000 : 900_000);
+        // a slow registry does not hold the page up: what is not back in 6 seconds comes from the bundled list this time
+        if (stale) await Promise.race([refresh(), new Promise((r) => setTimeout(r, 6000).unref())]);
+        const hardware = await app.engines.hardware();
+        const local = isLoopbackHost(new URL(app.config.ollamaUrl).hostname);
+        const models = (catalog?.models ?? MODEL_CATALOG).map((m) => ({ ...m, fit: local ? fitOf(m, hardware) : ('unknown' as const) }));
+        return {
+          models,
+          picks: picksFor(models),
+          hardware,
+          local,
+          source: catalog?.live ? 'live' : 'bundled',
+          checked: catalog?.live ? new Date(catalog.at).toISOString() : CATALOG_CHECKED,
+        };
       },
     });
 

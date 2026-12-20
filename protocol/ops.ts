@@ -21,6 +21,8 @@ import type {
   McpTestResult,
   MemoryBlock,
   MessagePage,
+  ModelCatalogResult,
+  ModelHardware,
   ModelOption,
   OllamaStatusResult,
   PairingCode,
@@ -124,8 +126,10 @@ export interface OpResults {
   'mcp.test': McpTestResult;
   'mcp.update': McpServer;
 
+  'models.catalog': ModelCatalogResult;
   'models.claude': ModelOption[];
   'models.delete': Empty;
+  'models.hardware': ModelHardware;
   'models.list': LocalModel[];
   'models.ollamaSetup': Empty;
   'models.ollamaStatus': OllamaStatusResult;

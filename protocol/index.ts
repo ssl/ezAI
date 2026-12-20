@@ -491,6 +491,54 @@ export interface ModelPullProgress {
   done: boolean;
   error?: string;
 }
+/** What a model in the store is for. */
+export type ModelUse = 'chat' | 'code' | 'reasoning' | 'small';
+export type ModelCapability = 'tools' | 'vision' | 'thinking' | 'embedding';
+/** One tag of the Ollama library. `size` is its exact download in bytes; `sizeMax` the largest variant of the tag (an MLX or NVFP4 build some machines get), when bigger. `context` in tokens. */
+export interface CatalogModel {
+  name: string;
+  family: string;
+  params?: string;
+  size: number;
+  sizeMax?: number;
+  context?: number;
+  capabilities: ModelCapability[];
+  uses: ModelUse[];
+}
+/** How a model suits this computer: runs in GPU (or unified) memory, only with memory to spare beyond it, not at all, or there is no disk for it. `unknown` when Ollama runs elsewhere. */
+export type ModelFit = 'runs' | 'tight' | 'too_big' | 'no_space' | 'unknown';
+export interface StoreModel extends CatalogModel {
+  fit: ModelFit;
+}
+/** Result of `models.hardware`: what decides which local models run well. Bytes throughout. */
+export interface ModelHardware {
+  platform: string;
+  arch: string;
+  /** The chip (Apple Silicon) or CPU. */
+  chip?: string;
+  memory: number;
+  /** Apple Silicon: the GPU shares the memory. */
+  unified: boolean;
+  /** NVIDIA GPUs, from nvidia-smi. */
+  gpus: { name: string; memory: number }[];
+  /** Memory a model runs fast in: what macOS lets the GPU use, or the VRAM; half the memory without a GPU. */
+  fast: number;
+  /** The most a model can take at all, slowly: with memory beyond the GPU's. */
+  max: number;
+  /** Free space where Ollama keeps its models; null when unknown. */
+  diskFree: number | null;
+}
+/** Result of `models.catalog`. `picks` names the best model per use that runs here. */
+export interface ModelCatalogResult {
+  models: StoreModel[];
+  picks: Partial<Record<'chat' | 'code' | 'small', string>>;
+  hardware: ModelHardware;
+  /** Whether Ollama runs on this computer; when not, every fit is `unknown`. */
+  local: boolean;
+  /** `live`: sizes confirmed by the registry just now; `bundled`: as checked on `checked` (the registry was not reached). */
+  source: 'live' | 'bundled';
+  checked: string;
+}
 
 // usage
 export interface SystemStats {

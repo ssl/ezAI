@@ -1,0 +1,118 @@
+// Refreshes daemon/src/lib/model-catalog-data.ts: the models and uses stay as curated there, the facts come from ollama.com
+// (capabilities, context, the size range of a tag) and the registry (exact bytes, parameter count). Run by hand, then review
+// the diff: ollama.com has no API for its library, so its pages are read here and never by the daemon.
+import { writeFileSync } from 'node:fs';
+import { MODEL_CATALOG } from '../daemon/src/lib/model-catalog-data.ts';
+
+const SITE = 'https://ollama.com';
+const REGISTRY = 'https://registry.ollama.ai';
+const CAPS = ['tools', 'vision', 'thinking', 'embedding'];
+const FILE = new URL('../daemon/src/lib/model-catalog-data.ts', import.meta.url);
+
+/**
+ * @param {string} url
+ * @param {string} [accept]
+ */
+async function get(url, accept = 'text/html') {
+  const res = await fetch(url, { headers: { accept, 'user-agent': 'ezAI' }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return res.text();
+}
+
+/** @param {string} text '6.6GB', '708MB' */
+const bytes = (text) => {
+  const m = /^([\d.]+)\s*(KB|MB|GB|TB)$/.exec(text.trim());
+  if (!m) return undefined;
+  return Math.round(Number(m[1]) * { KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[/** @type {'KB'} */ (m[2])]);
+};
+/** @param {string} text '128K', '1M' */
+const tokens = (text) => {
+  const m = /^(\d+)([KM])$/.exec(text.trim());
+  return m ? Number(m[1]) * (m[2] === 'K' ? 1024 : 1024 * 1024) : undefined;
+};
+
+/** @type {Map<string, Map<string, { max?: number, context?: number, image: boolean }>>} */
+const tagPages = new Map();
+/** @param {string} family */
+async function tagsOf(family) {
+  let out = tagPages.get(family);
+  if (out) return out;
+  out = new Map();
+  const html = await get(`${SITE}/library/${family}/tags`);
+  for (const [, row] of html.matchAll(/<div class="hidden md:flex flex-col space-y-\[6px\]">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/g)) {
+    const tag = /href="\/library\/([^"]+)"/.exec(row ?? '')?.[1];
+    const cells = [...(row ?? '').matchAll(/<p\s+class="col-span-2 text-neutral-500 text-\[13px\]">([^<]*)<\/p>/g)].map((m) =>
+      (m[1] ?? '').trim(),
+    );
+    const input = /<div class="col-span-2 text-neutral-500 text-\[13px\] ">\s*([^<]*?)\s*</.exec(row ?? '')?.[1] ?? '';
+    if (!tag || cells.length !== 2) continue;
+    const hi = (cells[0] ?? '').split(' - ')[1];
+    // a range: the tag resolves to another build on some machines (MLX on a Mac, NVFP4)
+    out.set(tag, { max: hi ? bytes(hi) : undefined, context: tokens(cells[1] ?? ''), image: /Image/.test(input) });
+  }
+  if (!out.size) throw new Error(`${family}: no tags found, the page has changed`);
+  tagPages.set(family, out);
+  return out;
+}
+
+/** @param {string} family */
+async function capsOf(family) {
+  const html = await get(`${SITE}/search?q=${encodeURIComponent(family)}`);
+  const item = html.split('<li').find((li) => li.includes(`href="/library/${family}"`));
+  if (!item) throw new Error(`${family}: not found in the search`);
+  return [...item.matchAll(/<span\s+class="inline-flex items-center rounded-md[^"]*">([^<]+)<\/span>/g)]
+    .map((m) => (m[1] ?? '').trim())
+    .filter((c) => CAPS.includes(c));
+}
+
+/** @param {string} name */
+async function manifest(name) {
+  const [family, tag = 'latest'] = name.split(':');
+  const m = JSON.parse(
+    await get(`${REGISTRY}/v2/library/${family}/manifests/${tag}`, 'application/vnd.docker.distribution.manifest.v2+json'),
+  );
+  const size = m.layers.reduce((/** @type {number} */ n, /** @type {{ size: number }} */ l) => n + l.size, 0);
+  let params;
+  try {
+    const config = JSON.parse(await get(`${REGISTRY}/v2/library/${family}/blobs/${m.config.digest}`, 'application/json'));
+    if (typeof config.model_type === 'string' && /^[\d.]+[MB]$/.test(config.model_type)) params = config.model_type;
+  } catch {
+    /* no parameter count */
+  }
+  return { size, params };
+}
+
+const out = [];
+for (const entry of MODEL_CATALOG) {
+  const [family = '', tag = 'latest'] = entry.name.split(':');
+  const [tags, caps, reg] = await Promise.all([tagsOf(family), capsOf(family), manifest(entry.name)]);
+  const row = tags.get(`${family}:${tag}`);
+  if (!row) throw new Error(`${entry.name}: not on the tags page`);
+  const capabilities = CAPS.filter((c) => (c === 'vision' ? row.image : caps.includes(c)));
+  const fromTag = /^(\d+(?:\.\d+)?)([mb])\b/i.exec(tag);
+  const params = reg.params ?? (fromTag ? `${fromTag[1]}${(fromTag[2] ?? '').toUpperCase()}` : entry.params);
+  const sizeMax = row.max && row.max > reg.size ? row.max : undefined;
+  out.push({
+    name: entry.name,
+    family,
+    ...(params ? { params } : {}),
+    size: reg.size,
+    ...(sizeMax ? { sizeMax } : {}),
+    ...(row.context ? { context: row.context } : {}),
+    capabilities,
+    uses: entry.uses,
+  });
+  console.log(entry.name, reg.size, sizeMax ?? '', row.context ?? '', capabilities.join(','), params ?? '');
+}
+
+const day = new Date().toISOString().slice(0, 10);
+writeFileSync(
+  FILE,
+  `// Generated by scripts/model-catalog.mjs; the models and their uses are curated by hand, the rest is from ollama.com and the registry.
+import type { CatalogModel } from '../../../protocol/index.ts';
+
+export const CATALOG_CHECKED = '${day}';
+
+export const MODEL_CATALOG: CatalogModel[] = ${JSON.stringify(out, null, 2)};
+`,
+);

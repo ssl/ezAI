@@ -123,7 +123,14 @@ export async function startTestDaemon(
   }
   configure?.(config);
   saveConfig(config);
-  const engines = { ...(fakes ? (await import('./fakes/index.ts')).fakeEngines(fakes) : {}), ...opts.engines };
+  const { fakeMac } = await import('./fakes/fake-registry.ts');
+  const engines = {
+    // never the real Ollama registry or this machine's hardware
+    modelRegistry: 'http://127.0.0.1:9',
+    hardware: async () => fakeMac(32),
+    ...(fakes ? (await import('./fakes/index.ts')).fakeEngines(fakes) : {}),
+    ...opts.engines,
+  };
   const d = await startDaemon({
     config,
     port: 0,

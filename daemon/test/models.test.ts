@@ -4,7 +4,9 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { MODEL_CATALOG } from '../src/lib/model-catalog-data.ts';
 import { setupSteps } from '../src/modules/models.ts';
+import { fakeMac, startFakeRegistry } from './fakes/fake-registry.ts';
 import { connect, must, type RequestError, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
 
 let stub: Server;
@@ -166,6 +168,59 @@ test('a model can be unloaded and deleted', async () => {
     ['a:1b'],
   );
   assert.ok(calls.some((x) => x.startsWith('DELETE /api/delete')));
+});
+
+test('models.hardware and models.catalog: the sizes the registry gives, the fit on this computer, picks per use', async () => {
+  const sizes = Object.fromEntries(MODEL_CATALOG.map((m) => [m.name.includes(':') ? m.name : `${m.name}:latest`, m.size]));
+  delete sizes['gemma4:31b'];
+  sizes['gemma4:e2b'] = 30e9;
+  const reg = await startFakeRegistry(sizes);
+  const d = await startTestDaemon(undefined, { engines: { modelRegistry: reg.url, hardware: async () => fakeMac(24) } });
+  const c2 = await connect(d);
+  try {
+    assert.deepEqual(await c2.request('models.hardware'), fakeMac(24));
+    const cat = await c2.request('models.catalog');
+    assert.equal(cat.source, 'live');
+    assert.equal(cat.local, true);
+    assert.deepEqual(cat.hardware, fakeMac(24));
+    const fit = Object.fromEntries(cat.models.map((m) => [m.name, m.fit]));
+    assert.equal(fit['gemma4:31b'], undefined);
+    assert.equal(fit['gemma4:e4b'], 'runs');
+    assert.equal(fit['qwen3.8:27b'], 'tight');
+    assert.equal(fit['gpt-oss:120b'], 'too_big');
+    // the registry's size, not the bundled one
+    assert.equal(cat.models.find((m) => m.name === 'gemma4:e2b')?.size, 30e9);
+    assert.equal(fit['gemma4:e2b'], 'too_big');
+    assert.deepEqual(cat.picks, { chat: 'gpt-oss:20b', code: 'mimo-v2.6:9b', small: 'gemma4:e4b' });
+    // asked once a day
+    const asked = reg.paths.length;
+    await c2.request('models.catalog');
+    assert.equal(reg.paths.length, asked);
+  } finally {
+    c2.close();
+    await d.stop();
+    await reg.close();
+    process.env.EZAI_HOME = td.home;
+  }
+});
+
+test('models.catalog: the bundled list when the registry is not reached; no fit for an Ollama on another computer', async () => {
+  const d = await startTestDaemon((cfg) => {
+    cfg.ollamaUrl = 'http://192.0.2.1:11434';
+  });
+  const c2 = await connect(d);
+  try {
+    const cat = await c2.request('models.catalog');
+    assert.equal(cat.source, 'bundled');
+    assert.equal(cat.local, false);
+    assert.equal(cat.models.length, MODEL_CATALOG.length);
+    assert.ok(cat.models.every((m) => m.fit === 'unknown'));
+    assert.deepEqual(cat.picks, {});
+  } finally {
+    c2.close();
+    await d.stop();
+    process.env.EZAI_HOME = td.home;
+  }
 });
 
 test('model ops answer unavailable when Ollama is down', async () => {

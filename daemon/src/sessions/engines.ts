@@ -1,7 +1,9 @@
-// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub and the side browser's Chrome; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware and the side browser's Chrome; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
+import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
 import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '../lib/claude-control.ts';
+import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
 import type { Ollama } from '../lib/ollama.ts';
 import { SKILL_HUB_URLS, type SkillHubUrls } from '../lib/skill-hub.ts';
 import { ApiChatRuntime } from './api-chat-runtime.ts';
@@ -21,6 +23,10 @@ export interface Engines {
   claudeMcp(env: () => Promise<Record<string, string>>): Promise<ControlMcp[]>;
   /** Where skills.sh and GitHub are; tests point them at a local stand-in. */
   skillHub: SkillHubUrls;
+  /** The Ollama registry the model store checks its tags at. */
+  modelRegistry: string;
+  /** What this computer can run models in (memory, GPU, disk); tests give a made-up machine. */
+  hardware(): Promise<ModelHardware>;
   /** The Chrome the side browser launches headless: the installed one ('chrome'), Playwright's own Chromium when there is none. Tests pick Playwright's full Chromium ('chromium'), never the machine's Chrome. */
   browserChannel: string;
 }
@@ -32,5 +38,7 @@ export const defaultEngines: Engines = {
   claudeModels: controlModels,
   claudeMcp: controlMcp,
   skillHub: SKILL_HUB_URLS,
+  modelRegistry: MODEL_REGISTRY,
+  hardware: cachedHardware(),
   browserChannel: 'chrome',
 };

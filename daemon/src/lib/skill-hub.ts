@@ -89,7 +89,7 @@ export function parseSource(input: string): SkillSource | null {
 }
 
 /** One GET: no cookies, no redirects, a deadline and a cap on the body. */
-async function get(url: string, what: string, maxBytes: number, accept = 'application/json', stop?: AbortSignal): Promise<Buffer> {
+export async function get(url: string, what: string, maxBytes: number, accept = 'application/json', stop?: AbortSignal): Promise<Buffer> {
   let res: Response;
   try {
     res = await fetch(url, {

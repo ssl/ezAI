@@ -65,6 +65,9 @@ type MessagePage = import('../../protocol/index.ts').MessagePage;
 type ContextFill = import('../../protocol/index.ts').ContextFill;
 type CommandInfo = import('../../protocol/index.ts').CommandInfo;
 type OllamaStatusResult = import('../../protocol/index.ts').OllamaStatusResult;
+type StoreModel = import('../../protocol/index.ts').StoreModel;
+type ModelCatalogResult = import('../../protocol/index.ts').ModelCatalogResult;
+type ModelHardware = import('../../protocol/index.ts').ModelHardware;
 type OpResults = import('../../protocol/index.ts').OpResults;
 type EventPayloads = import('../../protocol/index.ts').EventPayloads;
 
