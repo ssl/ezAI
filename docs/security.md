@@ -80,6 +80,10 @@ Every op declares a required scope (`admin`, `sessions`, `files`, `models`, `ses
 * A session runs its tools as your user. It can do what your own shell can, which is why the main token must stay private.
 * The home dir (`~/.ezai`) is set to mode 700 at every start of the daemon, also when something else created it. The token file and the database are set to mode 600 at every start; `~/.ezai/config.json` is written with mode 600. The socket of a session host is created with mode 600.
 
+## Attachments
+
+Files sent along with a message ([protocol](protocol.md), "Attachments" in section 4.3) need scope `sessions`, like the prompt itself; a remote client over Tailscale uploads with its device token under the same rule. They are kept in `attachments` in the ezAI home (mode 700, files 600), never in a session's folder or the file roots: one folder per session, named by its id, with the file name stripped of folders, control characters and leading dots, so no name leads out of it. A code session's engine may read its own folder without asking: Claude Code gets it as an additional directory, Google gets reads inside it allowed. It gets no other part of the ezAI home. A file is at most 25 MB, a message 50 MB, and uploads no message took are capped at 256 MB together and dropped after a day or at a restart, so a client cannot fill the disk through them. The folder goes with its session.
+
 ## Claude subscriptions
 
 Claude subscriptions are used only through the official Claude Code (Agent SDK / CLI). ezAI does not offer an Anthropic- or OpenAI-compatible endpoint to other software. Tool use is governed by per-session permission modes (`ask` by default; `bypass` needs explicit confirmation in the UI). What a mode lets through without asking is Claude Code's own rule for that mode (in `ask` reading files, in `accept-edits` file edits as well), plus these rules for the side browser:

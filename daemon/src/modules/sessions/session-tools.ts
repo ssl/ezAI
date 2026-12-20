@@ -21,6 +21,8 @@ function partLine(p: SessionMessage['parts'][number]): string | null {
       return `[${p.isError ? 'tool error' : 'tool result'}: ${cut(p.content, 300)}]${p.images?.length ? ' [image]' : ''}`;
     case 'image':
       return '[image]';
+    case 'file':
+      return `[file ${p.path}]`;
     case 'compaction':
       return '[conversation compacted]';
     default:

@@ -1,6 +1,7 @@
 import type { Schema } from '../../../../protocol/schema.ts';
 import { S } from '../../../../protocol/schema.ts';
 import { ProtoErr } from '../../core/app.ts';
+import { UPLOAD_LIMITS } from './uploads.ts';
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 export const IMAGES_SCHEMA = (): Schema =>
@@ -9,6 +10,9 @@ export const IMAGES_SCHEMA = (): Schema =>
     maxItems: 8,
     optional: true,
   }) as Schema;
+
+export const ATTACHMENTS_SCHEMA = (): Schema =>
+  ({ ...S.arr(S.str({ minLength: 1, maxLength: 64 })), maxItems: UPLOAD_LIMITS.files, optional: true }) as Schema;
 
 export const pid = S.str({ minLength: 1, maxLength: 64 });
 

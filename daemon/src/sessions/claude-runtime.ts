@@ -184,6 +184,7 @@ function processKey(i: TurnInput): string {
     i.effort,
     i.browser,
     i.additionalDirectories,
+    i.attachments ?? null,
     i.credentialVersion ?? 0,
     i.envModel ?? null,
     memoryKey(i.memory),

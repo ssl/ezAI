@@ -1,6 +1,6 @@
 // Stand-in for `agy acp` (EZAI_AGY_BIN), speaking the subset of ACP ezAI uses.
 // A file `slow-start` in the agent home holds how many ms the answer to initialize waits.
-// Prompt markers: [tool] asks to run a command, [always] asks with only a lasting allow option, [read] asks to read and names only the call id ([read:outside] a file outside the working folder), [fetch] asks to fetch a URL, [other] asks for a call of kind other, [edit] asks to edit a file in the working folder ([edit:outside] one outside it, [edit:git] its .git/config), [pause] streams a first chunk and waits half a second before it asks, [limit] hits the usage limit, [slow] streams slowly, [mcp] answers with the mcpServers of session/new (values hashed). It runs MCP servers over HTTP, not over SSE.
+// Prompt markers: [tool] asks to run a command, [always] asks with only a lasting allow option, [read] asks to read and names only the call id ([read:outside] a file outside the working folder, [read:attached] the first file the message has attached), [fetch] asks to fetch a URL, [other] asks for a call of kind other, [edit] asks to edit a file in the working folder ([edit:outside] one outside it, [edit:git] its .git/config), [pause] streams a first chunk and waits half a second before it asks, [limit] hits the usage limit, [slow] streams slowly, [mcp] answers with the mcpServers of session/new (values hashed). It runs MCP servers over HTTP, not over SSE.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,7 +130,8 @@ async function prompt(requestId: number, sessionId: string | undefined, text: st
     reply = answer?.outcome?.optionId === 'always' ? 'Allowed for good.' : 'Not allowed for good.';
   }
   if (text.includes('[read')) {
-    const path = text.includes('[read:outside]') ? '/etc/hosts' : 'notes.txt';
+    const attached = /^- (\/.+)$/m.exec(text)?.[1];
+    const path = text.includes('[read:outside]') ? '/etc/hosts' : text.includes('[read:attached]') && attached ? attached : 'notes.txt';
     update({ sessionUpdate: 'tool_call', toolCallId: 'call-2', title: `Read ${path}`, kind: 'read', status: 'pending' });
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'call-2', rawInput: { path } });
     const answer = await ask('session/request_permission', {

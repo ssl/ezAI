@@ -209,6 +209,27 @@ test('google: a permission request that names only the call id is judged by the 
   }
 });
 
+test('google: a read of a file the user sent along runs unasked; another file outside the folder still asks', async () => {
+  const td = await startTestDaemon();
+  const c = await connect(td);
+  try {
+    const p = await signedIn(c, 'google', 'Goo');
+    const up = await c.request('sessions.upload', { name: 'spec.md', size: 2, data: Buffer.from('hi').toString('base64') });
+    const s = await c.request('sessions.create', { kind: 'code', profileId: p.id, prompt: '[read:attached]', attachments: [up.id] });
+    await done(td, s.id);
+    assert.deepEqual(c.eventsOf('session.approval'), []);
+    assert.equal(textOf((await c.request('sessions.get', { id: s.id })).messages).at(-1), 'Read it.');
+    await c.request('sessions.send', { id: s.id, prompt: '[read:outside]' });
+    const ask = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+    assert.deepEqual(ask.input, { path: '/etc/hosts' });
+    await c.request('sessions.approve', { id: s.id, aid: ask.aid, allow: false });
+    await done(td, s.id);
+  } finally {
+    c.close();
+    await td.stop();
+  }
+});
+
 test('google: plan runs only reads inside the working folder unasked; a read outside it and a fetch ask', async () => {
   const td = await startTestDaemon();
   const c = await connect(td);

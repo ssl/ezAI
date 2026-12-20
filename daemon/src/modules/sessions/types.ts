@@ -8,6 +8,8 @@ export interface CreateParams {
   permissionMode?: PermissionMode;
   prompt: string;
   images?: ImageData[];
+  /** Ids of finished `sessions.upload`s. */
+  attachments?: string[];
   title?: string;
   background?: boolean;
   parentId?: string | null;

@@ -45,6 +45,8 @@ export interface TurnInput {
   /** Tools Claude may use without asking. */
   autoAllowTools?: string[];
   additionalDirectories: string[];
+  /** Code sessions: the folder of the files the user sent along, which the engine may read without asking. */
+  attachments?: string;
   sdkSessionId: string | null;
   /**
    * Claude Code, after `sessions.undoTo`: resume `sdkSessionId` at chain entry `at` (SDK `resumeSessionAt`), forgetting what

@@ -9,9 +9,10 @@ import { decideApproval } from './approvals.ts';
 import { requireKind } from './availability.ts';
 import { emitUpdated, imageByRef, messagePage, mustGet, type SessionsCtx, sessionInfo, withImageRefs } from './context.ts';
 import { createSession, removeSession, sendMessage } from './lifecycle.ts';
-import { type IdP, IMAGES_SCHEMA, idProps, pid, refId } from './op-params.ts';
+import { ATTACHMENTS_SCHEMA, type IdP, IMAGES_SCHEMA, idProps, pid, refId } from './op-params.ts';
 import { catchUpStream } from './turns.ts';
 import type { CreateParams, MessageWindow, SessionsService } from './types.ts';
+import { UPLOAD_LIMITS, type UploadParams } from './uploads.ts';
 
 const PAGE_LIMIT = S.optInt({ minimum: 1, maximum: 10_000 });
 const MESSAGE_ID = S.optStr({ minLength: 1, maxLength: 200 });
@@ -61,6 +62,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       permissionMode: S.optStr({ enum: PERMISSION_MODES }),
       prompt: S.str({ maxLength: 500_000 }),
       images: IMAGES_SCHEMA(),
+      attachments: ATTACHMENTS_SCHEMA(),
       title: S.optStr({ maxLength: 200 }),
       background: S.optBool(),
       effort: S.optStr({ enum: EFFORTS }),
@@ -76,12 +78,27 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       ...idProps,
       prompt: S.str({ maxLength: 500_000 }),
       images: IMAGES_SCHEMA(),
+      attachments: ATTACHMENTS_SCHEMA(),
     }),
     audit: (p: IdP) => `send to session ${refId(p)}`,
-    handler: async (p: IdP & { prompt: string; images?: ImageData[] }) => {
-      await sendMessage(ctx, refId(p), p.prompt, p.images);
+    handler: async (p: IdP & { prompt: string; images?: ImageData[]; attachments?: string[] }) => {
+      await sendMessage(ctx, refId(p), p.prompt, p.images, p.attachments);
       return {};
     },
+  });
+
+  // a file goes in chunks, so no frame grows past the limit of a connection
+  app.op('sessions.upload', {
+    scope: 'sessions',
+    params: S.obj({
+      id: S.optStr({ minLength: 1, maxLength: 64 }),
+      name: S.optStr({ minLength: 1, maxLength: 1000 }),
+      size: S.optInt({ minimum: 0 }),
+      mediaType: S.optStr({ maxLength: 200 }),
+      offset: S.optInt({ minimum: 0 }),
+      data: S.str({ maxLength: Math.ceil(UPLOAD_LIMITS.chunk / 3) * 4 }),
+    }),
+    handler: (p: UploadParams) => ctx.uploads.upload(p),
   });
 
   app.op('sessions.interrupt', {

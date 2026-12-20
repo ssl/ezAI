@@ -1,8 +1,10 @@
+import { mkdirSync } from 'node:fs';
 import type { ImageData, MessagePart, MessageSource, SessionInfo, SessionMessage } from '../../../../protocol/index.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { MAX_INPUT } from '../../host/protocol.ts';
 import { errText } from '../../lib/errors.ts';
 import { chatEngineOf, engineOf } from '../../lib/providers.ts';
+import { type FilePart, filesAsText, withFiles } from '../../sessions/attachments.ts';
 import { type CompactPolicy, RESUME_REJECTED, type TurnInput, type TurnSink } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { primePrompt } from '../../sessions/transfer.ts';
@@ -27,9 +29,16 @@ export function titleFrom(prompt: string): string {
   return t.length > 60 ? `${t.slice(0, 59)}…` : t;
 }
 
-function userMessage(ctx: SessionsCtx, prompt: string, images: ImageData[] = [], from?: MessageSource): SessionMessage {
+function userMessage(
+  ctx: SessionsCtx,
+  prompt: string,
+  images: ImageData[] = [],
+  from?: MessageSource,
+  files: FilePart[] = [],
+): SessionMessage {
   const parts: MessagePart[] = [
     ...images.map((i) => ({ type: 'image' as const, ...i })),
+    ...files,
     ...(prompt ? [{ type: 'text' as const, text: prompt }] : []),
   ];
   return { id: ctx.app.newId(), role: 'user', parts, createdAt: nowIso(), ...(from ? { from } : {}) };
@@ -105,6 +114,9 @@ function startTurn(
       // a chat has no tools, so no MCP servers either
       const mcp = cur.kind === 'code' ? sessionMcp(ctx, cur) : undefined;
       const mcpKey = mcp?.key;
+      // Claude Code reads only in the folders it was started with, and leaves out one that does not exist yet
+      const attachments = cur.kind === 'code' ? ctx.uploads.dirOf(id) : undefined;
+      if (attachments) mkdirSync(attachments, { recursive: true, mode: 0o700 });
       // ACP has no skills, a chat runs without them
       const skills = cur.kind === 'code' && engineOf(profile) !== 'acp' ? app.services.skills : undefined;
       if (skills) profiles.syncSkills(cur.profileId);
@@ -120,6 +132,7 @@ function startTurn(
         permissionMode: cur.permissionMode,
         prompt: !cur.sdkSessionId && keepsProcess ? primePrompt(store.messages(id), prompt) : prompt,
         ...(images?.length ? { images } : {}),
+        ...(attachments ? { attachments } : {}),
         ...(messageId ? { messageId } : {}),
         ...(memory ? { memory } : {}),
         ...(mcpKey ? { mcpKey } : {}),
@@ -134,7 +147,7 @@ function startTurn(
         effort: effortFor(profile, cur.effort),
         browser: cur.browser,
         additionalDirectories: profile.additionalDirectories ?? [],
-        history: store.messages(id),
+        history: filesAsText(store.messages(id), cur.kind),
         compact: compactPolicy(ctx, cur),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
@@ -178,13 +191,15 @@ function startTurn(
 
 export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<SessionInfo> {
   const { app, store, profiles } = ctx;
-  if (!p.prompt.trim() && !p.images?.length) throw new ProtoErr('bad_request', 'empty message');
+  const ids = p.attachments ?? [];
+  if (!p.prompt.trim() && !p.images?.length && !ids.length) throw new ProtoErr('bad_request', 'empty message');
   refuseOversize(p.prompt, p.images);
   refuseDuringUpdate(ctx);
   const profile = profiles.get(p.profileId);
   const model = modelFor(profiles, p.profileId, p.kind, p.model);
   const av = await requireKind(profiles, p.profileId, p.kind, model);
   if (p.images?.length && !av.images) throw imagesRefused(profile, p.kind, model);
+  const staged = ctx.uploads.check(ids, p.kind);
   const cwd = resolveCwd(app, p.cwd, p.kind === 'code');
   const t = nowIso();
   const row: SessionRow = {
@@ -193,7 +208,7 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
     profileId: p.profileId,
     model,
     cwd,
-    title: (p.title ?? (p.prompt.trim() ? titleFrom(p.prompt) : 'Image')).slice(0, 200),
+    title: (p.title ?? (p.prompt.trim() ? titleFrom(p.prompt) : p.images?.length ? 'Image' : (staged[0]?.name ?? ''))).slice(0, 200),
     status: 'idle',
     permissionMode: p.permissionMode ?? 'ask',
     createdAt: t,
@@ -207,38 +222,54 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
     browser: p.kind === 'code' && p.browser !== false,
     context: null,
   };
+  const { parts: files } = ctx.uploads.move(row.id, staged);
   store.insert(row);
-  const um = userMessage(ctx, p.prompt, p.images);
+  const um = userMessage(ctx, p.prompt, p.images, undefined, files);
   store.addMessage(row.id, um);
   emitUpdated(ctx, row.id);
   ctx.emit('session.message', { sid: row.id, message: um }, 'sessions');
-  startTurn(ctx, row.id, p.prompt, p.images, um.id);
+  startTurn(ctx, row.id, withFiles(p.prompt, files, p.kind), p.images, um.id);
   return sessionInfo(ctx, mustGet(ctx, row.id));
 }
 
-export async function sendMessage(ctx: SessionsCtx, id: string, prompt: string, images: ImageData[] = []): Promise<void> {
+export async function sendMessage(
+  ctx: SessionsCtx,
+  id: string,
+  prompt: string,
+  images: ImageData[] = [],
+  attachments: string[] = [],
+): Promise<void> {
   const { store, lives } = ctx;
   mustGet(ctx, id);
-  if (!prompt.trim() && !images.length) throw new ProtoErr('bad_request', 'empty message');
+  if (!prompt.trim() && !images.length && !attachments.length) throw new ProtoErr('bad_request', 'empty message');
   refuseOversize(prompt, images);
   await refuseImages(ctx, mustGet(ctx, id), images);
-  const um = userMessage(ctx, prompt, images);
-  if (lives.has(id)) {
+  const cur = mustGet(ctx, id);
+  const staged = ctx.uploads.check(attachments, cur.kind);
+  // a message for a running turn is let through: that turn goes on, in the code it started with
+  const running = lives.has(id);
+  if (!running) refuseDuringUpdate(ctx);
+  const moved = ctx.uploads.move(id, staged);
+  const um = userMessage(ctx, prompt, images, undefined, moved.parts);
+  const forEngine = withFiles(prompt, moved.parts, cur.kind);
+  if (running) {
     // Claude Code takes a message typed mid-turn in at its next step; other engines cannot, so the UI queues it
-    const cur = mustGet(ctx, id);
-    if (!(await ctx.runtimeFor(cur.kind, cur.profileId).inject?.(id, prompt, images, um.id)))
-      throw new ProtoErr('conflict', 'session is already running');
+    let taken = false;
+    try {
+      taken = !!(await ctx.runtimeFor(cur.kind, cur.profileId).inject?.(id, forEngine, images, um.id));
+    } finally {
+      if (!taken) moved.undo();
+    }
+    if (!taken) throw new ProtoErr('conflict', 'session is already running');
     // the session may be gone by the time a runtime in another process has answered
     if (!store.get(id)) return;
     store.addMessage(id, um);
     ctx.emit('session.message', { sid: id, message: um }, 'sessions');
     return;
   }
-  // a message for a running turn was let through above: that turn goes on, in the code it started with
-  refuseDuringUpdate(ctx);
   store.addMessage(id, um);
   ctx.emit('session.message', { sid: id, message: um }, 'sessions');
-  startTurn(ctx, id, prompt, images, um.id);
+  startTurn(ctx, id, forEngine, images, um.id);
 }
 
 /** How the engine of a session learns that a message comes from another session; the stored message keeps its own text. */
@@ -288,13 +319,16 @@ export function recoverInterrupted(ctx: SessionsCtx, id: string): void {
     return;
   }
   const images: ImageData[] = [];
+  const files: FilePart[] = [];
   let prompt = '';
   for (const p of unanswered.parts) {
     if (p.type === 'image') images.push({ mediaType: p.mediaType, data: p.data });
+    else if (p.type === 'file') files.push(p);
     else if (p.type === 'text') prompt += p.text;
   }
+  const kind = mustGet(ctx, id).kind;
   // without the message's id: the engine may have taken the first attempt in under it, and an id must not come twice
-  startTurn(ctx, id, prompt, images, undefined, { recovery: true });
+  startTurn(ctx, id, withFiles(prompt, files, kind), images, undefined, { recovery: true });
 }
 
 export async function removeSession(ctx: SessionsCtx, id: string): Promise<void> {
@@ -308,6 +342,7 @@ export async function removeSession(ctx: SessionsCtx, id: string): Promise<void>
   procs.get(id)?.close();
   await ctx.hosts?.remove(id);
   store.delete(id); // takes its messages and remembered approvals along
+  ctx.uploads.remove(id);
   tasks.delete(id);
   ctx.emit('session.deleted', { id }, 'sessions');
   app.bus.emit('session.deleted', { id });

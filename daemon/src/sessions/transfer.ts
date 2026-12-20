@@ -30,6 +30,7 @@ export function messageText(m: SessionMessage): string {
   for (const p of m.parts) {
     if (p.type === 'text') out.push(p.text);
     else if (p.type === 'image') out.push('[image]');
+    else if (p.type === 'file') out.push(`[file ${p.path}]`);
     else if (p.type === 'tool_use') out.push(`[tool ${p.name}: ${JSON.stringify(p.input).slice(0, 300)}]`);
     else if (p.type === 'tool_result') out.push(`[result${p.isError ? ' (error)' : ''}: ${p.content.slice(0, 300)}]`);
   }

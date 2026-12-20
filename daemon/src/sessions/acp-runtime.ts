@@ -1,4 +1,5 @@
 // Google sessions run in the Antigravity CLI over the Agent Client Protocol (`agy acp`); its login stays with the CLI.
+import { isAbsolute } from 'node:path';
 import type { PermissionMode } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
 import { errText } from '../lib/errors.ts';
@@ -201,6 +202,8 @@ interface Turn {
   signal: AbortSignal;
   mode: PermissionMode;
   cwd: string | null;
+  /** The folder of the files the user sent along. */
+  attachments: string | null;
   buffer: TurnBuffer;
   context?: { used: number; window: number };
   /** What the agent has said about each tool call so far; a permission request may carry only the id. */
@@ -232,6 +235,10 @@ function callInside(call: AcpToolCall, inside: (input: unknown) => boolean): boo
   ];
   return paths.length > 0 && paths.every((p) => inside({ path: p }));
 }
+
+/** Names the files the user sent along by their absolute paths: a relative one is in the agent's own folder. */
+const inAttachments = (input: unknown, dir: string | null): boolean =>
+  !!toolFilePaths(input)?.every((p) => isAbsolute(p)) && filesInside(input, dir);
 
 /** The user's MCP servers as session/new takes them. Every agent runs stdio servers; HTTP and SSE only one that says it can. */
 export function acpMcpServers(list: McpLaunch[], can: Pick<AcpInit['can'], 'mcpHttp' | 'mcpSse'>): unknown[] {
@@ -328,6 +335,7 @@ class AcpConnection implements AgentConnection {
       signal,
       mode: this.nextMode ?? input.permissionMode,
       cwd: input.cwd,
+      attachments: input.attachments ?? null,
       buffer: new TurnBuffer(sink),
       calls: new Map(),
     };
@@ -426,6 +434,8 @@ class AcpConnection implements AgentConnection {
     const call = p.toolCall ? mergeCall(t.calls.get(p.toolCall.toolCallId), p.toolCall) : undefined;
     if (t.mode === 'bypass') return select('allow_once');
     const callKind = call?.kind ?? '';
+    // the user sent those files to be read
+    if (call && callKind === 'read' && callInside(call, (i) => inAttachments(i, t.attachments))) return select('allow_once');
     if (t.mode === 'plan') {
       if (callKind === 'think' || (call && READS.has(callKind) && callInside(call, (i) => filesInside(i, t.cwd))))
         return select('allow_once');

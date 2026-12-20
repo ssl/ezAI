@@ -290,6 +290,8 @@ export type MessagePart =
   | { type: 'tool_use'; toolUseId: string; name: string; input: unknown; parentToolUseId?: string }
   | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean; images?: ImageData[]; parentToolUseId?: string }
   | ({ type: 'image'; parentToolUseId?: string } & ImageData)
+  /** A file the user sent along (`sessions.upload`), kept by the daemon at `path`, outside the session's folder. */
+  | { type: 'file'; name: string; path: string; size: number; mediaType: string; parentToolUseId?: string }
   /**
    * In a system message: the conversation before it was compacted. `summary` is what an ezAI chat (API, Ollama) sends in place
    * of the older messages; Claude Code and Codex keep their own summary, so it is absent there. `auto`: compacted because the
@@ -303,6 +305,12 @@ export interface ImageData {
   data: string;
   /** Set instead of `data` (then empty) in history fetched with `imageRefs`; `sessions.image` returns the image. */
   ref?: string;
+}
+
+/** `sessions.upload`: the upload so far; `received` is the offset of the next chunk. */
+export interface UploadState {
+  id: string;
+  received: number;
 }
 
 /** A subagent or background task of a Claude Code session; it lives as long as the session's Claude Code process. */

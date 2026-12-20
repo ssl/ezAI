@@ -274,6 +274,7 @@ const isMessagePart = variants<'type', MessagePart>('type', {
     parentToolUseId: opt(isString),
   }),
   image: obj({ type: exactly('image'), mediaType: isString, data: isString, parentToolUseId: opt(isString) }),
+  file: obj({ type: exactly('file'), name: isString, path: isString, size: isNumber, mediaType: isString, parentToolUseId: opt(isString) }),
   compaction: obj({
     type: exactly('compaction'),
     auto: isBoolean,
@@ -354,6 +355,7 @@ const isTurnInput = obj<WireTurnInput>({
   browser: isBoolean,
   autoAllowTools: opt(list(isString)),
   additionalDirectories: list(isString),
+  attachments: opt(isString),
   sdkSessionId: nullable(isString),
   fork: opt(obj({ at: isString, dropsTurn: opt(isString) })),
   configDir: isString,

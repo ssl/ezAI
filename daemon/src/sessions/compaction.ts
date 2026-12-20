@@ -26,7 +26,7 @@ export function sinceCompaction(history: SessionMessage[]): { summary: string | 
 
 function isCompactPrompt(m: SessionMessage): boolean {
   const text = m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
-  return compactCommand(text) !== null && !m.parts.some((p) => p.type === 'image');
+  return compactCommand(text) !== null && !m.parts.some((p) => p.type === 'image' || p.type === 'file');
 }
 
 /** The first user turn of a compacted conversation. */

@@ -1,4 +1,6 @@
 // The one owner of the sessions module's mutable state. Nothing lives at module level, so several daemons in one process (tests) do not interfere.
+
+import { join } from 'node:path';
 import type {
   AgentTask,
   EventName,
@@ -16,6 +18,7 @@ import type {
 } from '../../../../protocol/index.ts';
 import type { App, Client, StopMode } from '../../core/app.ts';
 import { ProtoErr } from '../../core/app.ts';
+import { ezaiHome } from '../../core/config.ts';
 import { chatEngineOf, engineOf, PROVIDERS } from '../../lib/providers.ts';
 import { createAcpRuntime } from '../../sessions/acp-runtime.ts';
 import { createCodexRuntime } from '../../sessions/codex-runtime.ts';
@@ -24,6 +27,7 @@ import { type SessionRow, SessionStore, toInfo } from '../../sessions/store.ts';
 import type { ProfilesService } from '../profiles.ts';
 import type { HostRegistry } from './hosts.ts';
 import type { MessageWindow } from './types.ts';
+import { Uploads } from './uploads.ts';
 
 export interface LiveTurn {
   ctl: AbortController;
@@ -53,6 +57,7 @@ export interface SessionsCtx {
   tasks: Map<string, Map<string, AgentTask>>; // sid -> subagent/background tasks, in memory
   goals: Map<string, SessionGoal>; // sid -> active /goal
   procs: Map<string, ProcessControl>; // sid -> live Claude Code process
+  uploads: Uploads;
   stopping: boolean; // daemon shutdown: late callbacks of closing processes must not touch the db
   /** Set by wireSessionHosts; `remote` is null when code sessions run inside the daemon. */
   hosts: HostRegistry | null;
@@ -87,6 +92,7 @@ export function createSessionsContext(app: App): SessionsCtx {
     tasks: new Map(),
     goals: new Map(),
     procs: new Map(),
+    uploads: new Uploads(join(ezaiHome(), 'attachments')),
     stopping: false,
     hosts: null,
     remote: null,

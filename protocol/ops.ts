@@ -52,6 +52,7 @@ import type {
   ToolSession,
   UndoResult,
   UpdateStatus,
+  UploadState,
   UsageRow,
 } from './index.ts';
 
@@ -191,6 +192,7 @@ export interface OpResults {
   'sessions.stopTask': Empty;
   'sessions.transfer': SessionInfo;
   'sessions.undoTo': UndoResult;
+  'sessions.upload': UploadState;
   'sessions.update': SessionInfo;
   /** The session tools: only for the token of a code session (scope 'session-tools'), which acts as that session. */
   'sessionTools.list': { sessions: ToolSession[] };

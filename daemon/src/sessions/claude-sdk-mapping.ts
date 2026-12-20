@@ -89,10 +89,11 @@ export function contextOf(
 }
 
 /** The side browser is added in ClaudeProcess.launch. */
-export function sdkExtras(input: Pick<TurnInput, 'effort' | 'additionalDirectories'>): Partial<Options> {
+export function sdkExtras(input: Pick<TurnInput, 'effort' | 'additionalDirectories' | 'attachments'>): Partial<Options> {
+  const dirs = [...(input.additionalDirectories ?? []), ...(input.attachments ? [input.attachments] : [])];
   return {
     ...(input.effort && input.effort !== 'default' ? { effort: input.effort } : {}),
-    ...(input.additionalDirectories?.length ? { additionalDirectories: input.additionalDirectories } : {}),
+    ...(dirs.length ? { additionalDirectories: dirs } : {}),
   };
 }
 
