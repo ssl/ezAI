@@ -66,9 +66,29 @@ function readModels(answer: unknown): ModelOption[] {
     const id = isRecord(m) ? str(m.id) : undefined;
     if (!isRecord(m) || !id) return [];
     const description = str(m.description);
-    return [{ id: str(m.model) ?? id, label: str(m.displayName) ?? id, profileType: 'chatgpt', ...(description ? { description } : {}) }];
+    return [
+      {
+        id: str(m.model) ?? id,
+        label: str(m.displayName) ?? id,
+        profileType: 'chatgpt',
+        ...(description ? { description } : {}),
+        ...(offersDaybreak(m.availableAccessPrograms) ? { daybreak: true } : {}),
+      },
+    ];
   });
 }
+
+/**
+ * Whether the account may ask for Daybreak on a model, from its `availableAccessPrograms` in model/list: the programs it may
+ * pick for a turn (`cyber`) and what OpenAI says of Daybreak for this account and model.
+ */
+function offersDaybreak(programs: unknown): boolean {
+  if (!isRecord(programs) || !Array.isArray(programs.cyber) || !programs.cyber.includes(DAYBREAK)) return false;
+  return programs.daybreakAvailability !== 'unavailableForModel' && programs.daybreakAvailability !== 'enrollmentRequired';
+}
+
+/** The cyber access program a turn asks for when Daybreak is on: `cyberAccessProgram` of turn/start (experimental API). */
+const DAYBREAK = 'daybreakBlue';
 
 function readError(v: unknown): CodexError | null {
   return isRecord(v) ? { message: str(v.message), codexErrorInfo: v.codexErrorInfo } : null;
@@ -179,6 +199,7 @@ export async function openCodex(
   handlers: ConstructorParameters<typeof RpcPeer>[1],
   cwd?: string,
   extraArgs: string[] = [],
+  experimental = false,
 ): Promise<RpcPeer> {
   const cmd = agentCommand('chatgpt', env.PATH);
   if (!cmd) throw new ProtoErr('unavailable', `Codex CLI is not installed (run: ${PROVIDERS.chatgpt.install})`);
@@ -187,7 +208,10 @@ export async function openCodex(
     handlers,
   );
   try {
-    await peer.request('initialize', { clientInfo: { name: 'ezai', title: 'ezAI', version: PACKAGE_VERSION } });
+    await peer.request('initialize', {
+      clientInfo: { name: 'ezai', title: 'ezAI', version: PACKAGE_VERSION },
+      ...(experimental ? { capabilities: { experimentalApi: true } } : {}),
+    });
     peer.notify('initialized');
   } catch (e) {
     peer.close();
@@ -242,6 +266,8 @@ class CodexConnection implements AgentConnection {
   private items = new Map<string, CodexItem>();
   private fresh = false;
   private model: string | null = null;
+  /** With Daybreak on: the models that offer it, and the model of the thread when the session leaves it to Codex. */
+  private daybreak: { models: Set<string>; threadModel: string | null } | null = null;
 
   get closed(): boolean {
     return this.peer.closed;
@@ -260,6 +286,7 @@ class CodexConnection implements AgentConnection {
       },
       input.cwd ?? undefined,
       codexSkillArgs(input.skillsOff),
+      !!input.daybreak,
     );
     const policy = codexPolicy(input.permissionMode);
     const params = {
@@ -274,15 +301,18 @@ class CodexConnection implements AgentConnection {
     try {
       if (input.sdkSessionId) {
         try {
-          await this.peer.request('thread/resume', { threadId: input.sdkSessionId, excludeTurns: true, ...params });
+          const resumed = await this.peer.request('thread/resume', { threadId: input.sdkSessionId, excludeTurns: true, ...params });
           this.threadId = input.sdkSessionId;
+          await this.daybreakFor(input, resumed);
         } catch (e) {
           if (!(e instanceof RpcError)) throw e;
         }
       }
       if (!this.threadId) {
-        this.threadId = readId(await this.peer.request('thread/start', { ...params, serviceName: 'ezai' }), 'thread');
+        const started = await this.peer.request('thread/start', { ...params, serviceName: 'ezai' });
+        this.threadId = readId(started, 'thread');
         this.fresh = true;
+        await this.daybreakFor(input, started);
       }
     } catch (e) {
       this.close();
@@ -297,6 +327,26 @@ class CodexConnection implements AgentConnection {
         if (info) sink.rateLimit(info);
       })
       .catch(() => {});
+  }
+
+  /**
+   * With Daybreak on, which models offer it (model/list) and which model the thread runs: a model without Daybreak refuses a
+   * turn that asks for it (HTTP 403), so a turn asks only where it may.
+   */
+  private async daybreakFor(input: TurnInput, thread: unknown): Promise<void> {
+    if (!input.daybreak) return;
+    const models = new Set(
+      readModels(await this.peer.request('model/list', { limit: 50, includeHidden: false }))
+        .filter((m) => m.daybreak)
+        .map((m) => m.id),
+    );
+    this.daybreak = { models, threadModel: isRecord(thread) ? (str(thread.model) ?? null) : null };
+  }
+
+  /** `cyberAccessProgram` of this turn: Daybreak when it is on and the turn's model offers it; else Codex decides. */
+  private cyberProgram(input: TurnInput): { cyberAccessProgram: string } | Record<string, never> {
+    const model = this.model ?? this.daybreak?.threadModel;
+    return input.daybreak && model && this.daybreak?.models.has(model) ? { cyberAccessProgram: DAYBREAK } : {};
   }
 
   async turn(input: TurnInput, sink: TurnSink, _signal: AbortSignal): Promise<void> {
@@ -335,6 +385,7 @@ class CodexConnection implements AgentConnection {
         sandboxPolicy: policy.sandboxPolicy,
         ...(this.model ? { model: this.model } : {}),
         ...(input.effort && input.effort !== 'default' ? { effort: input.effort === 'max' ? 'xhigh' : input.effort } : {}),
+        ...this.cyberProgram(input),
       });
       this.turnId = readId(started, 'turn');
       if (this.stopPending) this.interrupt();

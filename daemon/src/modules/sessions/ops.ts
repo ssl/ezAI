@@ -176,6 +176,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       computer: S.optBool(),
       archived: S.optBool(),
       autoCompact: S.optBool(),
+      daybreak: S.optBool(),
     }),
     handler: async (
       patch: IdP & {
@@ -187,10 +188,13 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
         browser?: boolean;
         computer?: boolean;
         autoCompact?: boolean;
+        daybreak?: boolean;
       },
     ) => {
       const id = refId(patch);
       const cur = mustGet(ctx, id);
+      if (patch.daybreak !== undefined && ctx.profiles.get(cur.profileId).type !== 'chatgpt')
+        throw new ProtoErr('bad_request', 'daybreak is only for sessions on a ChatGPT account');
       if (patch.model !== undefined && patch.model !== cur.model) await requireKind(ctx.profiles, cur.profileId, cur.kind, patch.model);
       const p: Parameters<SessionStore['patch']>[1] = {};
       if (patch.title !== undefined) p.title = patch.title;
@@ -205,6 +209,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       if (patch.computer !== undefined) p.computer = patch.computer;
       if (patch.archived !== undefined) p.archived = patch.archived;
       if (patch.autoCompact !== undefined) p.autoCompact = patch.autoCompact;
+      if (patch.daybreak !== undefined) p.daybreak = patch.daybreak;
       store.patch(id, p);
       // Claude and Google switch during the running turn; ChatGPT only at the next message, which the session info reports
       // a Claude chat keeps its process too, and has only a model to switch

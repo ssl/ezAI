@@ -16,7 +16,7 @@ export interface SessionRow extends SessionInfo {
 }
 
 const COLS =
-  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived, auto_compact, computer';
+  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived, auto_compact, computer, daybreak';
 
 interface DbRow {
   id: string;
@@ -40,6 +40,7 @@ interface DbRow {
   archived: number;
   auto_compact: number | null;
   computer: number;
+  daybreak: number | null;
 }
 
 const KINDS: Record<SessionKind, true> = { code: true, chat: true };
@@ -82,6 +83,7 @@ function fromDb(r: DbRow): SessionRow {
     archived: !!r.archived,
     autoCompact: r.auto_compact == null ? null : !!r.auto_compact,
     computer: !!r.computer,
+    daybreak: r.daybreak == null ? null : !!r.daybreak,
     context: r.context_used != null && r.context_window != null ? { used: r.context_used, window: r.context_window } : null,
   };
 }
@@ -152,6 +154,8 @@ export class SessionStore {
       // NULL: as the setting autoCompact says
       { name: 'sessions_005', sql: 'ALTER TABLE sessions ADD COLUMN auto_compact INTEGER;' },
       { name: 'sessions_006', sql: 'ALTER TABLE sessions ADD COLUMN computer INTEGER NOT NULL DEFAULT 0;' },
+      // NULL: as the account's daybreak says
+      { name: 'sessions_007', sql: 'ALTER TABLE sessions ADD COLUMN daybreak INTEGER;' },
       {
         name: 'session_allow_rules_001',
         sql: `
@@ -214,7 +218,7 @@ export class SessionStore {
 
   insert(r: SessionRow): void {
     this.db
-      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         r.id,
         r.kind,
@@ -237,6 +241,7 @@ export class SessionStore {
         r.archived ? 1 : 0,
         r.autoCompact == null ? null : r.autoCompact ? 1 : 0,
         r.computer ? 1 : 0,
+        r.daybreak == null ? null : r.daybreak ? 1 : 0,
       );
   }
 
@@ -285,10 +290,11 @@ export class SessionStore {
         | 'archived'
         | 'autoCompact'
         | 'computer'
+        | 'daybreak'
       >
     >,
   ): void {
-    const { context, browser, archived, autoCompact, computer, ...rest } = p;
+    const { context, browser, archived, autoCompact, computer, daybreak, ...rest } = p;
     const map: Record<string, string> = {
       title: 'title',
       status: 'status',
@@ -315,6 +321,10 @@ export class SessionStore {
     if (autoCompact !== undefined) {
       sets.push('auto_compact = ?');
       vals.push(autoCompact == null ? null : autoCompact ? 1 : 0);
+    }
+    if (daybreak !== undefined) {
+      sets.push('daybreak = ?');
+      vals.push(daybreak == null ? null : daybreak ? 1 : 0);
     }
     if (context !== undefined) {
       sets.push('context_used = ?', 'context_window = ?');

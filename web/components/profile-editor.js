@@ -151,6 +151,10 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
     dirs.value = (p.additionalDirectories ?? []).join('\n');
     const msg = h('p', { class: 'ez-faint', 'data-part': 'profile-editor-msg', 'aria-live': 'polite' });
     const api = p.type === 'api' && p.api ? apiFields(p.api, fid) : null;
+    const daybreak =
+      p.type === 'chatgpt'
+        ? h('input', { type: 'checkbox', id: fid('daybreak'), 'data-part': 'profile-daybreak', checked: !!p.daybreak })
+        : null;
     const saveBtn = h(
       'button',
       {
@@ -163,7 +167,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
           msg.textContent = '';
           saveBtn.disabled = true;
           try {
-            /** @type {{ id: string, label: string, additionalDirectories: string[], env?: Record<string, string> } & ApiUpdate} */
+            /** @type {{ id: string, label: string, additionalDirectories: string[], env?: Record<string, string>, daybreak?: boolean } & ApiUpdate} */
             const body = {
               id: p.id,
               label: label.value.trim() || p.label,
@@ -173,6 +177,7 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
                 .filter(Boolean),
             };
             if (isClaude) body.env = parseEnv(env.value);
+            if (daybreak) body.daybreak = daybreak.checked;
             if (api) Object.assign(body, api.value());
             const next = await client.request('profiles.update', body);
             state.set({ profiles: state.get().profiles.map((x) => (x.id === next.id ? next : x)) });
@@ -208,6 +213,14 @@ export function profileEditor(ctx, p, { onSaved } = {}) {
         ...(api?.nodes(fld, group) ?? []),
         isClaude ? fld(t('settings.profile.env'), env, t('settings.profile.envHint')) : null,
         fld(t('settings.profile.dirs'), dirs, t('settings.profile.dirsHint'), !isClaude),
+        daybreak
+          ? fld(
+              t('settings.profile.daybreak'),
+              h('label', { class: 'ez-check' }, daybreak, t('settings.profile.daybreakOn')),
+              t('settings.profile.daybreakHint'),
+              true,
+            )
+          : null,
         isClaude ? group(t('settings.profile.mcp'), mcp) : null,
         h('div', { 'data-part': 'profile-actions' }, msg),
       ].filter((n) => n !== null),

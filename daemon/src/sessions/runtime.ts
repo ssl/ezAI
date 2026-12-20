@@ -64,6 +64,8 @@ export interface TurnInput {
   history: SessionMessage[];
   /** How this session compacts its conversation (settings and the model's window); absent: the engine's own defaults. */
   compact?: CompactPolicy;
+  /** ChatGPT: ask for Daybreak on every turn whose model offers it. */
+  daybreak?: boolean;
   /** Resolved lazily: the clean env for the Claude Code process. */
   env: () => Promise<Record<string, string>>;
   /** When present the runtime may keep its process alive between turns (background tasks); absent means one-shot. */

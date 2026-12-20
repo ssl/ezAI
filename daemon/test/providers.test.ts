@@ -101,6 +101,59 @@ test('chatgpt: allowing for the session is kept by ezAI, Codex gets a one-off an
   }
 });
 
+test('chatgpt: Daybreak follows the account, a session can switch it, and a turn asks for it only on a model that offers it', async () => {
+  const td = await startTestDaemon();
+  const c = await connect(td);
+  try {
+    const p = await signedIn(c, 'chatgpt', 'My Codex');
+    assert.equal(p.daybreak, false);
+    const models = await c.request('profiles.models', { id: p.id });
+    assert.deepEqual(
+      models.map((m) => [m.id, !!m.daybreak]),
+      [
+        ['gpt-test', true],
+        ['gpt-test-mini', false],
+      ],
+    );
+    const daybreak = async (sid: string, prompt = '[daybreak]') => {
+      await c.request('sessions.send', { id: sid, prompt });
+      await done(td, sid);
+      return JSON.parse(must(textOf((await c.request('sessions.get', { id: sid })).messages).at(-1)));
+    };
+
+    // off: Codex starts as before, without the experimental API, and decides the program itself
+    const s = await c.request('sessions.create', { kind: 'code', profileId: p.id, prompt: 'hello' });
+    assert.equal(s.daybreak, null);
+    await done(td, s.id);
+    assert.deepEqual(await daybreak(s.id), { experimental: false, program: null });
+
+    // on for the account: a session that says nothing follows it, also on the model Codex picks
+    assert.equal((await c.request('profiles.update', { id: p.id, daybreak: true })).daybreak, true);
+    assert.deepEqual(await daybreak(s.id), { experimental: true, program: 'daybreakBlue' });
+    await c.request('sessions.update', { id: s.id, model: 'gpt-test-mini' });
+    assert.deepEqual(await daybreak(s.id), { experimental: true, program: null });
+    await c.request('sessions.update', { id: s.id, model: 'gpt-test' });
+    assert.deepEqual(await daybreak(s.id), { experimental: true, program: 'daybreakBlue' });
+
+    // the session's own switch wins over the account, both ways
+    assert.equal((await c.request('sessions.update', { id: s.id, daybreak: false })).daybreak, false);
+    assert.deepEqual(await daybreak(s.id), { experimental: false, program: null });
+    await c.request('profiles.update', { id: p.id, daybreak: false });
+    await c.request('sessions.update', { id: s.id, daybreak: true });
+    assert.deepEqual(await daybreak(s.id), { experimental: true, program: 'daybreakBlue' });
+
+    // only ChatGPT has Daybreak
+    const goo = await signedIn(c, 'google', 'Goo');
+    await assert.rejects(c.request('profiles.update', { id: goo.id, daybreak: true }), /only for ChatGPT/);
+    const g = await c.request('sessions.create', { kind: 'code', profileId: goo.id, prompt: 'hello' });
+    await done(td, g.id);
+    await assert.rejects(c.request('sessions.update', { id: g.id, daybreak: true }), /only for sessions on a ChatGPT account/);
+  } finally {
+    c.close();
+    await td.stop();
+  }
+});
+
 test('a conversation moves from Claude to ChatGPT and on to Google with its history', async () => {
   const td = await startTestDaemon((cfg) => {
     cfg.profiles.push({ id: 'cl', label: 'Claude', type: 'claude', color: 1, secretRef: 'keychain:ezai/cl' });

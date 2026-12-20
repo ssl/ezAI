@@ -143,6 +143,7 @@ interface ProfileUpdate {
   models?: string[];
   images?: boolean | null;
   thinking?: boolean;
+  daybreak?: boolean;
 }
 
 const BASE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'TZ'];
@@ -444,6 +445,7 @@ export async function toPublic(app: App, p: ProfileConfig): Promise<Profile> {
     images: kinds.chat.images || kinds.code.images,
     kinds,
     ...(p.type === 'api' ? { api: { ...apiSettingsOf(p), keyStored: await hasToken(app, p) } } : {}),
+    ...(p.type === 'chatgpt' ? { daybreak: !!p.daybreak } : {}),
     hasSecret:
       p.type === 'ollama'
         ? true
@@ -529,6 +531,7 @@ export const profilesModule: Module = {
         models: MODELS_SCHEMA,
         images: { anyOf: [S.bool(), { type: 'null' }], optional: true },
         thinking: S.optBool(),
+        daybreak: S.optBool(),
       }),
       audit: (p: { id: string }) => `update profile ${p.id}`,
       handler: async (p: ProfileUpdate) => {
@@ -541,6 +544,7 @@ export const profilesModule: Module = {
         // a running code session would come back to an engine that cannot read its conversation
         if (next?.engine && app.services.sessions?.runningOn(p.id))
           throw new ProtoErr('conflict', 'a session is running on this account; stop it before its code engine changes');
+        if (p.daybreak !== undefined && cur.type !== 'chatgpt') throw new ProtoErr('bad_request', 'daybreak is only for ChatGPT accounts');
         let env: Record<string, string> | undefined;
         if (p.env !== undefined) {
           if (cur.type !== 'claude') throw new ProtoErr('bad_request', 'env is only for claude profiles');
@@ -565,6 +569,8 @@ export const profilesModule: Module = {
         }
         if (p.label !== undefined) cur.label = p.label;
         if (p.color !== undefined) cur.color = p.color;
+        if (p.daybreak) cur.daybreak = true;
+        else if (p.daybreak === false) delete cur.daybreak;
         saveConfig(app.config);
         mcpCache.delete(p.id);
         modelCache.delete(p.id);

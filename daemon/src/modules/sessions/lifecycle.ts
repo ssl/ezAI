@@ -151,6 +151,7 @@ function startTurn(
         additionalDirectories: profile.additionalDirectories ?? [],
         history: filesAsText(store.messages(id), cur.kind),
         compact: compactPolicy(ctx, cur),
+        ...(profile.type === 'chatgpt' && (cur.daybreak ?? profile.daybreak) ? { daybreak: true } : {}),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
         ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id) } : {}),

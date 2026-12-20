@@ -79,6 +79,8 @@ export class AgentRuntime implements Runtime {
       // the thread takes its compaction settings when it starts or resumes; a window the engine reported after the first turn
       // waits for the next process, or every session would start twice
       input.compact ? [input.compact.auto, input.compact.percent] : null,
+      // Codex takes the experimental API that Daybreak needs only when it starts
+      input.daybreak ? 'daybreak' : null,
     ]);
     let slot = this.slots.get(input.sid);
     if (slot && (slot.key !== key || slot.conn.closed)) {

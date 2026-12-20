@@ -172,6 +172,7 @@ export interface Profile {
   /** What each session kind can do before a model is picked; `images` is kinds.chat.images || kinds.code.images. */
   kinds: Record<SessionKind, KindAvailability>;
   api?: ApiSettings; // type 'api' only
+  daybreak?: boolean; // type 'chatgpt' only: new sessions ask for Daybreak on the models that offer it
 }
 
 /** Result of `profiles.test`: `detail` says what answered (client version, signed-in account) when ok. */
@@ -205,6 +206,7 @@ export interface ModelOption {
   description?: string;
   contextWindow?: number;
   tools?: boolean; // as the provider reports it; absent = not reported
+  daybreak?: boolean; // ChatGPT: the account may ask for Daybreak on this model
   /** Absent: same as the profile's kinds. */
   kinds?: Record<SessionKind, KindAvailability>;
 }
@@ -281,6 +283,7 @@ export interface SessionInfo {
   browser: boolean; // side browser available to Claude: always true for code sessions
   computer?: boolean; // computer use switched on for this session; it acts only while computer use is on in settings
   autoCompact?: boolean | null; // compacts on its own near the end of the context window; null: as settings.autoCompact says
+  daybreak?: boolean | null; // ChatGPT: asks for Daybreak on a model that offers it; null: as the account's daybreak says
   context?: ContextFill | null; // context fill after the last turn
 }
 export interface ContextFill {
