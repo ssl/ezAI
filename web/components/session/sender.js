@@ -1,5 +1,6 @@
 // A sent message shows at once, is taken back when the daemon refuses it, and is queued when the engine is busy.
 import { takesImages } from '../../core/accounts-data.js';
+import { uploadAll } from '../../core/attachments.js';
 import { t } from '../../core/ui.js';
 
 /**
@@ -23,27 +24,34 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
    * Resolves to whether the composer may be emptied.
    * @param {string} text
    * @param {ImagePayload[]} [images]
+   * @param {Attachment[]} [files]
    */
-  async function send(text, images = []) {
+  async function send(text, images = [], files = []) {
     const session = data.session;
     if (!session) return false;
     // a queued message can outlive a switch to an account that refuses images
     if (images.length && !takesImages(data.profileOf(session.profileId), data.currentModel(), session.kind)) {
       images = [];
       fail(new Error(t('session.composer.imagesIgnored')));
-      if (!text) return true;
+      if (!text && !files.length) return true;
     }
     const raw = text;
     // a saved prompt goes out as its text, so every engine gets it; the app's own commands cannot be one
     const expanded = text.startsWith('/') ? data.expand(text) : null;
     if (expanded !== null) text = expanded;
-    else if (!images.length && text.startsWith('/') && runBuiltin(text)) return true;
+    else if (!images.length && !files.length && text.startsWith('/') && runBuiltin(text)) return true;
     const wasRunning = data.running();
-    const entry = transcript.addPending(text, images);
+    const entry = transcript.addPending(text, images, files);
     toBottom(true);
     if (!wasRunning) apply({ ...session, status: 'running' });
     try {
-      await client.request('sessions.send', { id, prompt: text, ...(images.length ? { images } : {}) });
+      files = await uploadAll(client, files);
+      await client.request('sessions.send', {
+        id,
+        prompt: text,
+        ...(images.length ? { images } : {}),
+        ...(files.length ? { attachments: files.map((a) => String(a.id)) } : {}),
+      });
       return true;
     } catch (e) {
       if (isDisposed()) return true;
@@ -52,7 +60,7 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
       if (wasRunning) {
         // the engine cannot take a message mid-turn
         if (code === 'conflict') {
-          queue.push(raw, images);
+          queue.push(raw, images, files);
           return true;
         }
         fail(e);
@@ -77,7 +85,7 @@ export function createSender({ client, id, data, transcript, queue, toBottom, re
       const next = queue.shift();
       if (!next) return;
       flushing = true;
-      const sent = await send(next.text, next.images);
+      const sent = await send(next.text, next.images, next.files);
       flushing = false;
       if (!sent && !isDisposed()) queue.unshift(next);
     },

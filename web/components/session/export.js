@@ -43,6 +43,7 @@ export function chatMarkdown(title, messages, assistant) {
     for (const part of message.parts) {
       if (part.type === 'text') lines.push(part.text, '');
       else if (part.type === 'image') lines.push(`[${t('session.image')}]`, '');
+      else if (part.type === 'file') lines.push(`[${part.name}]`, '');
       else if (part.type === 'tool_use')
         lines.push(`> **${part.name}** ${codeSpan(toolPreview(part.name, part.input).split('\n')[0] ?? '')}`, '');
     }

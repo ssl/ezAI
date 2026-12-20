@@ -1,4 +1,5 @@
 import { hasEffort, kindsFor, takesImages, usable, watchLimits } from '../core/accounts-data.js';
+import { uploadAll } from '../core/attachments.js';
 import { EFFORTS, MODES } from '../core/constants.js';
 import { readMessageDraft, writeMessageDraft } from '../core/drafts.js';
 import { errText } from '../core/errors.js';
@@ -190,7 +191,7 @@ export function newSessionView(_params, outlet, ctx) {
   let custom = [];
   let customKey = '';
   const syncSubmit = () => {
-    submit.disabled = busy || (!prompt.value.trim() && !extras.hasImages());
+    submit.disabled = busy || (!prompt.value.trim() && !extras.hasAttachments());
   };
   /** @type {ReturnType<typeof attachInputExtras>} */
   let extras;
@@ -237,7 +238,7 @@ export function newSessionView(_params, outlet, ctx) {
     cwdBtn.hidden = kind === 'chat';
     modeSel.hidden = kind === 'chat';
     effortSel.hidden = kind === 'chat' || !hasEffort(p);
-    extras?.repaintImages();
+    extras?.repaint();
     loadCommands();
     syncSubmit();
   }
@@ -326,7 +327,7 @@ export function newSessionView(_params, outlet, ctx) {
     const typed = prompt.value.trim();
     // a saved prompt's /name goes out as its text, so every engine gets it
     const text = expandPrompt(typed, promptsFor(state.get().prompts, p.id)) ?? typed;
-    if (!text && !extras.hasImages()) {
+    if (!text && !extras.hasAttachments()) {
       err.textContent = t('newSession.promptRequired');
       prompt.focus();
       return;
@@ -335,31 +336,32 @@ export function newSessionView(_params, outlet, ctx) {
     const effort = /** @type {Effort} */ (effortSel.value);
     busy = true;
     syncSubmit();
-    const sent = extras.takeImages();
-    const images = extras.payload(sent);
+    const sent = extras.take();
+    const images = extras.payload(sent.images);
     const dir = cwd.value.trim();
-    const body = {
-      kind,
-      profileId: p.id,
-      prompt: text,
-      ...(images.length ? { images } : {}),
-      ...(modelValue ? { model: modelValue } : {}),
-      ...(kind === 'code' ? { permissionMode, ...(hasEffort(p) ? { effort } : {}), ...(dir ? { cwd: dir } : {}) } : {}),
-    };
     try {
-      const s = await client.request('sessions.create', body);
+      const files = await uploadAll(client, extras.usable(sent.files));
+      const s = await client.request('sessions.create', {
+        kind,
+        profileId: p.id,
+        prompt: text,
+        ...(images.length ? { images } : {}),
+        ...(files.length ? { attachments: files.map((a) => String(a.id)) } : {}),
+        ...(modelValue ? { model: modelValue } : {}),
+        ...(kind === 'code' ? { permissionMode, ...(hasEffort(p) ? { effort } : {}), ...(dir ? { cwd: dir } : {}) } : {}),
+      });
       await saveLast(store, {
         profileId: p.id,
         kind: wanted,
         ...(modelValue ? { model: modelValue } : {}),
         ...(kind === 'code' ? { cwd: cwd.value.trim(), mode: permissionMode, effort } : {}),
       });
-      extras.release(sent);
+      extras.release(sent.images);
       writeMessageDraft('new', '');
       navigate(`/s/${encodeURIComponent(s.id)}`);
     } catch (ex) {
       showError(ex);
-      extras.restoreImages(sent);
+      extras.restore(sent);
       busy = false;
       syncSubmit();
     }
@@ -399,6 +401,7 @@ export function newSessionView(_params, outlet, ctx) {
     thumbs,
     suggest,
     takesImages: () => takesImages(profile(), modelOption(), kind),
+    kind: () => kind,
     getCommands: () =>
       withPrompts(
         kind === 'code' && profile()?.type === 'claude'

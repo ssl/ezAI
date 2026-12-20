@@ -1,7 +1,7 @@
 // Messages typed while a turn runs wait here and go out when the turn ends.
 import { h, t } from '../../core/ui.js';
 
-/** @typedef {{ text: string, images: ImagePayload[] }} QueuedMessage */
+/** @typedef {{ text: string, images: ImagePayload[], files: Attachment[] }} QueuedMessage */
 
 /** @param {{ onEmptied?: () => void }} [options] `onEmptied` takes the focus when the last message was deleted with it */
 export function createSendQueue({ onEmptied } = {}) {
@@ -23,7 +23,7 @@ export function createSendQueue({ onEmptied } = {}) {
     el.hidden = !items.length;
     el.replaceChildren(
       ...items.map((item) => {
-        const text = item.text || t('session.image');
+        const text = item.text || (item.images.length ? t('session.image') : item.files.map((a) => a.name).join(', '));
         return h(
           'div',
           { 'data-part': 'queue-item' },
@@ -53,9 +53,10 @@ export function createSendQueue({ onEmptied } = {}) {
     /**
      * @param {string} text
      * @param {ImagePayload[]} images
+     * @param {Attachment[]} files
      */
-    push(text, images) {
-      items.push({ text, images });
+    push(text, images, files) {
+      items.push({ text, images, files });
       render();
     },
     /** @param {QueuedMessage} item */

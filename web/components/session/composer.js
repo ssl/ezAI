@@ -10,7 +10,7 @@ const STOP_AFTER_SEND_MS = 1_000;
 
 /**
  * @typedef {object} ComposerOptions
- * @property {(text: string, images: ImagePayload[]) => boolean | void | Promise<boolean | void>} onSend false puts the text and images back in the field
+ * @property {(text: string, images: ImagePayload[], files: Attachment[]) => boolean | void | Promise<boolean | void>} onSend false puts the text, images and files back in the field
  * @property {() => void} onStop
  * @property {(anchor: HTMLButtonElement) => void} onModel
  * @property {(anchor: HTMLButtonElement) => void} onMode
@@ -165,6 +165,7 @@ export function createComposer({
     getCommands,
     searchFiles,
     takesImages: () => takesImages(account, modelOption, kind),
+    kind: () => kind,
     onChange: () => {
       autosize();
       refreshSend();
@@ -176,11 +177,11 @@ export function createComposer({
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
   };
   const refreshSend = () => {
-    const stop = running && !ta.value.trim() && !extras.hasImages();
+    const stop = running && !ta.value.trim() && !extras.hasAttachments();
     sendBtn.replaceChildren(icon(stop ? 'stop' : 'arrowUp'));
     sendBtn.setAttribute('aria-label', stop ? t('session.composer.stop') : t('session.composer.send'));
     sendBtn.dataset.mode = stop ? 'stop' : 'send';
-    sendBtn.disabled = !running && !ta.value.trim() && !extras.hasImages();
+    sendBtn.disabled = !running && !ta.value.trim() && !extras.hasAttachments();
   };
   /**
    * Text that did not go out comes back in front of what was typed meanwhile.
@@ -194,21 +195,21 @@ export function createComposer({
   };
   const submit = async () => {
     const text = ta.value.trim();
-    if (!text && !extras.hasImages()) return;
+    if (!text && !extras.hasAttachments()) return;
     sentAt = Date.now();
-    const sent = extras.takeImages();
+    const sent = extras.take();
     if (text) pushPromptHistory(text);
     hpos = -1;
     ta.value = '';
     if (draftKey) writeMessageDraft(draftKey, '');
     autosize();
     refreshSend();
-    const ok = await onSend(text, extras.payload(sent));
+    const ok = await onSend(text, extras.payload(sent.images), extras.usable(sent.files));
     if (ok === false) {
       putBack(text);
-      extras.restoreImages(sent);
+      extras.restore(sent);
       refreshSend();
-    } else extras.release(sent);
+    } else extras.release(sent.images);
   };
   ta.addEventListener('input', () => {
     if (draftKey) writeMessageDraft(draftKey, ta.value);
@@ -254,7 +255,7 @@ export function createComposer({
     }
   });
   sendBtn.addEventListener('click', () => {
-    if (!running || ta.value.trim() || extras.hasImages()) return void submit();
+    if (!running || ta.value.trim() || extras.hasAttachments()) return void submit();
     // the button turns into Stop under the finger once a message is sent: a second tap right after is not a stop
     if (Date.now() - sentAt >= STOP_AFTER_SEND_MS) onStop();
   });
@@ -275,7 +276,7 @@ export function createComposer({
      */
     restore(text, images) {
       putBack(text);
-      extras.restoreImages(images.map((im) => ({ ...im, url: imageSrc(im) })));
+      extras.restore({ images: images.map((im) => ({ ...im, url: imageSrc(im) })), files: [] });
       refreshSend();
       ta.focus();
     },
@@ -286,7 +287,7 @@ export function createComposer({
         account = profile ?? null;
         modelOption = model;
         kind = session.kind;
-        extras.repaintImages();
+        extras.repaint();
       }
       refreshSend();
       setLive(session.status === 'running' || session.status === 'waiting_approval' ? session.status : '');

@@ -1179,6 +1179,67 @@
   background: var(--ez-accent-solid);
   color: var(--ez-accent-fg);
 }
+[data-part="composer-attachment"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  height: 56px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--ez-radius-lg);
+  box-shadow: 0 0 0 1px var(--ez-border-strong);
+  font-size: var(--ez-fs);
+}
+[data-part="composer-attachment"][data-refused="true"] {
+  box-shadow: 0 0 0 1px var(--ez-warning);
+  color: var(--ez-text-muted);
+}
+[data-part="composer-attachment-name"],
+[data-part="message-file-name"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-part="composer-attachment-size"],
+[data-part="message-file-size"] {
+  flex: none;
+  color: var(--ez-text-muted);
+}
+[data-part="composer-attachment"] button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ez-pop);
+  color: var(--ez-text);
+  font-size: var(--ez-fs);
+  line-height: 20px;
+  cursor: pointer;
+}
+[data-part="composer-attachment"] button:hover {
+  background: var(--ez-accent-solid);
+  color: var(--ez-accent-fg);
+}
+[data-part="message-files"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+[data-part="message-file"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: var(--ez-radius-lg);
+  box-shadow: 0 0 0 1px var(--ez-border);
+  font-size: var(--ez-fs);
+  white-space: nowrap;
+}
 [data-part="message-images"] {
   display: flex;
   flex-wrap: wrap;

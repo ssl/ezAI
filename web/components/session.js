@@ -85,7 +85,7 @@ export function sessionView(params, outlet, ctx) {
   const tasks = createTasksBar({ stop: (taskId) => client.request('sessions.stopTask', { id, taskId }), onError: fail });
   // the parts below call each other, so they meet through these functions
   const composer = createComposer({
-    onSend: (text, images) => sender.send(text, images),
+    onSend: (text, images, files) => sender.send(text, images, files),
     onStop: () => sender.interrupt(),
     onModel: (anchor) => settings.modelMenu(anchor),
     onMode: (anchor) => settings.modeMenu(anchor),

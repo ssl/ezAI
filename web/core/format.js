@@ -63,6 +63,22 @@ export function fmtBytes(n) {
   return `${fmtNumber(shown(n), { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${UNITS[i]}`;
 }
 
+export const KIB = 1024;
+export const MIB = KIB * KIB;
+
+/**
+ * A size limit in the largest unit that keeps it whole: '25 MB', '100 KB'.
+ * @param {number} n
+ */
+export function fmtLimit(n) {
+  let i = 0;
+  while (n >= 1024 && n % 1024 === 0 && i < UNITS.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${fmtNumber(n)} ${UNITS[i]}`;
+}
+
 /**
  * A download the way ollama.com writes it, in 1000-based units; a range when the tag has a bigger build ('6.6–9.5 GB').
  * @param {number} size

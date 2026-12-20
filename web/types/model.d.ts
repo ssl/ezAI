@@ -279,3 +279,5 @@ interface Sheet {
 
 /** The payload for the daemon plus an object URL for the preview. */
 type PastedImage = ImagePayload & { url: string };
+/** A file other than a picture, sent along with a message: `id` once uploaded, `text` when a chat can take it. */
+type Attachment = { name: string; size: number; mediaType: string; text: boolean; file?: File; id?: string };

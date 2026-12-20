@@ -1,6 +1,6 @@
-import { fmtNumber } from '../../core/format.js';
+import { fmtBytes, fmtNumber } from '../../core/format.js';
 import { imageSrc, loadWhenNear, openLightbox } from '../../core/images.js';
-import { h, t } from '../../core/ui.js';
+import { h, icon, t } from '../../core/ui.js';
 import { renderMarkdown } from './markdown.js';
 
 /**
@@ -29,22 +29,53 @@ export function imageEl(im) {
 }
 
 /**
+ * The files sent along with a message.
+ * @param {Array<{ name: string, size: number, path?: string }>} files
+ */
+function filesEl(files) {
+  return h(
+    'div',
+    { 'data-part': 'message-files' },
+    files.map((f) =>
+      h(
+        'span',
+        { 'data-part': 'message-file', title: f.path ?? f.name },
+        icon('file'),
+        h('span', { 'data-part': 'message-file-name' }, f.name),
+        h('span', { 'data-part': 'message-file-size' }, fmtBytes(f.size)),
+      ),
+    ),
+  );
+}
+
+/**
+ * The text of a user message with what was sent along.
+ * @param {string} text
+ * @param {ImagePayload[]} images
+ * @param {Array<{ name: string, size: number, path?: string }>} files
+ */
+const userContent = (text, images, files) =>
+  h(
+    'div',
+    { 'data-part': 'message-user' },
+    images.length ? h('div', { 'data-part': 'message-images' }, images.map(imageEl)) : null,
+    files.length ? filesEl(files) : null,
+    text || null,
+  );
+
+/**
  * `pending` while the daemon has not confirmed the message.
  * @param {string} text
  * @param {boolean} [pending]
  * @param {ImagePayload[]} [images]
+ * @param {Attachment[]} [files]
  * @returns {HTMLDivElement}
  */
-export function userBubble(text, pending = false, images = []) {
+export function userBubble(text, pending = false, images = [], files = []) {
   return h(
     'div',
     { 'data-part': 'message', 'data-role': 'user', 'data-pending': pending ? 'true' : null },
-    h(
-      'div',
-      { 'data-part': 'message-user' },
-      images.length ? h('div', { 'data-part': 'message-images' }, images.map(imageEl)) : null,
-      text || null,
-    ),
+    userContent(text, images, files),
   );
 }
 
@@ -232,14 +263,13 @@ export function renderMessageNodes(msg, { toolUse, toolResult, subPart }) {
     return bubble;
   };
   const userImages = msg.role === 'user' ? (msg.parts ?? []).filter((p) => p.type === 'image') : [];
-  if (userImages.length) {
+  const userFiles = msg.role === 'user' ? (msg.parts ?? []).filter((p) => p.type === 'file') : [];
+  if (userImages.length || userFiles.length) {
     const txt = (msg.parts ?? [])
       .filter((p) => p.type === 'text')
       .map((p) => p.text)
       .join('\n');
-    nodes.push(
-      h('div', { 'data-part': 'message-user' }, h('div', { 'data-part': 'message-images' }, userImages.map(imageEl)), txt || null),
-    );
+    nodes.push(userContent(txt, userImages, userFiles));
     return nodes;
   }
   for (const p of msg.parts ?? []) {

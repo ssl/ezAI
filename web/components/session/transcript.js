@@ -340,10 +340,11 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
      * Returns the entry to pass to `dropPending` when sending fails.
      * @param {string} text
      * @param {ImagePayload[]} [images]
+     * @param {Attachment[]} [files]
      * @returns {PendingMessage}
      */
-    addPending(text, images) {
-      const entry = { text, el: append(userBubble(text, true, images)) };
+    addPending(text, images, files) {
+      const entry = { text, el: append(userBubble(text, true, images, files)) };
       pending.push(entry);
       return entry;
     },

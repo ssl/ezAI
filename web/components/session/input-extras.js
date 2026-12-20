@@ -1,29 +1,34 @@
-// Pasted and dropped images and the "/" and "@" suggestion popup, shared by both composers.
+// Pasted, dropped and picked images and files, and the "/" and "@" suggestion popup, shared by both composers.
 
+import { INLINE_MAX, MAX_FILE, MAX_FILES, MAX_TOTAL, takesFile, toAttachment } from '../../core/attachments.js';
+import { fmtBytes, fmtLimit } from '../../core/format.js';
 import { fileToImage, isImageFile, MAX_IMAGES } from '../../core/images.js';
-import { h, t } from '../../core/ui.js';
+import { h, icon, t } from '../../core/ui.js';
 
 /** `prompt`: a saved prompt, `shadows`: it takes the place of a command of that name. @typedef {{ name: string, description: string, prompt?: boolean, shadows?: boolean }} SlashCommand */
 /**
  * @typedef {object} InputExtrasOptions
  * @property {HTMLTextAreaElement} ta
  * @property {HTMLElement} box element that accepts drops
- * @property {HTMLElement} thumbs container for the image previews
+ * @property {HTMLElement} thumbs container for the image previews and the files
  * @property {HTMLElement} suggest container for the suggestions
  * @property {() => SlashCommand[]} [getCommands]
  * @property {(q: string) => Promise<string[]>} [searchFiles]
  * @property {() => void} [onChange] runs after text or images changed
  * @property {() => boolean} [takesImages] false while the account refuses images: the field warns and they are left out
+ * @property {() => SessionKind} [kind] a chat takes small text files only: the field warns and leaves out the others
  */
+/** @typedef {{ images: PastedImage[], files: Attachment[] }} Attached */
 /**
  * @typedef {object} InputExtras
  * @property {() => void} pickFiles opens the file dialog
- * @property {() => boolean} hasImages whether a message sent now would carry images
- * @property {() => void} repaintImages call when the answer of `takesImages` may have changed
- * @property {() => PastedImage[]} takeImages empties the field and returns its images
- * @property {(list: PastedImage[]) => void} restoreImages puts them back after a failed send, in front of the ones added meanwhile
+ * @property {() => boolean} hasAttachments whether a message sent now would carry images or files
+ * @property {() => void} repaint call when the answer of `takesImages` or `kind` may have changed
+ * @property {() => Attached} take empties the field and returns its images and files
+ * @property {(list: Attached) => void} restore puts them back after a failed send, in front of the ones added meanwhile
  * @property {(list: PastedImage[]) => void} release frees the preview URLs of sent images
  * @property {(list: PastedImage[]) => ImagePayload[]} payload what the daemon gets: nothing while the account refuses images
+ * @property {(list: Attachment[]) => Attachment[]} usable the files the session can take
  */
 /**
  * `replace` is how many typed characters before the caret a file row replaces.
@@ -45,13 +50,23 @@ export function attachInputExtras({
   searchFiles = async () => [],
   onChange = () => {},
   takesImages = () => true,
+  kind = () => 'code',
 }) {
   /** @type {PastedImage[]} */
   let images = [];
-  /** Why images of the last paste, drop or pick were left out; empty when all were added. */
+  /** @type {Attachment[]} */
+  let files = [];
+  /** Why files of the last paste, drop or pick were left out; empty when all were added. */
   let skipped = '';
+  const removed = () => {
+    skipped = '';
+    renderThumbs();
+    onChange();
+    ta.focus();
+  };
   const renderThumbs = () => {
-    thumbs.hidden = !images.length && !skipped;
+    thumbs.hidden = !images.length && !files.length && !skipped;
+    const refused = files.filter((a) => !takesFile(a, kind()));
     thumbs.replaceChildren(
       ...images.map((im) =>
         h(
@@ -64,12 +79,30 @@ export function attachInputExtras({
               type: 'button',
               'aria-label': t('common.delete'),
               onclick: () => {
-                skipped = '';
                 images = images.filter((x) => x !== im);
                 URL.revokeObjectURL(im.url);
-                renderThumbs();
-                onChange();
-                ta.focus();
+                removed();
+              },
+            },
+            '×',
+          ),
+        ),
+      ),
+      ...files.map((a) =>
+        h(
+          'div',
+          { 'data-part': 'composer-attachment', 'data-refused': refused.includes(a) ? 'true' : null, title: a.name },
+          icon('file'),
+          h('span', { 'data-part': 'composer-attachment-name' }, a.name),
+          h('span', { 'data-part': 'composer-attachment-size' }, fmtBytes(a.size)),
+          h(
+            'button',
+            {
+              type: 'button',
+              'aria-label': `${t('common.delete')}: ${a.name}`,
+              onclick: () => {
+                files = files.filter((x) => x !== a);
+                removed();
               },
             },
             '×',
@@ -79,28 +112,57 @@ export function attachInputExtras({
       ...(images.length && !takesImages()
         ? [h('p', { 'data-part': 'composer-images-warning', role: 'status' }, t('session.composer.imagesIgnored'))]
         : []),
+      ...(refused.length
+        ? [
+            h(
+              'p',
+              { 'data-part': 'composer-images-warning', role: 'status' },
+              t('session.composer.filesIgnored', { max: fmtLimit(INLINE_MAX), names: refused.map((a) => a.name).join(', ') }),
+            ),
+          ]
+        : []),
       ...(skipped ? [h('p', { 'data-part': 'composer-images-warning', role: 'alert' }, skipped)] : []),
     );
   };
-  /** @param {File[]} files */
-  async function addFiles(files) {
+  /** @param {File[]} list */
+  async function addFiles(list) {
     /** @type {string[]} */
     const failed = [];
-    let tooMany = false;
-    for (const f of files.filter(isImageFile)) {
-      if (images.length >= MAX_IMAGES) {
-        tooMany = true;
-        break;
+    /** @type {string[]} */
+    const large = [];
+    /** @type {string[]} */
+    const over = [];
+    let tooMany = false,
+      tooManyFiles = false;
+    for (const f of list) {
+      if (isImageFile(f)) {
+        if (images.length >= MAX_IMAGES) {
+          tooMany = true;
+          continue;
+        }
+        try {
+          images.push(await fileToImage(f));
+        } catch {
+          failed.push(f.name);
+        }
+        continue;
       }
-      try {
-        images.push(await fileToImage(f));
-      } catch {
-        failed.push(f.name);
-      }
+      if (f.size > MAX_FILE) large.push(f.name);
+      else if (files.length >= MAX_FILES) tooManyFiles = true;
+      else if (files.reduce((n, a) => n + a.size, f.size) > MAX_TOTAL) over.push(f.name);
+      else
+        try {
+          files.push(await toAttachment(f));
+        } catch {
+          failed.push(f.name);
+        }
     }
     skipped = [
       failed.length ? t('session.composer.imagesSkipped', { names: failed.join(', ') }) : '',
       tooMany ? t('session.composer.imagesMax', { max: MAX_IMAGES }) : '',
+      large.length ? t('session.composer.filesTooLarge', { max: fmtLimit(MAX_FILE), names: large.join(', ') }) : '',
+      tooManyFiles ? t('session.composer.filesMax', { max: MAX_FILES }) : '',
+      over.length ? t('session.composer.filesTotal', { max: fmtLimit(MAX_TOTAL), names: over.join(', ') }) : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -109,10 +171,10 @@ export function attachInputExtras({
     ta.focus();
   }
   ta.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.files ?? [])].filter(isImageFile);
-    if (!files.length) return;
+    const list = [...(e.clipboardData?.files ?? [])];
+    if (!list.length) return;
     e.preventDefault();
-    addFiles(files);
+    addFiles(list);
   });
   box.addEventListener('dragover', (e) => {
     if ([...(e.dataTransfer?.types ?? [])].includes('Files')) {
@@ -125,10 +187,10 @@ export function attachInputExtras({
   });
   box.addEventListener('drop', (e) => {
     delete box.dataset.drop;
-    const files = [...(e.dataTransfer?.files ?? [])].filter(isImageFile);
-    if (!files.length) return;
+    const list = [...(e.dataTransfer?.files ?? [])];
+    if (!list.length) return;
     e.preventDefault();
-    addFiles(files);
+    addFiles(list);
   });
 
   // "/" commands at the start of the text, "@" files anywhere
@@ -249,33 +311,34 @@ export function attachInputExtras({
 
   const fileInput = h('input', {
     type: 'file',
-    accept: 'image/*',
     multiple: true,
     hidden: true,
     tabindex: '-1',
     'aria-hidden': 'true',
     'data-part': 'composer-file',
     onchange: (e) => {
-      const files = [...(e.currentTarget.files ?? [])];
+      const list = [...(e.currentTarget.files ?? [])];
       e.currentTarget.value = '';
-      if (files.length) addFiles(files);
+      if (list.length) addFiles(list);
     },
   });
   box.append(fileInput);
 
   return {
     pickFiles: () => fileInput.click(),
-    hasImages: () => images.length > 0 && takesImages(),
-    repaintImages: renderThumbs,
-    takeImages: () => {
-      const x = images;
+    hasAttachments: () => (images.length > 0 && takesImages()) || files.some((a) => takesFile(a, kind())),
+    repaint: renderThumbs,
+    take: () => {
+      const x = { images, files };
       images = [];
+      files = [];
       skipped = '';
       renderThumbs();
       return x;
     },
-    restoreImages: (list) => {
-      images = [...list, ...images].slice(0, MAX_IMAGES);
+    restore: (list) => {
+      images = [...list.images, ...images].slice(0, MAX_IMAGES);
+      files = [...list.files, ...files].slice(0, MAX_FILES);
       renderThumbs();
     },
     release: (list) => {
@@ -283,5 +346,6 @@ export function attachInputExtras({
     },
     // the daemon answers bad_request to images for an account that cannot take them
     payload: (list) => (takesImages() ? list.map(({ mediaType, data }) => ({ mediaType, data })) : []),
+    usable: (list) => list.filter((a) => takesFile(a, kind())),
   };
 }
