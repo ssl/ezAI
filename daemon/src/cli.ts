@@ -117,10 +117,53 @@ async function runDaemon(args: string[]): Promise<undefined> {
   return undefined;
 }
 
+/** `ezai start` with its supervisor, in a process of its own that outlives this terminal; returns once the daemon answers. */
+async function startInBackground(args: string[]): Promise<number> {
+  const port = portFlag(args);
+  const home = ezaiHome();
+  const { AlreadyRunningError, instanceLockHolder } = await import('./lib/instance-lock.ts');
+  const holder = instanceLockHolder(home);
+  if (holder) throw new AlreadyRunningError(home, holder.pid);
+  const { closeSync, mkdirSync, openSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const logs = join(home, 'logs');
+  mkdirSync(logs, { recursive: true, mode: 0o700 });
+  const out = openSync(join(logs, 'daemon.log'), 'a', 0o600);
+  const err = openSync(join(logs, 'daemon.err.log'), 'a', 0o600);
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), 'start', ...args], {
+    detached: true,
+    stdio: ['ignore', out, err],
+  });
+  closeSync(out);
+  closeSync(err);
+  let exited = false;
+  child.on('exit', () => {
+    exited = true;
+  });
+  child.unref();
+  const url = localUrl({ ...loadConfig(), ...(port ? { port } : {}) });
+  for (let i = 0; i < 600 && !exited; i++) {
+    const ok = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(1000) })
+      .then((r) => r.ok)
+      .catch(() => false);
+    if (ok) {
+      console.log(`ezAI is running in the background on ${url}`);
+      if (process.stdout.isTTY) console.log(`Open: ${url}/#token=${mainToken()}`);
+      console.log('Stop it with `ezai stop`.');
+      return 0;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  console.error(`ezAI did not start: see ${join(logs, 'daemon.err.log')}`);
+  return 1;
+}
+
 export const COMMANDS: Record<string, Command> = {
-  /** `--foreground` runs the daemon in this process, without the supervisor that restarts it. */
+  /** `--foreground` runs the daemon in this process, without the supervisor that restarts it; `--background` starts it detached. */
   async start(args) {
     if (args.includes('--foreground')) return runDaemon(args);
+    if (args.includes('--background')) return startInBackground(args.filter((a) => a !== '--background'));
     portFlag(args); // refuse a bad --port here, not once per restart
     // checked here as well as in the daemon: a supervisor next to a live daemon would settle an update that is not its own
     const { AlreadyRunningError, instanceLockHolder } = await import('./lib/instance-lock.ts');
@@ -260,7 +303,8 @@ export const COMMANDS: Record<string, Command> = {
 
 const USAGE = `usage: ezai [command]
 
-  start [--port N] [--foreground]        run the daemon (the default)
+  start [--port N] [--foreground | --background]
+                                         run the daemon (the default); --background returns once it runs
   stop                                   stop the daemon and end its sessions
   status                                 say whether the daemon runs
   open                                   open the app in the default browser

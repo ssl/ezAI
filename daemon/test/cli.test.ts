@@ -295,6 +295,30 @@ test('preflight starts this code on a throwaway home and reports ok', { timeout:
   assert.ok(!existsSync(join(home, 'ezai.db')));
 });
 
+test('start --background returns once the daemon answers, leaves it running, and ezai stop ends it', { timeout: 60_000 }, async () => {
+  const port = await freePort();
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ port, ollamaUrl: 'http://127.0.0.1:1', profiles: [] }));
+  const started = await cli(['start', '--background']);
+  try {
+    assert.equal(started.code, 0, started.err);
+    assert.match(started.out, new RegExp(`running in the background on http://127\\.0\\.0\\.1:${port}`));
+    // the command has ended; the daemon has not
+    const health = await fetch(`http://127.0.0.1:${port}/healthz`).then((x) => x.json());
+    assert.equal(health.ok, true);
+    const lock = JSON.parse(readFileSync(join(home, 'daemon.lock'), 'utf8'));
+    assert.equal(typeof lock.supervisor, 'number');
+    const again = await cli(['start', '--background']);
+    assert.equal(again.code, 1);
+    assert.match(again.err, /already running/);
+    assert.match(readFileSync(join(home, 'logs', 'daemon.log'), 'utf8'), /ezAI is running on/);
+  } finally {
+    const stopped = await cli(['stop']);
+    assert.equal(stopped.code, 0, stopped.err);
+  }
+  assert.equal(existsSync(join(home, 'daemon.lock')), false);
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/healthz`));
+});
+
 test('start runs the daemon under the supervisor and SIGTERM stops both', { timeout: 60_000 }, async () => {
   const probe = createServer();
   const port: number = await new Promise((res) => probe.listen(0, '127.0.0.1', () => res(portOf(probe))));
