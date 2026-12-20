@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
-import { forgetDesktopOpened, openDesktopAtLogin } from '../src/lib/desktop.ts';
+import { forgetDesktopOpened, openDesktopAtLogin, staleAppPids } from '../src/lib/desktop.ts';
 import { PACKAGE_ROOT } from '../src/lib/package.ts';
 import { LABEL, type Launchctl, plistPath, runningAs, setAtLogin, startupManager, startupState, unitPath } from '../src/lib/startup.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
@@ -111,6 +111,23 @@ test('launchd: on writes the plist without loading it; off as the service remove
     ['bootout'],
   );
   await assert.rejects(setAtLogin(true, null, {}), /not available/);
+});
+
+test("staleAppPids: only this user's copies of the app from before the current macOS session", () => {
+  const app = '/u/.ezai/ezAI.app/Contents/MacOS/ezAI';
+  const ps = (rows: string[]) => () => rows.join('\n');
+  const login = '74745   501 Sun Dec 20 03:30:30 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow console';
+  const rows = [
+    login,
+    ` 1182   501 Wed Dec 16 02:57:11 2026     ${app} /p/desktop/main.cjs`,
+    `85616   501 Sun Dec 20 16:19:00 2026     ${app} /p/desktop/main.cjs`,
+    ` 1190   502 Wed Dec 16 02:57:11 2026     ${app} /p/desktop/main.cjs`,
+    ` 1300   501 Wed Dec 16 02:57:11 2026     /Applications/Other.app/Contents/MacOS/Other`,
+  ];
+  assert.deepEqual(staleAppPids(app, 501, ps(rows)), [1182]);
+  // without a session to compare with, nothing is taken for stale
+  assert.deepEqual(staleAppPids(app, 501, ps(rows.slice(1))), []);
+  assert.deepEqual(staleAppPids(app, 501, ps([login.replace('03:30:30', 'xx'), rows[1] ?? ''])), []);
 });
 
 test('openDesktopAtLogin: only at login and when wanted, once until the marker is forgotten or older than the boot', () => {

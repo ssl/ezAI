@@ -1,5 +1,5 @@
 // Starting the desktop app: `ezai desktop`, and once per login when ezAI itself started at login and the user wants it.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { uptime } from 'node:os';
@@ -7,6 +7,25 @@ import { join } from 'node:path';
 import { loadConfig, localUrl } from '../core/config.ts';
 import { errText } from './errors.ts';
 import { PACKAGE_ROOT } from './package.ts';
+
+const started = (lstart: string): number => Date.parse(lstart.replace(/^\w{3} /, ''));
+const listProcesses = () => execFileSync('ps', ['-A', '-o', 'pid=,uid=,lstart=,command='], { encoding: 'utf8' });
+
+/**
+ * Pids of the app at `bin` that started before this user's current macOS session (its loginwindow). Such a copy is left
+ * from a session that ended without it (a WindowServer crash logs out), has no screen, and holds the single-instance lock.
+ */
+export function staleAppPids(bin: string, uid = process.getuid?.() ?? -1, ps: () => string = listProcesses): number[] {
+  const rows = ps()
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(.*)$/.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ pid: Number(m[1]), uid: Number(m[2]), at: started(m[3] ?? ''), command: m[4] ?? '' }))
+    .filter((r) => r.uid === uid);
+  const session = rows.find((r) => /\/loginwindow\.app\/Contents\/MacOS\/loginwindow(\s|$)/.test(r.command));
+  if (!session || Number.isNaN(session.at)) return [];
+  return rows.filter((r) => r.command.startsWith(`${bin} `) && r.at < session.at).map((r) => r.pid);
+}
 
 /** Starts the app detached; the error says what is missing. */
 export function launchDesktop(): { ok: true } | { ok: false; error: string } {
@@ -16,6 +35,13 @@ export function launchDesktop(): { ok: true } | { ok: false; error: string } {
     bin = createRequire(join(PACKAGE_ROOT, 'package.json'))('./desktop/bundle.cjs').ensureBundle(PACKAGE_ROOT) as string;
   } catch (e) {
     return { ok: false, error: `Electron is missing or the app could not be built (${errText(e)}). Run npm install in the ezAI folder.` };
+  }
+  if (process.platform === 'darwin') {
+    try {
+      for (const pid of staleAppPids(bin)) process.kill(pid, 'SIGKILL');
+    } catch {
+      /* no ps, or the copy is gone already: the new app starts as before */
+    }
   }
   const env: NodeJS.ProcessEnv = { ...process.env, EZAI_URL: localUrl(loadConfig()) };
   // the app is no part of the service: it must not look like the job to anything it starts

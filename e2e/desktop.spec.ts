@@ -167,6 +167,21 @@ test('desktop app: a second start on the same profile folder quits and leaves th
   }
 });
 
+test('desktop app: a second start after the window was closed opens a new window', async () => {
+  const app = await launch(userData);
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.destroy());
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
+    const second = await launch(userData).catch(() => null);
+    if (second) await second.waitForEvent('close', { timeout: 15_000 }).catch(() => second.close());
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), { timeout: 15_000 }).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
 /** One request to the debugging port with the given headers; the status, 101 when it became a WebSocket. */
 const cdpStatus = (path: string, headers: Record<string, string>) =>
   new Promise<number>((resolve, reject) => {

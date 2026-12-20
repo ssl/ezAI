@@ -1,6 +1,6 @@
 // The Electron app: the web app in a window, plus a browser view per session tab in the side panel (tabs.cjs).
 // The daemon drives those views with Playwright over CDP on 127.0.0.1.
-const { app, BrowserWindow, shell, dialog, nativeImage, session } = require('electron');
+const { app, BrowserWindow, shell, dialog, nativeImage, powerMonitor, session } = require('electron');
 const { readFileSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const { homedir } = require('node:os');
@@ -214,7 +214,10 @@ function guardPermissions(ses, target) {
 }
 
 app.on('second-instance', () => {
-  if (!win || HIDDEN) return;
+  if (!app.isReady()) return;
+  // a closed window leaves the app running on macOS: `ezai desktop` opens a new one
+  if (!win) return void createWindow();
+  if (HIDDEN) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -241,6 +244,10 @@ app.on('will-quit', (e) => {
     readyToQuit = true;
     app.quit();
   });
+});
+// a logout or shutdown must end the app: one left behind in a gone session would hold the single-instance lock
+powerMonitor.on('shutdown', () => {
+  saveForRestart().finally(() => app.exit(0));
 });
 app.on('window-all-closed', () => {
   if (!MAC) app.quit();
