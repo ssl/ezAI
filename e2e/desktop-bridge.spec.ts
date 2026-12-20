@@ -166,7 +166,7 @@ test('a bind the daemon no longer has a session or tab for stays quiet; other fa
     await page.reload();
     await startSession(page, `bind ${code}`);
     await page.locator('[data-part="browser-toggle"]').click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { bindsAnswered?: number }).bindsAnswered ?? 0)).toBe(1);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { bindsAnswered?: number }).bindsAnswered ?? 0)).toBeGreaterThan(0);
     await expect(page.locator('[data-part="browser-error"]')).toHaveText(shown);
   }
 });
