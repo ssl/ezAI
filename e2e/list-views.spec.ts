@@ -148,6 +148,9 @@ const JOB = { id: 'j1', agentId: 'a1', title: 'Tidy up', description: '', status
 const ROUTINE = { id: 'r1', name: 'Morning', cron: '0 8 * * *', profileId: 'personal', prompt: 'Summarise', enabled: true };
 const TASK = { id: 't1', routineId: 'r1', status: 'done', startedAt: '2026-12-07T08:00:00Z' };
 const MODEL = { name: 'stub-a:1b', size: 1_000_000_000 };
+const HARDWARE = { platform: 'darwin', arch: 'arm64', memory: 1, unified: true, gpus: [], fast: 1, max: 1, diskFree: null };
+/** The models page asks for the store's catalog too: an empty one. */
+const CATALOG = { 'models.catalog': [{ value: { models: [], picks: {}, hardware: HARDWARE, local: true, source: 'live', checked: '' } }] };
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -309,7 +312,7 @@ test.describe('routines', () => {
 
 test.describe('models', () => {
   test('the answer to an earlier question does not replace the newer table', async ({ page }) => {
-    await lab(page, { 'models.list': [{ hold: true }, { value: [MODEL, { ...MODEL, name: 'stub-b:1b' }] }] });
+    await lab(page, { ...CATALOG, 'models.list': [{ hold: true }, { value: [MODEL, { ...MODEL, name: 'stub-b:1b' }] }] });
     await mount(page, '/components/models.js', 'modelsView');
     await emit(page, 'reconnected');
     await expect(part(page, 'local-model-row')).toHaveCount(2);
@@ -321,7 +324,7 @@ test.describe('models', () => {
     page,
   }) => {
     const second = { ...MODEL, name: 'stub-b:1b' };
-    await lab(page, { 'models.list': [{ value: [MODEL, second] }] });
+    await lab(page, { ...CATALOG, 'models.list': [{ value: [MODEL, second] }] });
     await mount(page, '/components/models.js', 'modelsView');
     await page.locator('#lab [data-model="stub-b:1b"] [data-part="model-delete"]').focus();
     await page.locator('#lab [data-model="stub-b:1b"]').evaluate((el) => el.setAttribute('data-mark', ''));
@@ -370,7 +373,7 @@ test.describe('models', () => {
   });
 
   test('a download that starts again gets a row of its own, and its bar has a name', async ({ page }) => {
-    await lab(page, { 'models.list': [{ value: [MODEL] }] });
+    await lab(page, { ...CATALOG, 'models.list': [{ value: [MODEL] }] });
     await mount(page, '/components/models.js', 'modelsView');
     await emit(page, 'models.pull', { name: 'qwen:1b', status: 'pulling', done: true, error: 'no such model' });
     const row = page.locator('#lab [data-part="pull-item"][data-model="qwen:1b"]');
