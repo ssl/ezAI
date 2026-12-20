@@ -167,7 +167,9 @@ test('desktop app: a second start on the same profile folder quits and leaves th
   }
 });
 
+// only macOS keeps the app running once its last window is closed; elsewhere closing it quits the app
 test('desktop app: a second start after the window was closed opens a new window', async () => {
+  test.skip(process.platform !== 'darwin', 'macOS only');
   const app = await launch(userData);
   try {
     const win = await app.firstWindow();
