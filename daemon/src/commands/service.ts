@@ -47,10 +47,19 @@ async function install(): Promise<number> {
   return 0;
 }
 
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * launchd stops its job with SIGTERM, which leaves running sessions for the next daemon; switched off, they end, as with Ctrl-C.
- * So the job's process, the supervisor of `ezai start`, gets SIGINT first and passes it on to the daemon. It is stopping by then,
- * so the SIGTERM of the bootout changes nothing, and the bootout keeps launchd from starting it again once it exits.
+ * So the job's process, the supervisor of `ezai start`, gets SIGINT and is waited for before the bootout: sent right after,
+ * the bootout's SIGTERM could reach it first and turn the stop into a restart.
  */
 export async function uninstall(launchctl: Launchctl = defaultLaunchctl()): Promise<number> {
   const pid = Number((await launchdJob(launchctl))?.pid);
@@ -58,6 +67,7 @@ export async function uninstall(launchctl: Launchctl = defaultLaunchctl()): Prom
   if (pid) {
     try {
       process.kill(pid, 'SIGINT');
+      for (let i = 0; i < 150 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
     } catch {}
   }
   const had = await launchdUninstall({ unload: true, launchctl });

@@ -90,25 +90,27 @@ after(() => {
   for (const child of standIns) child.kill('SIGKILL');
 });
 
-test('service uninstall gives the supervisor SIGINT before the bootout: the daemon stops for good and is not started again', async (t) => {
+test('service uninstall stops the supervisor with SIGINT and waits for it before the bootout: the daemon stops for good and is not started again', async (t) => {
   t.mock.method(console, 'log', () => {});
   const sup = await supervisor();
   const asked: string[] = [];
+  let goneAtBootout = false;
   const launchctl: Launchctl = async (args) => {
     asked.push(args[0] ?? '');
     if (args[0] === 'print') return `state = running\n\tpid = ${sup.child.pid}\n`;
-    // as launchd: SIGTERM to the job's process, and the job is gone once it exits
+    // as launchd: SIGTERM to the job's process, if it still runs; its SIGTERM must not race the SIGINT
     if (args[0] === 'bootout') {
+      goneAtBootout = sup.child.exitCode !== null || sup.child.signalCode !== null;
       sup.child.kill('SIGTERM');
-      await sup.exited;
     }
     return '';
   };
   assert.equal(await uninstall(launchctl), 0);
   assert.deepEqual(asked, ['print', 'bootout']);
+  assert.equal(goneAtBootout, true);
   assert.equal(instanceLockHolder(home), null);
   assert.equal(await sup.exited, 0);
-  assert.deepEqual(note('supervisor-got'), ['SIGINT', 'SIGTERM']);
+  assert.deepEqual(note('supervisor-got'), ['SIGINT']);
   assert.deepEqual(note('daemon-got'), ['SIGINT']);
   assert.deepEqual(note('daemon-starts'), ['start']);
   assert.doesNotMatch(sup.out(), /unexpectedly/);
