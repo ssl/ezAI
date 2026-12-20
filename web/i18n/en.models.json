@@ -29,5 +29,37 @@
   "loadedSize": "Loaded, {size}",
   "onDisk": "On disk",
   "downloads": "Downloads",
-  "deleteTitle": "Delete model?"
+  "deleteTitle": "Delete model?",
+  "store": {
+    "title": "Library",
+    "search": "Search models",
+    "use": "Use",
+    "uses": {
+      "all": "All",
+      "chat": "Chat",
+      "code": "Code",
+      "vision": "Vision",
+      "small": "Small"
+    },
+    "runsHere": "Runs here",
+    "picks": "Best here",
+    "installed": "Installed",
+    "fit": {
+      "runs": "Runs well",
+      "tight": "Tight",
+      "too_big": "Too big",
+      "no_space": "No space"
+    },
+    "caps": {
+      "tools": "tools",
+      "vision": "vision",
+      "thinking": "thinking",
+      "embedding": "embedding"
+    },
+    "context": "{n} context",
+    "memory": "{size} memory",
+    "forModels": "{size} for models",
+    "free": "{size} free",
+    "none": "No models match."
+  }
 }

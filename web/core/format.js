@@ -62,3 +62,31 @@ export function fmtBytes(n) {
   const digits = shown(n) >= 100 || i === 0 ? 0 : 1;
   return `${fmtNumber(shown(n), { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${UNITS[i]}`;
 }
+
+/**
+ * A download the way ollama.com writes it, in 1000-based units; a range when the tag has a bigger build ('6.6–9.5 GB').
+ * @param {number} size
+ * @param {number} [max]
+ * @returns {string}
+ */
+export function fmtDownload(size, max) {
+  const top = max ?? size;
+  const [div, unit] = top >= 1e9 ? [1e9, 'GB'] : [1e6, 'MB'];
+  /** @param {number} n */
+  const num = (n) => fmtNumber(n / div, { maximumFractionDigits: n / div >= 100 || unit === 'MB' ? 0 : 1 });
+  return max ? `${num(size)}–${num(max)} ${unit}` : `${num(size)} ${unit}`;
+}
+
+/**
+ * Memory in whole GB, the way it is sold.
+ * @param {number} n bytes
+ * @returns {string}
+ */
+export const fmtMemory = (n) => `${fmtNumber(Math.round(n / 1024 ** 3))} GB`;
+
+/**
+ * A context window: '128K', '1M'.
+ * @param {number} n tokens
+ * @returns {string}
+ */
+export const fmtTokens = (n) => (n >= 1024 * 1024 ? `${fmtNumber(n / 1024 / 1024)}M` : `${fmtNumber(Math.round(n / 1024))}K`);

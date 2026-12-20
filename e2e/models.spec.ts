@@ -50,6 +50,72 @@ test('models page: no Claude block, the download sheet opens from the head', asy
   }
 });
 
+test('store: the fit on this 24 GB Mac, filters by use, fit and name, kept in the address', async ({ page }) => {
+  await ollamaCtl({ up: true, models: [] });
+  try {
+    await page.goto('/#/models');
+    const store = page.locator('[data-section="store"]');
+    const item = (name: string) => store.locator(`[data-part="store-item"][data-model="${name}"]`);
+    await expect(store.locator('[data-part="store-hardware"]')).toHaveText('Apple M9, 24 GB memory, 16 GB for models, 500 GB free');
+    await expect(store).toHaveAttribute('data-source', 'live');
+    await expect(item('gemma4:e4b').locator('[data-part="store-fit-state"]')).toHaveText('Runs well');
+    await expect(item('qwen3.8:27b').locator('[data-part="store-fit-state"]')).toHaveText('Tight');
+    await expect(item('gpt-oss:120b').locator('[data-part="store-fit-state"]')).toHaveText('Too big');
+    await expect(item('gpt-oss:120b').locator('[data-part="store-get"]')).toBeDisabled();
+    await expect(item('gemma4:e4b').locator('[data-part="store-size"]')).toHaveText('6.6–9.5 GB');
+    await expect(item('gemma4:e4b').locator('[data-part="store-cap"]')).toHaveText(['tools', 'vision', 'thinking']);
+    await expect(store.locator('[data-part="store-pick"]')).toHaveCount(3);
+    await expect(store.locator('[data-part="store-pick"][data-use="code"]')).toHaveAttribute('data-model', 'mimo-v2.6:9b');
+
+    await store.locator('[data-part="store-use"] [data-value="code"]').click();
+    await expect(page).toHaveURL(/#\/models\?use=code$/);
+    await expect(item('qwen3-coder-next')).toBeVisible();
+    await expect(item('gemma4:e4b')).toHaveCount(0);
+    await store.locator('[data-part="store-fit"]').click();
+    await expect(item('qwen3-coder-next')).toHaveCount(0);
+    for (const fit of await store.locator('[data-part="store-item"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fit'))))
+      expect(fit).toBe('runs');
+    await store.locator('[data-part="store-use"] [data-value="vision"]').click();
+    await store.locator('[data-part="store-search"]').fill('qwen3-vl');
+    await expect(store.locator('[data-part="store-item"]')).toHaveCount(1);
+    await expect(item('qwen3-vl:8b')).toBeVisible();
+    await store.locator('[data-part="store-search"]').fill('nothing-like-this');
+    await expect(store.locator('[data-part="store-empty"]')).toHaveText('No models match.');
+
+    await store.locator('[data-part="store-search"]').fill('qwen3-vl');
+    await page.reload();
+    await expect(page.locator('[data-part="store-search"]')).toHaveValue('qwen3-vl');
+    await expect(page.locator('[data-part="store-use"] [data-value="vision"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-part="store-fit"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-section="store"] [data-part="store-item"]')).toHaveCount(1);
+  } finally {
+    await ollamaCtl({ up: false, models: [] });
+  }
+});
+
+test('store: Download pulls that name, shows the progress, then Installed; an installed model says so', async ({ page }) => {
+  await ollamaCtl({ up: true, models: ['qwen3-coder-next:latest'] });
+  try {
+    await page.goto('/#/models');
+    const store = page.locator('[data-section="store"]');
+    await expect(store.locator('[data-part="store-item"][data-model="qwen3-coder-next"]')).toHaveAttribute('data-installed', 'true');
+    await expect(store.locator('[data-part="store-item"][data-model="qwen3-coder-next"] [data-part="store-get"]')).toHaveText('Installed');
+    const row = store.locator('[data-part="store-item"][data-model="gemma4:e2b"]');
+    await row.locator('[data-part="store-get"]').click();
+    await expect(page.locator('[data-part="pull-item"][data-model="gemma4:e2b"]')).toBeVisible();
+    await expect(row.locator('[data-part="store-get"]')).toHaveText('Installed');
+    await expect(row.locator('[data-part="store-get"]')).toBeDisabled();
+    await expect(page.locator('[data-part="local-model-row"][data-model="gemma4:e2b"]')).toBeVisible();
+    const { pulls } = await (await ollamaCtl({})).json();
+    expect(pulls.at(-1)).toBe('gemma4:e2b');
+    // the sheet suggests the picks for this computer
+    await page.locator('[data-part="models-pull-open"]').click();
+    await expect(page.locator('[data-part="pull-suggestion"]')).toHaveText(['gpt-oss:20b', 'mimo-v2.6:9b', 'gemma4:e4b']);
+  } finally {
+    await ollamaCtl({ up: false, models: [] });
+  }
+});
+
 test('new session: model picker has families with versions (Opus 4.8 under Opus)', async ({ page }) => {
   await page.goto('/#/new');
   await choose(page, 'ns-profile', 'personal');

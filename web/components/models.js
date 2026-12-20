@@ -1,4 +1,4 @@
-// Route /models: the local models on this machine.
+// Route /models: the local models on this machine, and the store to get more.
 
 import { copyButton } from '../core/copy.js';
 import { confirmDialog } from '../core/dialogs.js';
@@ -8,8 +8,7 @@ import { emptyState, pageShell, primaryAction } from '../core/page.js';
 import { keepFocus } from '../core/refocus.js';
 import { field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
-
-const SUGGESTIONS = ['gemma4:e4b', 'qwen3.8:27b', 'qwen3-coder-next', 'gpt-oss:120b'];
+import { modelStore } from './model-store.js';
 
 /**
  * A byte count in words ('1.5 GB'); '–' when there is none.
@@ -114,6 +113,7 @@ export function modelsView(_params, outlet, ctx) {
     down = v;
     downBox.hidden = !v;
     localSec.hidden = v;
+    store.show(!v);
     pullOpen.hidden = v;
     syncPulls();
   };
@@ -297,6 +297,7 @@ export function modelsView(_params, outlet, ctx) {
   /** @param {ClientEvents['models.pull']} e */
   const onPull = (e) => {
     if (!alive) return;
+    store.progress(e);
     // a download that starts again does not continue in the row of the one that ended
     if (!e.done && rows.get(e.name)?.el.dataset.state) dropRow(e.name);
     const r = ensureRow(e.name);
@@ -324,11 +325,24 @@ export function modelsView(_params, outlet, ctx) {
   };
   const off = client.on('models.pull', onPull);
 
+  /** @param {string} name */
+  const startPull = async (name) => {
+    try {
+      await client.request('models.pull', { name });
+    } catch (e) {
+      throw /** @type {RequestError} */ (e)?.code === 'conflict' ? new Error(t('models.alreadyPulling', { name })) : e;
+    }
+    if (rows.get(name)?.el.dataset.state) dropRow(name);
+    ensureRow(name);
+  };
+  const store = modelStore({ client, pull: startPull });
+
   function openPull() {
+    const picks = store.picks();
     const nameInput = h('input', {
       class: 'ez-input',
       id: 'pull-name',
-      placeholder: SUGGESTIONS[0],
+      placeholder: picks[0] ?? '',
       autocomplete: 'off',
       spellcheck: 'false',
       required: true,
@@ -346,30 +360,32 @@ export function modelsView(_params, outlet, ctx) {
       formPart: 'pull-form',
       body: [
         field(t('models.pullName'), nameInput),
-        h(
-          'div',
-          { 'data-part': 'pull-suggestions' },
-          h('span', { 'data-part': 'field-hint' }, t('models.suggestions')),
-          h(
-            'div',
-            { 'data-part': 'pull-chips' },
-            SUGGESTIONS.map((s) =>
+        picks.length
+          ? h(
+              'div',
+              { 'data-part': 'pull-suggestions' },
+              h('span', { 'data-part': 'field-hint' }, t('models.suggestions')),
               h(
-                'button',
-                {
-                  class: 'ez-pill',
-                  type: 'button',
-                  'data-part': 'pull-suggestion',
-                  onclick: () => {
-                    nameInput.value = s;
-                    nameInput.focus();
-                  },
-                },
-                s,
+                'div',
+                { 'data-part': 'pull-chips' },
+                picks.map((s) =>
+                  h(
+                    'button',
+                    {
+                      class: 'ez-pill',
+                      type: 'button',
+                      'data-part': 'pull-suggestion',
+                      onclick: () => {
+                        nameInput.value = s;
+                        nameInput.focus();
+                      },
+                    },
+                    s,
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
+            )
+          : null,
         pullErr,
       ],
       foot: sheetFoot({ cancelPart: 'pull-cancel', save: submit, onCancel: () => sheet.close() }),
@@ -379,13 +395,11 @@ export function modelsView(_params, outlet, ctx) {
         pullErr.textContent = '';
         submit.disabled = true;
         try {
-          await client.request('models.pull', { name });
-          if (rows.get(name)?.el.dataset.state) dropRow(name);
-          ensureRow(name);
+          await startPull(name);
           sheet.close();
         } catch (e) {
           submit.disabled = false;
-          pullErr.textContent = /** @type {RequestError} */ (e)?.code === 'conflict' ? t('models.alreadyPulling', { name }) : errText(e);
+          pullErr.textContent = errText(e);
         }
       },
     });
@@ -407,6 +421,7 @@ export function modelsView(_params, outlet, ctx) {
       if (next === shown) return;
       shown = next;
       renderLocal(list, ps);
+      store.setInstalled(list);
     } catch (e) {
       if (stale()) return;
       shown = '';
@@ -433,7 +448,7 @@ export function modelsView(_params, outlet, ctx) {
   refresh();
 
   const page = pageShell(ctx, { key: 'models', title: t('nav.models'), actions: [pullOpen] });
-  page.append(downBox, actionErr, pullsSec, localSec);
+  page.append(downBox, actionErr, pullsSec, localSec, store.el);
   outlet.append(page);
   return () => {
     alive = false;

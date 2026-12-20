@@ -4,7 +4,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { loadTranslations } from './helpers.js';
 
-const { elapsed, fmtBytes, fmtDateTime, fmtNumber, fmtRelative } = await import('../../web/core/format.js');
+const { elapsed, fmtBytes, fmtDateTime, fmtDownload, fmtMemory, fmtNumber, fmtRelative, fmtTokens } = await import(
+  '../../web/core/format.js'
+);
 const { absReset } = await import('../../web/core/limits.js');
 
 const AT = '2026-12-08T10:00:00Z';
@@ -52,6 +54,21 @@ test('fmtBytes rounds before it picks the unit', async () => {
   assert.equal(fmtBytes(1048575), '1.0 MB');
   assert.equal(fmtBytes(99.96 * 1024), '100 KB');
   assert.equal(fmtBytes(1023), '1,023 B');
+});
+
+test('the store: downloads in 1000-based units as ollama.com writes them, memory in whole GB, context in K and M', async () => {
+  await loadTranslations('en');
+  assert.equal(fmtDownload(6583656264), '6.6 GB');
+  assert.equal(fmtDownload(6583656264, 9.5e9), '6.6–9.5 GB');
+  assert.equal(fmtDownload(274302030), '274 MB');
+  assert.equal(fmtDownload(639150592, 1.3e9), '0.6–1.3 GB');
+  assert.equal(fmtDownload(155e9), '155 GB');
+  assert.equal(fmtMemory(128 * 1024 ** 3), '128 GB');
+  assert.equal(fmtMemory(Math.floor((16 * 1024 ** 3 * 2) / 3)), '11 GB');
+  assert.equal(fmtTokens(131072), '128K');
+  assert.equal(fmtTokens(1048576), '1M');
+  await loadTranslations('nl');
+  assert.equal(fmtDownload(6583656264, 9.5e9), '6,6–9,5 GB');
 });
 
 test('one elapsed format: seconds, then minutes and seconds', async () => {

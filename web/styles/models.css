@@ -1,3 +1,6 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: ezAI's own tokens (the Skills browse rows) · signature: the fit of each model on this computer · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E5 S4 R5 V3 · weakest: V, the store reuses the page's rows on purpose; the fit badge is the one new object */
+
 [data-part="ollama-setup"] {
   display: grid;
   gap: var(--ez-s3);
@@ -173,4 +176,80 @@
     justify-content: flex-start;
     margin: 0 0 0 -8px;
   }
+}
+
+/* the store */
+[data-part="store-hardware"] {
+  overflow-wrap: anywhere;
+}
+[data-part="store-filters"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ez-s2);
+}
+[data-part="store-search"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+[data-part="store-use"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ez-s1);
+  padding: var(--ez-s1);
+  border-radius: var(--ez-radius-pill);
+  background: var(--ez-surface-2);
+}
+[data-part="store-use"] .ez-pill[data-active="true"],
+[data-part="store-fit"][data-active="true"] {
+  background: var(--ez-glass-lens);
+  box-shadow: var(--ez-lens-shadow);
+  color: var(--ez-text);
+}
+[data-part="store-fit"] {
+  box-shadow: inset 0 0 0 1px var(--ez-border-strong);
+}
+[data-part="store-picks"] {
+  display: grid;
+  gap: var(--ez-s2);
+}
+[data-part="store-picks"][hidden] {
+  display: none;
+}
+[data-part="store-picks"] h3 {
+  margin: 0;
+  font-size: var(--ez-fs);
+  font-weight: 600;
+  color: var(--ez-text-muted);
+}
+[data-part="store-tags"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ez-s2);
+}
+[data-part="store-tags"]:empty {
+  display: none;
+}
+[data-part="store-tags"] .ez-badge {
+  font-weight: 400;
+  color: var(--ez-text-muted);
+}
+[data-part="store-body"] > p,
+[data-part="store-error"] {
+  margin: 0;
+}
+[data-part="store-error"]:empty {
+  display: none;
+}
+:is([data-part="store-item"], [data-part="store-pick"]) .ez-row-title {
+  font-size: var(--ez-fs);
+}
+:is([data-part="store-item"], [data-part="store-pick"]) {
+  padding: var(--ez-s3) 0;
+}
+:is([data-part="store-item"], [data-part="store-pick"]) > [data-part="row-actions"] {
+  margin-right: 0;
+}
+:is([data-part="store-item"], [data-part="store-pick"]) [data-part="store-get"] {
+  min-width: 96px;
 }

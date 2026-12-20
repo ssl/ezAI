@@ -18,11 +18,13 @@ import {
 
 const E2E_TOKEN = 'e2e-test-token-0123456789abcdef';
 
-// Ollama stub. POST /__ctl {up, models, show, resetUpdate} controls it; while down, every API call gets a reset connection.
+// Ollama stub. POST /__ctl {up, models, show, resetUpdate} controls it and answers with the names pulled so far; while down, every
+// API call gets a reset connection. A pull streams progress, then adds the model.
 // `show` maps a model to what /api/show reports; a model not in it has tools and a large context.
 let ollamaUp = false;
 let stubModels: string[] = [];
 let stubShow: Record<string, { capabilities: string[]; contextLength: number }> = {};
+const stubPulls: string[] = [];
 let resetUpdate = () => {};
 const stub = createServer((req, res) => {
   let body = '';
@@ -37,7 +39,7 @@ const stub = createServer((req, res) => {
       if (Array.isArray(j.models)) stubModels = j.models;
       if (j.show && typeof j.show === 'object') stubShow = j.show;
       if (j.resetUpdate === true) resetUpdate();
-      res.end(JSON.stringify({ up: ollamaUp, models: stubModels }));
+      res.end(JSON.stringify({ up: ollamaUp, models: stubModels, pulls: stubPulls }));
       return;
     }
     if (!ollamaUp) {
@@ -70,6 +72,17 @@ const stub = createServer((req, res) => {
       return json({});
     }
     if (url === '/api/generate') return json({ done: true });
+    if (url === '/api/pull') {
+      const { model } = JSON.parse(body || '{}');
+      stubPulls.push(model);
+      res.write(`${JSON.stringify({ status: 'pulling abc', completed: 40, total: 100 })}\n`);
+      setTimeout(() => {
+        const full = model.includes(':') ? model : `${model}:latest`;
+        if (!stubModels.includes(full)) stubModels.push(full);
+        res.end(`${JSON.stringify({ status: 'success' })}\n`);
+      }, 600);
+      return;
+    }
     res.statusCode = 404;
     res.end();
   });
@@ -185,11 +198,18 @@ skillHub.repos['acme/tools'] = {
   'skills/release-notes/scripts/changes.sh': 'git log --oneline\n',
 };
 
+// the Ollama registry has every tag of the catalog; the computer is a 24 GB Mac
+const { MODEL_CATALOG } = await import('../daemon/src/lib/model-catalog-data.ts');
+const { fakeMac, startFakeRegistry } = await import('../daemon/test/fakes/fake-registry.ts');
+const registry = await startFakeRegistry(
+  Object.fromEntries(MODEL_CATALOG.map((m) => [m.name.includes(':') ? m.name : `${m.name}:latest`, m.size])),
+);
+
 const d = await startDaemon({
   config,
   port: E2E_PORT,
   logger: silentLogger,
-  engines: { ...fakeEngines({ chat: true }), skillHub: skillHub.urls },
+  engines: { ...fakeEngines({ chat: true }), skillHub: skillHub.urls, modelRegistry: registry.url, hardware: async () => fakeMac(24) },
   update: { run: updateRun, root: home },
 });
 // the specs assert English texts; a fresh daemon would follow the locale of the machine
@@ -201,6 +221,7 @@ const stop = async () => {
   await d.stop();
   await fakeApi.close();
   await skillHub.close();
+  await registry.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);

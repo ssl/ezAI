@@ -120,6 +120,9 @@ const DYNAMIC = [
   'agents.modes.', // PermissionMode
   'agents.jobs.status.',
   'models.col.', // models.js: the columns of the table
+  'models.store.uses.', // model-store.js: the use filters and the use of a pick
+  'models.store.fit.', // model-store.js: ModelFit
+  'models.store.caps.', // model-store.js: ModelCapability
   ...['usage.usage-range', 'usage.usage-group'], // usage.js: t(`usage.${part}`), the label of a group of pills
   'usage.range.', // usage.js: t(`usage.${key}.${v}`)
   'usage.group.', // the same, and the first column of the table
