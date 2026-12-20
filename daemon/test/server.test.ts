@@ -189,6 +189,9 @@ test('a Host header with the default port of an allowed https origin is the same
       req.end();
     });
   assert.equal(await status('mac.tailnet.example:443'), 200);
+  assert.equal(await status('mac.tailnet.example.'), 200);
+  assert.equal(await status('MAC.tailnet.example.:443'), 200);
+  assert.equal(await status('mac.tailnet.example.evil'), 403);
   assert.equal(await status('mac.tailnet.example:80'), 403);
   assert.equal(await status('mac.tailnet.example:8443'), 403);
 });

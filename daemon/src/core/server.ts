@@ -299,13 +299,22 @@ export function startServer(
   const originAllowed = (origin: string) =>
     origin !== 'null' && (loopbackHosts().some((host) => origin === `http://${host}`) || app.config.allowedOrigins.includes(origin));
   /** Guards against DNS rebinding: a page whose name was re-pointed at 127.0.0.1 still sends its own name in the Host header. */
+  /** Host names refused once, logged once each: the reason a phone or proxy gets "forbidden host". */
+  const refusedHosts = new Set<string>();
   const hostAllowed = (header: string | undefined): boolean => {
     if (!header) return false;
-    const host = header.toLowerCase();
+    // a fully qualified name may end in a dot (`name.ts.net.`); it is the same name
+    const host = header.toLowerCase().replace(/\.(:\d+)?$/, '$1');
     const bound = `${opts.host.includes(':') ? `[${opts.host}]` : opts.host}:${listeningPort()}`;
-    return (
-      loopbackHosts().includes(host) || host === bound.toLowerCase() || app.config.allowedOrigins.some((origin) => originHost(origin, host))
-    );
+    const ok =
+      loopbackHosts().includes(host) ||
+      host === bound.toLowerCase() ||
+      app.config.allowedOrigins.some((origin) => originHost(origin, host));
+    if (!ok && refusedHosts.size < 50 && !refusedHosts.has(host)) {
+      refusedHosts.add(host);
+      app.log.warn('refused a request for a host that is not allowed', { host: host.slice(0, 200) });
+    }
+    return ok;
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
