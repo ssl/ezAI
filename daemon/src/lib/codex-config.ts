@@ -12,6 +12,11 @@ import type { McpLaunch } from './mcp-client.ts';
 export const CODEX_PROVIDER = 'ezai';
 export const CODEX_KEY_ENV = 'EZAI_API_KEY';
 /**
+ * Set by the daemon in the env of a session host: the base URL of a server that takes no namespace tools, which the host reaches
+ * through its own relay (sessions/codex-relay.ts). Never passed on to Codex.
+ */
+export const CODEX_RELAY_ENV = 'EZAI_CODEX_RELAY';
+/**
  * How long a stream may stay silent before Codex gives it up and retries. Codex's own 5 minutes are too short for a server on
  * your own hardware: it streams nothing while it reads a long prompt, and every retry reads it from the start again.
  */
