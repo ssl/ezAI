@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { OLLAMA_STUB_URL } from './env.ts';
-import { e2eInfo, login, startSession } from './helpers.ts';
+import { dropSocket, e2eInfo, hookSockets, login, sentCount, startSession } from './helpers.ts';
 
 const resetUpdate = () => fetch(`${OLLAMA_STUB_URL}/__ctl`, { method: 'POST', body: JSON.stringify({ resetUpdate: true }) });
 
@@ -132,4 +132,30 @@ test('update: the reload after an update keeps text that was typed in a file and
   await expect(pane.locator('[data-part="editor-dirty"]')).toHaveAttribute('data-on', 'false');
   expect(readFileSync(file, 'utf8')).toBe('on disk plus unsaved work');
   await other.close();
+});
+
+test('update: after an update of the daemon alone the page carries on once it is back', async ({ page }) => {
+  await page.addInitScript(() => {
+    const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data')?.get as () => unknown;
+    Object.defineProperty(MessageEvent.prototype, 'data', {
+      get() {
+        const d = data.call(this);
+        const rev = (window as unknown as { __e2eRev?: string }).__e2eRev;
+        return rev && typeof d === 'string' ? d.replace(/"rev":("[^"]*"|null)/, `"rev":"${rev}"`) : d;
+      },
+    });
+  });
+  await hookSockets(page);
+  await page.evaluate(() => {
+    Object.assign(window, { __e2eRev: 'next' });
+    const ws = (window as unknown as { __e2eSockets: { sockets: WebSocket[] } }).__e2eSockets.sockets.at(-1);
+    const frame = { ev: 'update.applied', rev: 'next', web: false, desktop: false, daemon: true };
+    ws?.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }));
+  });
+  for (let i = 0; i < 2; i++) {
+    const before = await sentCount(page, '"op":"sessions.list"');
+    await dropSocket(page);
+    await expect.poll(() => sentCount(page, '"op":"sessions.list"')).toBeGreaterThan(before);
+  }
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
 });

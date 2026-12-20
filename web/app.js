@@ -143,17 +143,19 @@ async function boot() {
   });
 
   /** Commit this page was loaded from; null when the daemon does not say. */
-  const bootRev = await client
+  let bootRev = await client
     .request('hello')
     .then((r) => r.rev)
     .catch(() => null);
   /** @type {{ web: boolean, desktop: boolean } | null} an applied update that waits for the daemon to restart */
   let applied = null;
   /** @param {{ web: boolean, desktop: boolean }} changed */
+  /** @param {{ web: boolean, desktop: boolean }} changed @returns {boolean} whether the page goes away for the new version */
   const finishUpdate = (changed) => {
     const step = afterUpdate(changed, !!window.ezaiDesktop?.relaunch);
     if (step === 'relaunch') window.ezaiDesktop?.relaunch?.();
     else if (step === 'reload') location.reload();
+    return step !== 'none';
   };
   const refreshUpdate = () =>
     client
@@ -169,7 +171,7 @@ async function boot() {
     if (e.phase === 'restart') state.set({ updating: true });
   });
   client.on('update.applied', (e) => {
-    if (!e.daemon) return finishUpdate(e);
+    if (!e.daemon) return void finishUpdate(e);
     applied = e;
     state.set({ updating: true });
   });
@@ -181,7 +183,9 @@ async function boot() {
       .then((r) => r.rev)
       .catch(() => bootRev);
     // without the event only the web files are known to be stale
-    if (rev !== bootRev) return finishUpdate(applied ?? { web: true, desktop: false });
+    // an update of the daemon alone changes nothing on this page: it carries on as after any reconnect
+    if (rev !== bootRev && finishUpdate(applied ?? { web: true, desktop: false })) return;
+    bootRev = rev;
     applied = null;
     if (state.get().updating) state.set({ updating: false });
     refreshUpdate();
