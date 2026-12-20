@@ -56,11 +56,11 @@ Needs macOS or Linux (on Windows, WSL2), Node.js 24.11 or newer, and git.
 git clone https://github.com/ssl/ezAI.git
 cd ezAI
 npm ci
-npm link       # the ezai command
-ezai start     # prints the address to open
+npm link
+ezai start
 ```
 
-`ezai start` runs in the terminal until you press Ctrl-C. To start ezAI when you log in instead, turn on Startup in Settings; `ezai stop` stops it until the next login. `ezai desktop` opens the desktop app and `ezai doctor` checks your setup. New versions show an update button in the app.
+`npm link` adds the `ezai` command and `ezai start` prints the address to open. It runs in the terminal until you press Ctrl-C. To start ezAI when you log in instead, turn on Startup in Settings; `ezai stop` stops it until the next login. `ezai desktop` opens the desktop app and `ezai doctor` checks your setup. New versions show an update button in the app.
 
 ## Use it from your phone
 
@@ -69,10 +69,12 @@ Install [Tailscale](https://tailscale.com) on your computer and phone and sign i
 ## Development
 
 ```sh
-npm run check      # typecheck, lint and unit tests
-npm run test:web   # browser tests (once: npx playwright install chromium)
-npm run dev        # the daemon from source
+npm run check
+npm run test:web
+npm run dev
 ```
+
+`npm run check` runs the typecheck, lint and unit tests, `npm run test:web` the browser tests (once before: `npx playwright install chromium`), and `npm run dev` the daemon from source.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for single tests, test rules and style.
 

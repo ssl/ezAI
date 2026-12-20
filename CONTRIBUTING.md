@@ -9,10 +9,12 @@ Needs macOS or Linux (on Windows, WSL2), Node.js 24.11 or newer, and git.
 ```sh
 git clone https://github.com/ssl/ezAI.git
 cd ezAI
-npm ci                             # also builds the CLI and downloads Electron (about 100 MB)
-npx playwright install chromium    # once, for the browser tests
-npm run dev                        # the daemon from source, in the foreground
+npm ci
+npx playwright install chromium
+npm run dev
 ```
+
+`npm ci` also builds the CLI and downloads Electron (about 100 MB), `npx playwright install chromium` is needed once for the browser tests, and `npm run dev` runs the daemon from source in the foreground.
 
 Install with plain `npm ci`, not `--omit=dev`: TypeScript builds the CLI and Electron runs `ezai desktop`.
 
