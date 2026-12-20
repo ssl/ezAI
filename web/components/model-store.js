@@ -224,7 +224,7 @@ export function modelStore({ client, pull }) {
           'store-pick-list',
           ...picks.map(({ use, m }) => {
             const r = row(/** @type {StoreModel} */ (m), 'store-pick');
-            r.dataset.use = use;
+            r.setAttribute('data-use', use);
             r.querySelector('.ez-row-title')?.append(
               h('span', { class: 'ez-badge', 'data-tone': 'accent', 'data-part': 'store-pick-use' }, t(`models.store.uses.${use}`)),
             );
