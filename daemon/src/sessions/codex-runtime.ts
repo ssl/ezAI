@@ -298,22 +298,24 @@ class CodexConnection implements AgentConnection {
       ...(input.memory ? { developerInstructions: input.memory } : {}),
       ...(input.compact ? { config: codexCompactConfig(input.compact) } : {}),
     };
+    // the answer of thread/start or thread/resume, which names the thread's model
+    let thread: unknown = null;
     try {
       if (input.sdkSessionId) {
         try {
-          const resumed = await this.peer.request('thread/resume', { threadId: input.sdkSessionId, excludeTurns: true, ...params });
+          thread = await this.peer.request('thread/resume', { threadId: input.sdkSessionId, excludeTurns: true, ...params });
           this.threadId = input.sdkSessionId;
-          await this.daybreakFor(input, resumed);
         } catch (e) {
           if (!(e instanceof RpcError)) throw e;
         }
       }
       if (!this.threadId) {
-        const started = await this.peer.request('thread/start', { ...params, serviceName: 'ezai' });
-        this.threadId = readId(started, 'thread');
+        thread = await this.peer.request('thread/start', { ...params, serviceName: 'ezai' });
+        this.threadId = readId(thread, 'thread');
         this.fresh = true;
-        await this.daybreakFor(input, started);
       }
+      // after the thread is settled: a model list that fails must not start a new thread in place of the old one
+      await this.daybreakFor(input, thread);
     } catch (e) {
       this.close();
       throw new ProtoErr('unavailable', `Codex: ${errText(e)}`);
@@ -335,8 +337,13 @@ class CodexConnection implements AgentConnection {
    */
   private async daybreakFor(input: TurnInput, thread: unknown): Promise<void> {
     if (!input.daybreak) return;
+    // a list Codex cannot give leaves Daybreak off for this process: the session itself works as without it
+    const list = await this.peer.request('model/list', { limit: 50, includeHidden: false }).catch((e) => {
+      if (e instanceof RpcError) return null;
+      throw e;
+    });
     const models = new Set(
-      readModels(await this.peer.request('model/list', { limit: 50, includeHidden: false }))
+      readModels(list)
         .filter((m) => m.daybreak)
         .map((m) => m.id),
     );
