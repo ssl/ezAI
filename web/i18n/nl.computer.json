@@ -1,0 +1,27 @@
+{
+  "section": "Computergebruik",
+  "enable": "Computergebruik toestaan",
+  "on": "Aan",
+  "off": "Uit",
+  "screen": "Schermopname",
+  "accessibility": "Toegankelijkheid",
+  "granted": "Toegestaan",
+  "missing": "Ontbreekt",
+  "open": "Openen",
+  "turnOn": "Computergebruik aanzetten",
+  "turnOff": "Computergebruik uitzetten",
+  "active": "Computergebruik aan",
+  "tools": {
+    "screenshot": "Schermafbeelding",
+    "cursor_position": "Positie aanwijzer",
+    "click": "Klik",
+    "double_click": "Dubbelklik",
+    "right_click": "Rechterklik",
+    "move": "Aanwijzer verplaatsen",
+    "drag": "Slepen",
+    "type": "Typen",
+    "key": "Toets",
+    "scroll": "Scrollen",
+    "wait": "Wachten"
+  }
+}

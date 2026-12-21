@@ -57,6 +57,36 @@ const MAX_OUT = 50000;
  */
 const fieldsOf = (input) => (input && typeof input === 'object' ? /** @type {Record<string, unknown>} */ (input) : {});
 
+const COMPUTER = 'mcp__computer__';
+/** @param {string} name */
+const computerAction = (name) => (name.startsWith(COMPUTER) ? name.slice(COMPUTER.length) : null);
+
+/**
+ * A computer action as its arguments read: `412, 230`, `cmd+space`, the text it types.
+ * @param {Record<string, unknown>} f
+ * @returns {string}
+ */
+function computerPreview(f) {
+  /** @type {(x: unknown, y: unknown) => string} */
+  const at = (x, y) => (x === undefined ? '' : `${x}, ${y}`);
+  if (typeof f.keys === 'string') return f.keys;
+  if (typeof f.text === 'string') return f.text.length > 300 ? `${f.text.slice(0, 300)}…` : f.text;
+  if (f.from_x !== undefined) return `${at(f.from_x, f.from_y)} → ${at(f.to_x, f.to_y)}`;
+  if (typeof f.direction === 'string') return `${f.direction} ${f.amount ?? 3}, ${at(f.x, f.y)}`;
+  if (f.seconds !== undefined) return `${f.seconds} s`;
+  const mods = typeof f.modifiers === 'string' && f.modifiers ? ` ${f.modifiers}` : '';
+  return `${at(f.x, f.y)}${mods}`;
+}
+
+/**
+ * The name a tool call shows: a computer action in words, anything else as the engine calls it.
+ * @param {string} name
+ */
+export function toolName(name) {
+  const action = computerAction(name);
+  return action ? t(`computer.tools.${action}`) : name;
+}
+
 /**
  * One line that says what a tool call does.
  * @param {string} name
@@ -65,6 +95,7 @@ const fieldsOf = (input) => (input && typeof input === 'object' ? /** @type {Rec
  */
 export function toolPreview(name, input) {
   const fields = fieldsOf(input);
+  if (computerAction(name)) return computerPreview(fields);
   if (name === 'Bash' && typeof fields.command === 'string') return fields.command;
   if (FILE_TOOLS.has(name)) {
     const p = fields.file_path ?? fields.path ?? fields.notebook_path;
@@ -211,6 +242,7 @@ function todoView(todos) {
 function toolIcon(name) {
   if (name === 'Bash') return icon('terminal');
   if (FILE_TOOLS.has(name)) return icon('file');
+  if (computerAction(name)) return icon('monitor');
   return icon('cpu');
 }
 
@@ -269,7 +301,7 @@ export function createToolCard(part) {
       },
     },
     toolIcon(part.name),
-    h('strong', { 'data-part': 'tool-name' }, part.name),
+    h('strong', { 'data-part': 'tool-name', title: part.name }, toolName(part.name)),
     h(
       'code',
       {
@@ -519,6 +551,9 @@ export function createApprovalCard({ tool, input, remember, url, onAnswer }) {
   } else if (SENDING_TOOLS[tool] && typeof fields.message === 'string') {
     titleText = t(SENDING_TOOLS[tool], { title: typeof fields.session === 'string' ? fields.session : '' });
     body = h('pre', { 'data-part': 'approval-input' }, fields.message);
+  } else if (computerAction(tool)) {
+    titleText = toolName(tool);
+    body = h('pre', { 'data-part': 'approval-input' }, toolPreview(tool, input) || fullInput(tool, input));
   } else if (tool === 'mcp__browser__navigate' || tool === 'mcp__browser__new_tab') {
     titleText = tool === 'mcp__browser__navigate' ? t('session.approval.browserNavigate') : t('session.approval.browserNewTab');
     body = h('pre', { 'data-part': 'approval-input' }, url ?? fullInput(tool, input));

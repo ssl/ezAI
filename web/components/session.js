@@ -160,6 +160,7 @@ export function sessionView(params, outlet, ctx) {
       composer.restore(res.text, res.images);
     },
     autoCompactDefault: () => state.get().settings?.autoCompact ?? true,
+    computerAllowed: () => state.get().computer?.enabled === true,
   });
   /** A message taken back from a toast while this view was open, or before it opened. */
   const takeBack = () => {
@@ -195,6 +196,8 @@ export function sessionView(params, outlet, ctx) {
         paneOpen: sidePane.isOpen(),
         onTogglePane: () => sidePane.toggle(),
         onActions: (anchor) => openMenu(anchor, actions.menuItems()),
+        computerOn: !!session.computer && state.get().computer?.enabled === true,
+        onComputerOff: () => update({ computer: false }),
       }),
     );
   }

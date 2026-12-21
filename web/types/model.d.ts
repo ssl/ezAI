@@ -44,6 +44,8 @@ type SkillDetail = import('../../protocol/index.ts').SkillDetail;
 type SkillHubResult = import('../../protocol/index.ts').SkillHubResult;
 type SkillPreview = import('../../protocol/index.ts').SkillPreview;
 type StartupStatus = import('../../protocol/index.ts').StartupStatus;
+type ComputerStatus = import('../../protocol/index.ts').ComputerStatus;
+type ComputerPane = import('../../protocol/index.ts').ComputerPane;
 type TailscaleStatus = import('../../protocol/index.ts').TailscaleStatus;
 type VoiceStatus = import('../../protocol/index.ts').VoiceStatus;
 type VoiceModelName = import('../../protocol/index.ts').VoiceModelName;
@@ -150,6 +152,8 @@ interface AppState {
   memory: MemoryBlock[] | null;
   /** Saved prompts by name, for /name in every composer; null until the daemon answered. */
   prompts: SavedPrompt[] | null;
+  /** Computer use on this computer; null until the daemon answered. */
+  computer: ComputerStatus | null;
 }
 type AppStateStore = StateStore<AppState>;
 

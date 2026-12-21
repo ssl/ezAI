@@ -1,0 +1,27 @@
+{
+  "section": "Computer use",
+  "enable": "Allow computer use",
+  "on": "On",
+  "off": "Off",
+  "screen": "Screen Recording",
+  "accessibility": "Accessibility",
+  "granted": "Allowed",
+  "missing": "Missing",
+  "open": "Open",
+  "turnOn": "Turn on computer use",
+  "turnOff": "Turn off computer use",
+  "active": "Computer use on",
+  "tools": {
+    "screenshot": "Screenshot",
+    "cursor_position": "Pointer position",
+    "click": "Click",
+    "double_click": "Double click",
+    "right_click": "Right click",
+    "move": "Move pointer",
+    "drag": "Drag",
+    "type": "Type",
+    "key": "Key",
+    "scroll": "Scroll",
+    "wait": "Wait"
+  }
+}

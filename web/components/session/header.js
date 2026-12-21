@@ -95,10 +95,10 @@ function statusBadge(status) {
 
 /**
  * `usageEl` is kept by the caller, so token counts can tick without a full repaint.
- * @param {{ session: Session, goal: SessionGoal | null | undefined, memory: number, usageEl: HTMLElement, paneOpen: boolean, onTogglePane: () => void, onActions: (anchor: HTMLElement) => void }} view
+ * @param {{ session: Session, goal: SessionGoal | null | undefined, memory: number, usageEl: HTMLElement, paneOpen: boolean, onTogglePane: () => void, onActions: (anchor: HTMLElement) => void, computerOn: boolean, onComputerOff: () => void }} view
  * @returns {(HTMLElement | null)[]}
  */
-export function headerNodes({ session, goal, memory, usageEl, paneOpen, onTogglePane, onActions }) {
+export function headerNodes({ session, goal, memory, usageEl, paneOpen, onTogglePane, onActions, computerOn, onComputerOff }) {
   return [
     session.cwd ? h('span', { 'data-part': 'session-cwd', class: 'ez-mono ez-muted', title: session.cwd }, shortPath(session.cwd)) : null,
     statusBadge(session.status),
@@ -106,6 +106,23 @@ export function headerNodes({ session, goal, memory, usageEl, paneOpen, onToggle
     memoryLink(memory),
     usageEl,
     contextMeter(session.context),
+    computerOn
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'ez-btn',
+            'data-variant': 'ghost',
+            'data-size': 'icon',
+            'data-part': 'computer-toggle',
+            'aria-pressed': 'true',
+            'aria-label': t('computer.turnOff'),
+            title: t('computer.active'),
+            onclick: onComputerOff,
+          },
+          icon('monitor'),
+        )
+      : null,
     session.browser
       ? h(
           'button',

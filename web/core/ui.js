@@ -85,6 +85,7 @@ export const ICONS = {
   code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
   chat: '<path d="M5 5h14v10H9l-4 4z"/>',
   plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.2 2.5 13.8 0 16M12 4c-2.5 2.2-2.5 13.8 0 16"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
   forward: '<path d="m9 6 6 6-6 6"/>',
@@ -99,7 +100,7 @@ export const ICONS = {
 };
 
 // i18n
-export const I18N_NAMESPACES = ['files', 'models', 'usage', 'routines', 'agents', 'notify', 'skills', 'prompts', 'mcp'];
+export const I18N_NAMESPACES = ['files', 'models', 'usage', 'routines', 'agents', 'notify', 'skills', 'prompts', 'mcp', 'computer'];
 /** @typedef {Record<string, unknown>} I18nDict */
 /** @type {I18nDict} */
 let dict = {};

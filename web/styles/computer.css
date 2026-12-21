@@ -1,0 +1,14 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: ezAI's own tokens (existing Settings and session system) · signature: the permission rows, a state and one action each · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E5 S4 R5 V3 · weakest: V, it reuses Settings rows, badges and the header icon buttons on purpose */
+
+[data-part="computer-permission"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ez-s2) var(--ez-s3);
+  min-width: 0;
+}
+[data-part="computer-toggle"][aria-pressed="true"] {
+  color: var(--ez-warning);
+}

@@ -50,6 +50,7 @@ async function boot() {
       updating: false,
       memory: null,
       prompts: null,
+      computer: null,
     }),
   );
 
@@ -124,6 +125,15 @@ async function boot() {
       .then((prompts) => state.set({ prompts }))
       .catch(() => {});
   client.on('prompts.updated', (e) => state.set({ prompts: e.prompts }));
+  const refreshComputer = () =>
+    client
+      .request('computer.status')
+      .then((computer) => state.set({ computer }))
+      .catch(() => {});
+  client.on('computer.updated', (e) => {
+    const cur = state.get().computer;
+    if (cur) state.set({ computer: { ...cur, enabled: e.enabled } });
+  });
   client.on('session.updated', (e) =>
     state.set((s) => {
       const i = s.sessions.findIndex((x) => x.id === e.session.id);
@@ -193,10 +203,12 @@ async function boot() {
     refreshSessions();
     refreshMemory();
     refreshPrompts();
+    refreshComputer();
   });
   await Promise.all([refreshProfiles(), refreshSessions()]);
   refreshMemory();
   refreshPrompts();
+  refreshComputer();
 
   let routesSet = false;
   /** @type {(() => void)[]} listeners of the shell on screen, removed before it is drawn again */
