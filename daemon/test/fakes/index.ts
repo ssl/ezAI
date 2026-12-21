@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ControlModel } from '../../src/lib/claude-control.ts';
 import type { Engines } from '../../src/sessions/engines.ts';
+import { fakeComputer } from './fake-computer.ts';
 import { FakeRuntime } from './fake-runtime.ts';
 
 const FAKE_MODELS: ControlModel[] = [
@@ -54,6 +55,7 @@ export function fakeEngines(opts: { chat?: boolean } = {}): Partial<Engines> {
     claudeCode: () => new FakeRuntime(),
     claudeModels: async () => FAKE_MODELS,
     claudeMcp: async () => [],
+    computer: fakeComputer(),
     ...(opts.chat
       ? {
           // a chat has no tools and no usage limit: those markers are plain text here

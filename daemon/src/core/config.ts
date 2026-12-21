@@ -38,6 +38,8 @@ export interface Config {
   profiles: ProfileConfig[];
   /** Open the desktop app when ezAI starts at login. */
   openDesktop?: boolean;
+  /** Settings › Computer use: sessions that switch it on may operate this Mac's mouse and keyboard. */
+  computerUse?: boolean;
   /** Settings › Phone access. `origin` is the entry of `allowedOrigins` ezAI added itself, the only one it removes again. */
   tailscale?: TailscaleConfig;
 }
@@ -106,6 +108,7 @@ const CONFIG_SCHEMA: Schema = S.obj(
     claudeConfigDir: S.optStr({ minLength: 1 }),
     ollamaUrl: S.optStr({ minLength: 1 }),
     openDesktop: S.optBool(),
+    computerUse: S.optBool(),
     tailscale: { ...S.obj({ serve: S.bool(), funnel: S.bool(), origin: S.optStr() }, true), optional: true },
     profiles: {
       type: 'array',

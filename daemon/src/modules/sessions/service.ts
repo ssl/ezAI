@@ -20,6 +20,7 @@ export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void
     }),
     has: (id) => store.get(id) !== null,
     pageAllowed: (id, origin) => pageAllowed(ctx, id, origin),
+    computer: (id) => store.get(id)?.computer === true,
     bypass: (id) => store.get(id)?.permissionMode === 'bypass',
     list: () => store.list().map((r) => sessionInfo(ctx, r)),
     async wait(id) {

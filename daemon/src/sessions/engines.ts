@@ -1,8 +1,10 @@
-// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome and the whisper.cpp models; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models and the screen, mouse and keyboard of computer use; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
 import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '../lib/claude-control.ts';
+import type { ComputerDriver } from '../lib/computer/driver.ts';
+import { computerDriverFor } from '../lib/computer/mac.ts';
 import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
 import type { Ollama } from '../lib/ollama.ts';
 import { SKILL_HUB_URLS, type SkillHubUrls } from '../lib/skill-hub.ts';
@@ -32,6 +34,8 @@ export interface Engines {
   browserChannel: string;
   /** Where the whisper.cpp models are downloaded from, and the size and hash each must have; tests serve small stand-ins. */
   whisper: { url: string; models: readonly WhisperModelFile[] };
+  /** Mouse, keyboard and screen of this computer for computer use; null where it is not supported (anything but macOS). Tests give a fake. */
+  computer: ComputerDriver | null;
 }
 
 export const defaultEngines: Engines = {
@@ -45,4 +49,5 @@ export const defaultEngines: Engines = {
   hardware: cachedHardware(),
   browserChannel: 'chrome',
   whisper: { url: WHISPER_MODEL_URL, models: WHISPER_MODELS },
+  computer: computerDriverFor(),
 };

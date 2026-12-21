@@ -109,6 +109,8 @@ function startTurn(
       const cur = mustGet(ctx, id);
       const profile = profiles.get(cur.profileId);
       const browser = app.services.browser;
+      const computer = cur.kind === 'code' && cur.computer && app.services.computer?.enabled() ? app.services.computer : undefined;
+      const autoAllowTools = [...(cur.browser && browser ? browser.autoAllowed : []), ...(computer?.autoAllowed ?? [])];
       const keepsProcess = ownsTranscript(ctx, cur);
       const memory = app.services.memory?.textFor(cur.profileId);
       // a chat has no tools, so no MCP servers either
@@ -151,7 +153,9 @@ function startTurn(
         compact: compactPolicy(ctx, cur),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
-        ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id), autoAllowTools: browser.autoAllowed } : {}),
+        ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id) } : {}),
+        ...(computer ? { computer: true, computerTool: (name, args) => computer.callTool(id, name, args) } : {}),
+        ...(autoAllowTools.length ? { autoAllowTools } : {}),
       };
       const answered: TurnSink = fork
         ? {

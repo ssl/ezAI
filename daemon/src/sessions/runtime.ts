@@ -10,6 +10,7 @@ import type {
   SessionMessage,
 } from '../../../protocol/index.ts';
 import type { McpLaunch } from '../lib/mcp-client.ts';
+import type { ToolResult } from './browser-tools.ts';
 
 export interface TurnInput {
   credentialVersion?: number; // changes when the account's token changes
@@ -42,6 +43,10 @@ export interface TurnInput {
   browser: boolean;
   /** Builds the in-process browser MCP server. */
   browserServer?: () => Promise<unknown>;
+  /** Computer use is exposed to Claude as mcp__computer__*. */
+  computer?: boolean;
+  /** Runs one computer tool in the daemon, which owns the screen, mouse and keyboard. */
+  computerTool?: (name: string, args: unknown) => Promise<ToolResult>;
   /** Tools Claude may use without asking. */
   autoAllowTools?: string[];
   additionalDirectories: string[];

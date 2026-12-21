@@ -32,6 +32,8 @@ export interface SessionsService {
   has(id: string): boolean;
   /** A browser tool may keep a page of `origin` open without asking the user. */
   pageAllowed(id: string, origin: string): boolean;
+  /** The session has computer use switched on. */
+  computer(id: string): boolean;
   /** The session runs in bypass, where nothing is asked. */
   bypass(id: string): boolean;
   list(): SessionInfo[];

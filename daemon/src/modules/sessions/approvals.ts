@@ -1,6 +1,7 @@
 import type { PendingApproval, PermissionMode } from '../../../../protocol/index.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { isBrowserTool, NAVIGATION_BROWSER_TOOLS, READ_ONLY_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
+import { isComputerTool, READ_ONLY_COMPUTER_TOOLS } from '../../sessions/computer-tools.ts';
 import type { ApprovalDecision, ApprovalRequest } from '../../sessions/runtime.ts';
 import { isSessionTool } from '../../sessions/session-tools.ts';
 import { getSettings } from '../core-modules.ts';
@@ -22,6 +23,14 @@ export function browserVerdict(mode: PermissionMode | undefined, tool: string): 
   if (READ_ONLY_BROWSER_TOOLS.includes(tool) || mode === 'bypass') return true;
   if (mode === 'plan') return false;
   if (mode === 'accept-edits' && NAVIGATION_BROWSER_TOOLS.includes(tool)) return true;
+  return null;
+}
+
+/** What the session's mode decides about a computer tool before anyone is asked: looking runs, acting asks unless in bypass. */
+export function computerVerdict(mode: PermissionMode | undefined, tool: string): boolean | null {
+  if (!isComputerTool(tool)) return null;
+  if (READ_ONLY_COMPUTER_TOOLS.includes(tool) || mode === 'bypass') return true;
+  if (mode === 'plan') return false;
   return null;
 }
 
@@ -48,7 +57,7 @@ export function requestApproval(
     const row = store.get(id);
     if (!opts.own && isSessionTool(req.tool)) return resolveP({ allow: true });
     // the mode is read per request, so a change during the turn holds for the next tool call
-    const verdict = browserVerdict(row?.permissionMode, req.tool);
+    const verdict = browserVerdict(row?.permissionMode, req.tool) ?? computerVerdict(row?.permissionMode, req.tool);
     if (verdict !== null) return resolveP({ allow: verdict });
     // file rules hold inside the working folder only
     const cwd = row?.cwd ?? null;

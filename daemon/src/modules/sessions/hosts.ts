@@ -633,6 +633,7 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
       return row.kind === 'code' ? sessionMcp(ctx, row).servers() : [];
     },
     browserTool: (sid, name, args) => app.service('browser').callTool(sid, name, args),
+    computerTool: (sid, name, args) => app.service('computer').callTool(sid, name, args),
     settle: (sid, err) => lives.get(sid)?.finish(err),
     resume: (sid) => {
       if (ctx.stopping || lives.has(sid) || !store.get(sid)) return null;

@@ -1,6 +1,7 @@
 // A module registers its service in init(); app.services.name may be absent, since tests start the daemon with a subset of modules.
 
 import type { BrowserService } from '../modules/browser.ts';
+import type { ComputerService } from '../modules/computer.ts';
 import type { DevicesService } from '../modules/devices.ts';
 import type { PreviewService } from '../modules/files.ts';
 import type { McpService } from '../modules/mcp.ts';
@@ -18,6 +19,7 @@ export interface Services {
   tasks: TasksService;
   routines: RoutinesService;
   browser: BrowserService;
+  computer: ComputerService;
   preview: PreviewService;
   update: UpdateService;
   memory: MemoryService;

@@ -39,6 +39,7 @@ function runtime(
     env: async () => ({}),
     mcp: async () => [],
     browserTool,
+    computerTool: browserTool,
     settle() {},
     resume: () => null,
     interrupted() {},

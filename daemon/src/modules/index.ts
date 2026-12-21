@@ -2,6 +2,7 @@ import type { Module } from '../core/app.ts';
 import { accountsModule } from './accounts.ts';
 import { agentsModule } from './agents.ts';
 import { browserModule } from './browser.ts';
+import { computerModule } from './computer.ts';
 import { auditModule, settingsModule, storeModule } from './core-modules.ts';
 import { devicesModule } from './devices.ts';
 import { filesModule } from './files.ts';
@@ -35,6 +36,7 @@ export const MODULES: Module[] = [
   skillsModule,
   promptsModule,
   browserModule,
+  computerModule,
   sessionsModule,
   themesModule,
   filesModule,

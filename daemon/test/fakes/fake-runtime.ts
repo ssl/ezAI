@@ -91,7 +91,7 @@ export async function callMcpTool(
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
- * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage.
+ * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage, `[computer <tool> {json}]` calls a computer tool (asking the approval Claude Code asks first, unless it is allowed without) and answers with its text.
  */
 export class FakeRuntime implements Runtime {
   /** sid -> fake process (only its background tasks matter). */
@@ -203,6 +203,36 @@ export class FakeRuntime implements Runtime {
       if (signal.aborted) return;
       sink.tool({ type: 'tool_result', toolUseId, content: r.text, ...(r.isError ? { isError: true } : {}) });
       await this.reply(input, sink, signal, `${r.isError ? 'Tool error' : 'Tool'}: ${r.text}`, delay);
+      return;
+    }
+
+    const computer = /\[computer (\w+) (\{.*?\})\]/.exec(prompt);
+    if (computer?.[1] && computer[2]) {
+      const name = `mcp__computer__${computer[1]}`;
+      const args: unknown = JSON.parse(computer[2]);
+      const toolUseId = `tu_${randomUUID()}`;
+      sink.tool({ type: 'tool_use', toolUseId, name, input: args });
+      if (!input.computer || !input.computerTool) {
+        sink.tool({ type: 'tool_result', toolUseId, content: `No such tool available: ${name}`, isError: true });
+        await this.reply(input, sink, signal, 'Computer: none', delay);
+        return;
+      }
+      // like Claude Code: what allowedTools lists runs without asking
+      const d = input.autoAllowTools?.includes(name) ? { allow: true } : await sink.approval({ tool: name, input: args });
+      const r = d.allow
+        ? await input.computerTool(computer[1], args)
+        : { content: [{ type: 'text' as const, text: 'denied' }], isError: true };
+      if (signal.aborted) return;
+      const said = r.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join(' ');
+      const images = r.content.flatMap((c) => (c.type === 'image' ? [{ mediaType: c.mimeType, data: c.data }] : []));
+      sink.tool({
+        type: 'tool_result',
+        toolUseId,
+        content: said,
+        ...(images.length ? { images } : {}),
+        ...(r.isError ? { isError: true } : {}),
+      });
+      await this.reply(input, sink, signal, `${r.isError ? 'Computer error' : 'Computer'}: ${said}`, delay);
       return;
     }
 

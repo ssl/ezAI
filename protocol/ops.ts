@@ -7,6 +7,7 @@ import type {
   ApiProbeResult,
   AuditEntry,
   CommandInfo,
+  ComputerStatus,
   Device,
   Empty,
   FileEntry,
@@ -79,6 +80,12 @@ export interface OpResults {
   'browser.close': Empty;
   'browser.hello': Empty;
   'browser.unbind': Empty;
+
+  'computer.status': ComputerStatus;
+  /** Turning it on is refused to a client that is not on this computer. */
+  'computer.set': ComputerStatus;
+  /** Opens the System Settings pane of a permission on this computer; refused to a remote client. */
+  'computer.openSettings': Empty;
 
   /** Signed-in devices (scope admin): a one-time pairing code, the list, and removing one, which ends its connections. */
   'devices.list': Device[];

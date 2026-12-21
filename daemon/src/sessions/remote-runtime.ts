@@ -45,6 +45,7 @@ export interface RemoteDeps {
   /** The user's MCP servers for the session's account, secrets included. */
   mcp(sid: string): Promise<McpLaunch[]>;
   browserTool(sid: string, name: string, args: unknown): Promise<ToolResult>;
+  computerTool(sid: string, name: string, args: unknown): Promise<ToolResult>;
   /** Settles the turn the sessions module has open for the session, here and now. */
   settle(sid: string, err?: unknown): void;
   /** Re-opens the turn that was under way when the previous daemon stopped. Null when that is not possible. */
@@ -121,7 +122,7 @@ export class RemoteRuntime implements Runtime {
     const sid = input.sid;
     const port = this.port(sid);
     if (port.run) return Promise.reject(new ProtoErr('conflict', 'session is already running'));
-    const { env, host, browserServer, mcpServers, ...wire } = input;
+    const { env, host, browserServer, mcpServers, computerTool, ...wire } = input;
     return new Promise((resolve, reject) => {
       const run: Run = {
         id: randomUUID(),
@@ -129,6 +130,7 @@ export class RemoteRuntime implements Runtime {
         input: {
           ...wire,
           browser: wire.browser && browserServer !== undefined,
+          computer: wire.computer === true && computerTool !== undefined,
           // Claude Code keeps its own transcript; the others only read the history to prime a new thread, and in full it would not fit in a frame
           history: this.deps.engine(sid) === 'claude-code' ? [] : primeHistory(wire.history),
         },
@@ -417,6 +419,13 @@ export class RemoteRuntime implements Runtime {
         const { name, args } = frame.params;
         Promise.resolve()
           .then(() => this.deps.browserTool(sid, name, args))
+          .then(ok, failed);
+        return;
+      }
+      case 'computer.tool': {
+        const { name, args } = frame.params;
+        Promise.resolve()
+          .then(() => this.deps.computerTool(sid, name, args))
           .then(ok, failed);
         return;
       }

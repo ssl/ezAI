@@ -173,6 +173,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       model: S.optStr({ minLength: 1, maxLength: 200 }),
       effort: S.optStr({ enum: EFFORTS }),
       browser: S.optBool(),
+      computer: S.optBool(),
       archived: S.optBool(),
       autoCompact: S.optBool(),
     }),
@@ -184,6 +185,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
         model?: string;
         effort?: Effort;
         browser?: boolean;
+        computer?: boolean;
         autoCompact?: boolean;
       },
     ) => {
@@ -196,6 +198,11 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       if (patch.model !== undefined) p.model = patch.model;
       if (patch.effort !== undefined) p.effort = patch.effort;
       if (patch.browser !== undefined) p.browser = patch.browser;
+      if (patch.computer) {
+        if (cur.kind !== 'code') throw new ProtoErr('bad_request', 'computer use needs a code session');
+        if (!ctx.app.services.computer?.enabled()) throw new ProtoErr('forbidden', 'computer use is off in Settings');
+      }
+      if (patch.computer !== undefined) p.computer = patch.computer;
       if (patch.archived !== undefined) p.archived = patch.archived;
       if (patch.autoCompact !== undefined) p.autoCompact = patch.autoCompact;
       store.patch(id, p);

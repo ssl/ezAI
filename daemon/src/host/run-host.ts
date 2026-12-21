@@ -16,6 +16,7 @@ import {
   BROWSER_RESTART_RESULT,
   type CallFrame,
   type CallResults,
+  COMPUTER_RESTART_RESULT,
   type DeltaFrame,
   encodeFrame,
   FrameReader,
@@ -261,6 +262,18 @@ export async function runHost(opts: HostOptions): Promise<void> {
     });
   }
 
+  function computerTool(name: string, args: unknown): Promise<ToolResult> {
+    return new Promise((resolve, reject) => {
+      ask({ t: 'req', id: nextRequest++, method: 'computer.tool', params: { name, args } }, (a) => {
+        if (a.why === 'lost') resolve(COMPUTER_RESTART_RESULT);
+        else if (a.why === 'cancelled') reject(new Error('the turn ended'));
+        else if (!a.res.ok) reject(new Error(a.res.error.message));
+        else if (reqResultGuards['computer.tool'](a.res.result)) resolve(a.res.result);
+        else reject(new Error('the daemon answered the computer tool with something else'));
+      });
+    });
+  }
+
   function browserTool(name: string, args: unknown): Promise<ToolResult> {
     return new Promise((resolve, reject) => {
       ask({ t: 'req', id: nextRequest++, method: 'browser.tool', params: { name, args } }, (a) => {
@@ -376,6 +389,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       host: sessionHost,
       ...(wire.kind === 'code' ? { mcpServers } : {}),
       ...(wire.browser ? { browserServer: () => browserServer(browserTool) } : {}),
+      ...(wire.computer ? { computerTool } : {}),
     };
     // inside a promise chain, so a runtime that throws before its first await ends the turn as well
     Promise.resolve()
@@ -508,7 +522,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
     log('daemon disconnected');
     for (const [id, r] of requests) {
       // a tool call the daemon may have carried out is not asked again
-      if (r.sentTo !== l || r.frame.method !== 'browser.tool') continue;
+      if (r.sentTo !== l || (r.frame.method !== 'browser.tool' && r.frame.method !== 'computer.tool')) continue;
       requests.delete(id);
       r.done({ why: 'lost' });
     }

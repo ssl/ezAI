@@ -32,6 +32,7 @@ import {
   toolResultPart,
   userContent,
 } from './claude-sdk-mapping.ts';
+import { buildComputerMcp } from './computer-tools.ts';
 import {
   chatSystemPrompt,
   memoryKey,
@@ -183,6 +184,7 @@ function processKey(i: TurnInput): string {
     i.configDir,
     i.effort,
     i.browser,
+    i.computer === true,
     i.additionalDirectories,
     i.attachments ?? null,
     i.credentialVersion ?? 0,
@@ -253,6 +255,11 @@ class ClaudeProcess {
   ): Promise<ClaudeProcess> {
     const env = { ...(await input.env()), ...compactEnv(input) };
     const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
+    const computer = input.kind === 'code' && input.computer && input.computerTool ? await buildComputerMcp(input.computerTool) : null;
+    const ezaiMcp = {
+      ...(browser ? { browser: browser as McpSdkServerConfigWithInstance } : {}),
+      ...(computer ? { computer: computer as McpSdkServerConfigWithInstance } : {}),
+    };
     const userMcp = input.kind === 'code' && input.mcpServers ? sdkMcpServers(await input.mcpServers()) : {};
     const claudeBin = sdkClaudeBinary(env.PATH);
     // the SDK's callbacks need the process and the process needs the SDK's query: they meet here
@@ -298,10 +305,8 @@ class ClaudeProcess {
             },
             ...sdkExtras(input),
             // next to the servers of the account's own settings; browserServer() is typed unknown in TurnInput, it returns what createSdkMcpServer() built
-            ...(browser || Object.keys(userMcp).length
-              ? { mcpServers: { ...userMcp, ...(browser ? { browser: browser as McpSdkServerConfigWithInstance } : {}) } }
-              : {}),
-            ...(browser ? { allowedTools: input.autoAllowTools ?? [] } : {}),
+            ...(Object.keys(ezaiMcp).length || Object.keys(userMcp).length ? { mcpServers: { ...userMcp, ...ezaiMcp } } : {}),
+            ...(Object.keys(ezaiMcp).length ? { allowedTools: input.autoAllowTools ?? [] } : {}),
             // bypass must be allowed at launch so it can be switched to later without a restart
             allowDangerouslySkipPermissions: true,
             // CLAUDE.md, skills, commands, hooks and project MCP servers, as in Claude Code itself

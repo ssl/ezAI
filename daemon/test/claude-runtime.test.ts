@@ -423,3 +423,31 @@ test('a fork starts a new process that resumes at its entry; a refused fork fail
   assert.equal(launches[4]?.resumeSessionAt, undefined);
   rt.closeAll();
 });
+
+test('a code session with computer use gets the computer server and its unasked tools; switching it starts a new process', async () => {
+  const seen: Options[] = [];
+  const sdk = fakeSdk();
+  const rt = new ClaudeRuntime(async () => {
+    const q = await sdk();
+    return (args) => {
+      seen.push(args.options ?? {});
+      return q(args);
+    };
+  });
+  const auto = ['mcp__computer__screenshot', 'mcp__computer__cursor_position', 'mcp__computer__wait'];
+  try {
+    const on = input({ computer: true, computerTool: async () => ({ content: [] }), autoAllowTools: auto });
+    await soon(rt.run(on, sink, new AbortController().signal));
+    const server = seen[0]?.mcpServers?.computer;
+    assert.ok(server && server.type === 'sdk' && server.name === 'computer');
+    assert.deepEqual(seen[0]?.allowedTools, auto);
+    await soon(rt.run(on, sink, new AbortController().signal));
+    assert.equal(seen.length, 1, 'the same process for the next turn');
+    await soon(rt.run(input(), sink, new AbortController().signal));
+    assert.equal(seen.length, 2);
+    assert.equal(seen[1]?.mcpServers, undefined);
+    assert.equal(seen[1]?.allowedTools, undefined);
+  } finally {
+    rt.closeAll();
+  }
+});

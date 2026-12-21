@@ -34,7 +34,7 @@ import type {
 export const HOST_PROTO = 1;
 
 /** A turn's input without the members that are functions, which the host builds itself. */
-export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers'>;
+export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers' | 'computerTool'>;
 
 export interface WireError {
   code?: ErrorCode;
@@ -71,6 +71,7 @@ export interface ReqParams {
   approval: ApprovalRequest;
   env: Record<string, never>;
   'browser.tool': { name: string; args: unknown };
+  'computer.tool': { name: string; args: unknown };
   mcp: Record<string, never>;
 }
 export interface ReqResults {
@@ -78,6 +79,7 @@ export interface ReqResults {
   /** Holds the account's credentials: the host hands it to the engine and keeps it nowhere. */
   env: Record<string, string>;
   'browser.tool': ToolResult;
+  'computer.tool': ToolResult;
   /** Holds the secrets of the user's MCP servers, kept nowhere either. */
   mcp: McpLaunch[];
 }
@@ -185,6 +187,12 @@ export interface SpillHeader {
 export function spillPathFor(socket: string): string {
   return `${socket.replace(/\.sock$/, '')}.outbox.ndjson`;
 }
+
+/** What a computer tool call answers when the daemon went away while it ran: a click cannot safely be done twice. */
+export const COMPUTER_RESTART_RESULT: ToolResult = {
+  content: [{ type: 'text', text: 'ezAI restarted during this action; take a screenshot and retry' }],
+  isError: true,
+};
 
 /** What a browser tool call answers when the daemon went away while it ran: a click cannot safely be done twice. */
 export const BROWSER_RESTART_RESULT: ToolResult = {
@@ -353,6 +361,7 @@ const isTurnInput = obj<WireTurnInput>({
   skillsOff: opt(list(isString)),
   effort: among(EFFORTS),
   browser: isBoolean,
+  computer: opt(isBoolean),
   autoAllowTools: opt(list(isString)),
   additionalDirectories: list(isString),
   attachments: opt(isString),
@@ -404,6 +413,12 @@ const isReq = variants<'method', ReqFrame>('method', {
     method: exactly('browser.tool'),
     params: obj({ name: isString, args: isAnything }),
   }),
+  'computer.tool': obj({
+    t: exactly('req'),
+    id: isCount,
+    method: exactly('computer.tool'),
+    params: obj({ name: isString, args: isAnything }),
+  }),
   mcp: obj({ t: exactly('req'), id: isCount, method: exactly('mcp'), params: isEmpty }),
 });
 /** What the host accepts as the answer to each of its requests. */
@@ -411,6 +426,7 @@ export const reqResultGuards: { [M in ReqMethod]: Guard<ReqResults[M]> } = {
   approval: obj<ApprovalDecision>({ allow: isBoolean, remember: opt(exactly('session')), updatedInput: opt(isObject) }),
   env: isStringMap,
   'browser.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
+  'computer.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
   mcp: list(
     either(
       obj<McpStdioLaunch>({

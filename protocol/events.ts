@@ -69,6 +69,9 @@ export interface EventPayloads {
   'browser.wantClose': { sid: string; tabId: string };
   'browser.active': { sid: string; tabId: string };
 
+  // computer use
+  'computer.updated': { enabled: boolean };
+
   // models (scope models)
   'models.pull': ModelPullProgress;
   'models.setup': { line: string; done: boolean; error?: string };

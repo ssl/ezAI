@@ -275,6 +275,7 @@ export interface SessionInfo {
   effort: Effort; // SDK option `effort` ('default' = not set)
   archived?: boolean; // hidden from the sidebar's main list
   browser: boolean; // side browser available to Claude: always true for code sessions
+  computer?: boolean; // computer use switched on for this session; it acts only while computer use is on in settings
   autoCompact?: boolean | null; // compacts on its own near the end of the context window; null: as settings.autoCompact says
   context?: ContextFill | null; // context fill after the last turn
 }
@@ -842,6 +843,14 @@ export interface FolderListing {
   path: string;
   dirs: Array<{ name: string; path: string }>;
 }
+/** `computer.status`: computer use runs only on macOS; `permissions` is null when they could not be read, `error` says why. */
+export interface ComputerStatus {
+  supported: boolean;
+  enabled: boolean;
+  permissions: { screen: boolean; accessibility: boolean } | null;
+  error?: string;
+}
+export type ComputerPane = 'screen' | 'accessibility';
 export interface Settings {
   language: 'nl' | 'en';
   theme: string;

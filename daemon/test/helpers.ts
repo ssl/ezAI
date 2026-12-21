@@ -133,6 +133,8 @@ export async function startTestDaemon(
     hardware: async () => fakeMac(32),
     // never Hugging Face
     whisper: { url: 'http://127.0.0.1:9', models: [] },
+    // never this machine's screen, mouse or keyboard
+    computer: (await import('./fakes/fake-computer.ts')).fakeComputer(),
     ...(fakes ? (await import('./fakes/index.ts')).fakeEngines(fakes) : {}),
     ...opts.engines,
   };
