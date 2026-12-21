@@ -205,11 +205,22 @@ const registry = await startFakeRegistry(
   Object.fromEntries(MODEL_CATALOG.map((m) => [m.name.includes(':') ? m.name : `${m.name}:latest`, m.size])),
 );
 
+// whisper.cpp models from a stand-in for Hugging Face; the fake whisper-cli takes a moment, so the spinner can be seen
+const { startFakeWhisperModels } = await import('../daemon/test/fakes/fake-whisper-models.ts');
+const whisperModels = await startFakeWhisperModels({ base: 256 * 1024, small: 512 * 1024 });
+process.env.EZAI_FAKE_WHISPER_MS = '400';
+
 const d = await startDaemon({
   config,
   port: E2E_PORT,
   logger: silentLogger,
-  engines: { ...fakeEngines({ chat: true }), skillHub: skillHub.urls, modelRegistry: registry.url, hardware: async () => fakeMac(24) },
+  engines: {
+    ...fakeEngines({ chat: true }),
+    skillHub: skillHub.urls,
+    modelRegistry: registry.url,
+    hardware: async () => fakeMac(24),
+    whisper: { url: whisperModels.url, models: whisperModels.models },
+  },
   update: { run: updateRun, root: home },
 });
 // the specs assert English texts; a fresh daemon would follow the locale of the machine
@@ -222,6 +233,7 @@ const stop = async () => {
   await fakeApi.close();
   await skillHub.close();
   await registry.close();
+  await whisperModels.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);

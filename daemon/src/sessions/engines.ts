@@ -1,4 +1,4 @@
-// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware and the side browser's Chrome; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome and the whisper.cpp models; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
@@ -6,6 +6,7 @@ import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '.
 import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
 import type { Ollama } from '../lib/ollama.ts';
 import { SKILL_HUB_URLS, type SkillHubUrls } from '../lib/skill-hub.ts';
+import { WHISPER_MODEL_URL, WHISPER_MODELS, type WhisperModelFile } from '../lib/whisper.ts';
 import { ApiChatRuntime } from './api-chat-runtime.ts';
 import { ClaudeRuntime } from './claude-runtime.ts';
 import { OllamaChatRuntime } from './ollama-chat-runtime.ts';
@@ -29,6 +30,8 @@ export interface Engines {
   hardware(): Promise<ModelHardware>;
   /** The Chrome the side browser launches headless: the installed one ('chrome'), Playwright's own Chromium when there is none. Tests pick Playwright's full Chromium ('chromium'), never the machine's Chrome. */
   browserChannel: string;
+  /** Where the whisper.cpp models are downloaded from, and the size and hash each must have; tests serve small stand-ins. */
+  whisper: { url: string; models: readonly WhisperModelFile[] };
 }
 
 export const defaultEngines: Engines = {
@@ -41,4 +44,5 @@ export const defaultEngines: Engines = {
   modelRegistry: MODEL_REGISTRY,
   hardware: cachedHardware(),
   browserChannel: 'chrome',
+  whisper: { url: WHISPER_MODEL_URL, models: WHISPER_MODELS },
 };

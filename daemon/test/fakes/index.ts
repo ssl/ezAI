@@ -1,4 +1,4 @@
-// Stand-ins for signed-in clients. Nothing in daemon/src knows them: the scripted runtime goes in through `startDaemon({ engines })`, the executables through EZAI_CLAUDE_BIN, EZAI_CODEX_BIN and EZAI_AGY_BIN.
+// Stand-ins for signed-in clients. Nothing in daemon/src knows them: the scripted runtime goes in through `startDaemon({ engines })`, the executables through EZAI_CLAUDE_BIN, EZAI_CODEX_BIN, EZAI_AGY_BIN, EZAI_WHISPER_BIN and EZAI_FFMPEG_BIN.
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,13 @@ const FAKE_MODELS: ControlModel[] = [
   { value: 'haiku', displayName: 'Haiku', description: 'Haiku (fake)' },
 ];
 
-const STAND_INS = { EZAI_CLAUDE_BIN: 'fake-claude', EZAI_CODEX_BIN: 'fake-codex', EZAI_AGY_BIN: 'fake-agy' };
+const STAND_INS = {
+  EZAI_CLAUDE_BIN: 'fake-claude',
+  EZAI_CODEX_BIN: 'fake-codex',
+  EZAI_AGY_BIN: 'fake-agy',
+  EZAI_WHISPER_BIN: 'fake-whisper',
+  EZAI_FFMPEG_BIN: 'fake-ffmpeg',
+};
 const FAKES_PREFIX = 'ezai-fakes-';
 let standIns: Record<string, string> | undefined;
 

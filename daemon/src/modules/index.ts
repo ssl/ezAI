@@ -20,6 +20,7 @@ import { tasksModule } from './tasks.ts';
 import { themesModule } from './themes.ts';
 import { updateModule } from './update.ts';
 import { usageModule } from './usage.ts';
+import { voiceModule } from './voice.ts';
 
 /** Init order matters: core → profiles → sessions (uses profiles) → the rest. */
 export const MODULES: Module[] = [
@@ -46,4 +47,5 @@ export const MODULES: Module[] = [
   updateModule,
   startupModule,
   tailscaleModule,
+  voiceModule,
 ];

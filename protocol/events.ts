@@ -25,6 +25,7 @@ import type {
   TaskInfo,
   UpdatePhase,
   UpdateStatus,
+  VoiceStatus,
 } from './index.ts';
 
 export interface EventPayloads {
@@ -103,6 +104,10 @@ export interface EventPayloads {
   'devices.updated': { devices: Device[] };
   /** After `tailscale.set` and after the re-apply at start. */
   'tailscale.updated': { status: TailscaleStatus };
+
+  // speech to text
+  /** After `voice.set`, `voice.remove`, and while a model downloads (about 5 a second) and when it ends. */
+  'voice.updated': { status: VoiceStatus };
 
   // update
   /** A step of a running `update.apply` begins; `message` is detail for a log line (e.g. why a rollback started). */

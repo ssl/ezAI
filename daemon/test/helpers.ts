@@ -110,6 +110,9 @@ export async function startTestDaemon(
   process.env.EZAI_SECRETS = 'file';
   // never the Tailscale of this machine: a test that wants one sets the stand-in first
   process.env.EZAI_TAILSCALE ??= join(home, 'no-tailscale');
+  // nor its whisper.cpp and ffmpeg: the stand-ins come with the fake engines
+  process.env.EZAI_WHISPER_BIN ??= join(home, 'no-whisper');
+  process.env.EZAI_FFMPEG_BIN ??= join(home, 'no-ffmpeg');
   const { defaultConfig, loadConfig, saveConfig } = await import('../src/core/config.ts');
   const { startDaemon } = await import('../src/daemon.ts');
   const { silentLogger } = await import('../src/core/app.ts');
@@ -128,6 +131,8 @@ export async function startTestDaemon(
     // never the real Ollama registry or this machine's hardware
     modelRegistry: 'http://127.0.0.1:9',
     hardware: async () => fakeMac(32),
+    // never Hugging Face
+    whisper: { url: 'http://127.0.0.1:9', models: [] },
     ...(fakes ? (await import('./fakes/index.ts')).fakeEngines(fakes) : {}),
     ...opts.engines,
   };

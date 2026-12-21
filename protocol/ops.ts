@@ -54,6 +54,8 @@ import type {
   UpdateStatus,
   UploadState,
   UsageRow,
+  VoiceStatus,
+  VoiceTranscript,
 } from './index.ts';
 
 export interface OpResults {
@@ -238,5 +240,12 @@ export interface OpResults {
   'update.status': UpdateStatus;
 
   'usage.summary': UsageRow[];
+
+  'voice.download': VoiceStatus;
+  'voice.remove': VoiceStatus;
+  'voice.set': VoiceStatus;
+  'voice.status': VoiceStatus;
+  /** Each chunk answers with what was received; the last one with the text. */
+  'voice.transcribe': VoiceTranscript;
 }
 export type OpName = keyof OpResults;

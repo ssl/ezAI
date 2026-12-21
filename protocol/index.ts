@@ -851,3 +851,45 @@ export interface Settings {
   /** 50 to 95. */
   autoCompactPercent: number;
 }
+/** Where `voice.transcribe` sends audio: whisper.cpp on this computer, or an API account with `/audio/transcriptions`. */
+export type VoiceBackend = 'local' | 'api';
+/** A whisper.cpp model the daemon can download (`ggml-<name>.bin`). */
+export type VoiceModelName = 'base' | 'small';
+export interface VoiceModel {
+  name: VoiceModelName;
+  /** Bytes of the download. */
+  size: number;
+  installed: boolean;
+  /** Bytes so far while it downloads; absent otherwise. */
+  received?: number;
+}
+/** `voice.status`: what speech to text runs on, and whether it can run now. */
+export interface VoiceStatus {
+  backend: VoiceBackend | null;
+  /** A transcription can run now with the chosen backend. */
+  ready: boolean;
+  local: {
+    /** `whisper-cli` and `ffmpeg` were found. */
+    whisper: boolean;
+    ffmpeg: boolean;
+    /** The model the local backend uses. */
+    model: VoiceModelName;
+    models: VoiceModel[];
+    /** Why the last download failed; null after one that worked. */
+    error: string | null;
+  };
+  api: {
+    /** An API account on the OpenAI protocol. */
+    profileId: string | null;
+    /** The transcription model asked for; '' for `defaultModel`. */
+    model: string;
+    /** What the account's preset transcribes with: `whisper-large-v3-turbo` for Groq, `whisper-1` for the others. */
+    defaultModel: string;
+  };
+}
+/** `voice.transcribe`: the audio so far; `text` once the last chunk is in and the audio was transcribed. */
+export interface VoiceTranscript {
+  id: string;
+  received: number;
+  text: string | null;
+}

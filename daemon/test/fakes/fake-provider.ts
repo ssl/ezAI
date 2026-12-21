@@ -1,5 +1,5 @@
 // A stand-in API provider on loopback: /models, Anthropic Messages and OpenAI Chat Completions, both streaming, and the two
-// requests the code engine test makes (/responses, /v1/messages/count_tokens). Routes match by
+// requests the code engine test makes (/responses, /v1/messages/count_tokens), and OpenAI's /audio/transcriptions. Routes match by
 // suffix, so any base path works. Markers in the last user text pick a behaviour (see `reply`).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -77,6 +77,26 @@ function lastUser(protocol: Protocol, body: Record<string, unknown>): { text: st
     .map((p) => p.text)
     .join('\n');
   return { text, images: parts.filter((p) => p.type === (protocol === 'anthropic' ? 'image' : 'image_url')).length };
+}
+
+/** A multipart body as its fields; a file becomes `{name, type, size, text}`. */
+async function formFields(body: Buffer, contentType: string): Promise<Record<string, unknown>> {
+  const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData();
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of form.entries())
+    out[k] = typeof v === 'string' ? v : { name: v.name, type: v.type, size: v.size, text: await v.text() };
+  return out;
+}
+
+/** `/audio/transcriptions`: the audio's text back, or a failure its markers ask for (`[429]`, `[400]`). */
+function transcription(res: ServerResponse, body: Record<string, unknown>) {
+  const file = isRecord(body.file) ? body.file : null;
+  const text = file && typeof file.text === 'string' ? file.text : '';
+  if (!file || typeof body.model !== 'string')
+    return json(res, 400, errorBody('openai', 'invalid_request_error', 'file and model are required'));
+  if (text.includes('[429]')) return json(res, 429, errorBody('openai', 'rate_limit_error', 'Rate limit reached for requests'));
+  if (text.includes('[400]')) return json(res, 400, errorBody('openai', 'invalid_request_error', 'Invalid file format.'));
+  json(res, 200, { text: ` Heard: ${text.trim()} ` });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -201,19 +221,19 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const raw = await new Promise<string>((resolve) => {
-      let s = '';
-      req.setEncoding('utf8');
-      req.on('data', (d: string) => {
-        s += d;
-      });
-      req.on('end', () => resolve(s));
+    const bytes = await new Promise<Buffer>((resolve) => {
+      const parts: Buffer[] = [];
+      req.on('data', (d: Buffer) => parts.push(d));
+      req.on('end', () => resolve(Buffer.concat(parts)));
     });
+    const raw = bytes.toString('utf8');
     let body: unknown = raw;
     try {
       body = raw ? JSON.parse(raw) : null;
     } catch {}
     const url = new URL(req.url ?? '/', 'http://fake');
+    if (String(req.headers['content-type']).startsWith('multipart/form-data'))
+      body = await formFields(bytes, String(req.headers['content-type']));
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers[k] = v;
     const entry: FakeProviderRequest = { method: req.method ?? 'GET', path: url.pathname, search: url.search, headers, body };
@@ -242,7 +262,9 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
               ? { protocol: 'anthropic', run: (key) => stream(res, 'anthropic', isRecord(body) ? body : {}, key) }
               : req.method === 'POST' && url.pathname.endsWith('/chat/completions')
                 ? { protocol: 'openai', run: (key) => stream(res, 'openai', isRecord(body) ? body : {}, key) }
-                : null;
+                : req.method === 'POST' && url.pathname.endsWith('/audio/transcriptions')
+                  ? { protocol: 'openai', run: () => transcription(res, isRecord(body) ? body : {}) }
+                  : null;
     if (!route) return json(res, 404, { error: { message: `no route ${req.method} ${url.pathname}` } });
     const key = presented(req, route.protocol);
     if (state.key !== null && key !== state.key) {
