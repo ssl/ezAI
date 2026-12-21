@@ -47,6 +47,8 @@ interface EzaiDesktop {
   window: { close(): void; fullscreen(): void } | null;
   /** Absent in a desktop app too old to update itself. */
   relaunch?(): void;
+  /** macOS: starts the system's dictation in the focused field; resolves false where there is none. Absent elsewhere and in older apps. */
+  dictate?(): Promise<boolean>;
   browser: EzaiDesktopBrowser;
 }
 
@@ -63,6 +65,7 @@ interface EzaiInvokeChannels {
   'ezai:browser-nav': (sid: string, action: string, url?: string) => void;
   'ezai:browser-close': (sid: string) => void;
   'ezai:browser-dialog': (sid: string, tabId: string, id: number, accept: boolean) => void;
+  'ezai:dictate': () => boolean;
 }
 /** ipcRenderer.send to ipcMain.on. */
 interface EzaiSendChannels {
@@ -80,6 +83,27 @@ interface EzaiPushChannels {
 type EzaiUntrusted<F extends (...args: never[]) => unknown> = EzaiUnknowns<Parameters<F>>;
 type EzaiUnknowns<T extends unknown[]> = { [I in keyof T]: unknown };
 
+// The Web Speech API as the voice button uses it; Safari and Chrome name the constructor webkitSpeechRecognition.
+interface EzSpeechResult {
+  readonly isFinal: boolean;
+  readonly length: number;
+  [index: number]: { transcript: string };
+}
+interface EzSpeechRecognition extends EventTarget {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: ArrayLike<EzSpeechResult> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+type EzSpeechRecognitionCtor = new () => EzSpeechRecognition;
+
 interface Window {
   ezaiDesktop?: EzaiDesktop;
+  SpeechRecognition?: EzSpeechRecognitionCtor;
+  webkitSpeechRecognition?: EzSpeechRecognitionCtor;
 }

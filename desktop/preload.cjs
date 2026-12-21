@@ -41,6 +41,8 @@ const bridge = {
       }
     : null,
   relaunch: () => send('ezai:relaunch'),
+  /** macOS only: the system's own dictation, typing into the field that has the focus. */
+  dictate: process.platform === 'darwin' ? () => invoke('ezai:dictate') : undefined,
   browser: {
     /** Creates or reuses the native view of a tab, by default the active one. */
     attach: (sid, tabId) => invoke('ezai:browser-attach', String(sid), tabId == null ? undefined : String(tabId)),

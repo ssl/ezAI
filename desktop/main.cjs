@@ -1,6 +1,6 @@
 // The Electron app: the web app in a window, plus a browser view per session tab in the side panel (tabs.cjs).
 // The daemon drives those views with Playwright over CDP on 127.0.0.1.
-const { app, BrowserWindow, shell, dialog, nativeImage, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, nativeImage, powerMonitor, session } = require('electron');
 const { readFileSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const { homedir } = require('node:os');
@@ -101,6 +101,12 @@ registerIpc({
   dialogs,
   cdpPort: CDP_PORT,
   relaunch,
+  // the field the web app focused before it asked is the first responder the dictation types into
+  sendAction: (action) => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.focus();
+    Menu.sendActionToFirstResponder(action);
+  },
   windowAction: (action) => {
     if (!win) return;
     if (action === 'close') win.close();

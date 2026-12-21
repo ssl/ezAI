@@ -109,6 +109,22 @@ function isAppFrame(frame, daemon) {
   return !!frame && frame.parent === null && isAppUrl(frame.url, daemon);
 }
 
+/** The macOS action behind Edit > Start Dictation; other systems have none Electron can send. */
+const DICTATION_ACTION = 'startDictation:';
+
+/**
+ * Starts the dictation of the system, which types into the field that has the focus. macOS only: there it needs no
+ * microphone permission for the page, since the system records and the text arrives as typing.
+ * @param {string} platform
+ * @param {(action: string) => void} sendAction Menu.sendActionToFirstResponder
+ * @returns {boolean} whether it was asked for
+ */
+function startDictation(platform, sendAction) {
+  if (platform !== 'darwin') return false;
+  sendAction(DICTATION_ACTION);
+  return true;
+}
+
 /** What the web app itself uses: the copy buttons and the "turn finished" notifications. */
 const APP_PERMISSIONS = new Set(['clipboard-sanitized-write', 'notifications']);
 /** A site in a browser view may copy on a click, and nothing that reaches a device, the screen or the local network. */
@@ -214,5 +230,6 @@ module.exports = {
   mayOpenTab,
   normUrl,
   stageRect,
+  startDictation,
   tokenFor,
 };

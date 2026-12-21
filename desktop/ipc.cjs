@@ -1,14 +1,16 @@
 // IPC from the web app. Channel names and reply types come from web/types/globals.d.ts.
 // Arguments come from the renderer, so each handler gets them as unknown and checks them itself.
 const { ipcMain } = require('electron');
-const { activateTab, dropTab, normUrl, stageRect } = require('./guards.cjs');
+const { activateTab, dropTab, normUrl, stageRect, startDictation } = require('./guards.cjs');
 
 /**
+ * `ipc`, `platform` and `sendAction` are Electron's own unless a test passes stand-ins.
  * @param {{ fromApp: (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => boolean, tabs: ReturnType<typeof import('./tabs.cjs').createTabs>,
  *   dialogs: ReturnType<typeof import('./dialogs.cjs').createDialogs>, cdpPort: number, relaunch: () => void,
- *   windowAction: (action: unknown) => void }} o
+ *   windowAction: (action: unknown) => void, sendAction: (action: string) => void,
+ *   ipc?: Pick<Electron.IpcMain, 'handle' | 'on'>, platform?: string }} o
  */
-function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction }) {
+function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction, sendAction, ipc = ipcMain, platform = process.platform }) {
   /**
    * Registers a handler that only answers the app.
    * @template {keyof EzaiInvokeChannels} C
@@ -16,7 +18,7 @@ function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction }
    * @param {(...args: EzaiUntrusted<EzaiInvokeChannels[C]>) => ReturnType<EzaiInvokeChannels[C]> | Promise<ReturnType<EzaiInvokeChannels[C]>>} fn
    */
   function handle(channel, fn) {
-    ipcMain.handle(channel, (e, ...args) => {
+    ipc.handle(channel, (e, ...args) => {
       if (!fromApp(e)) throw new Error(`${channel}: not from the app window`);
       return fn(.../** @type {EzaiUntrusted<EzaiInvokeChannels[C]>} */ (args));
     });
@@ -28,7 +30,7 @@ function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction }
    * @param {(...args: EzaiUntrusted<EzaiSendChannels[C]>) => void} fn
    */
   function on(channel, fn) {
-    ipcMain.on(channel, (e, ...args) => {
+    ipc.on(channel, (e, ...args) => {
       if (fromApp(e)) fn(.../** @type {EzaiUntrusted<EzaiSendChannels[C]>} */ (args));
     });
   }
@@ -105,6 +107,7 @@ function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction }
     for (const sid of [...tabs.saved.sessions.keys()]) if (!keep.has(sid)) tabs.saved.sessions.delete(sid);
     tabs.storeSoon();
   });
+  handle('ezai:dictate', () => startDictation(platform, sendAction));
   // only a new process runs updated main and preload code
   on('ezai:relaunch', relaunch);
   on('ezai:window', windowAction);
