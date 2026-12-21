@@ -34,6 +34,7 @@
 * **Dictation.** Speak into the message field: macOS dictation in the desktop app, the browser's own speech recognition, or Whisper on your computer or an API account in Firefox.
 * **Background work.** Agents, scheduled routines and one-off tasks that notify you when they are done.
 * **Files, browser, usage.** Edit files in the folders you allow, watch the agent's browser next to the chat, see tokens per account, model and day.
+* **Computer use.** On macOS, opt in and a Claude session can see your screen and use the mouse and keyboard, asking before each action.
 * **Local first.** Sessions, files and keys stay on your machine. No hosted service, no telemetry.
 * **From anywhere.** Open the same app on your phone over your own private network.
 * **Nothing gets lost.** Code sessions keep running while ezAI restarts or updates itself; a cut-off turn continues.

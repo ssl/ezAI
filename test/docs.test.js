@@ -157,7 +157,7 @@ function protocolRows(...headings) {
 test('docs/protocol.md: every op in protocol/ops.ts has a row', () => {
   const ops = protocolNames('ops.ts', 'OpResults');
   assert.ok(ops.length > 80, `only ${ops.length} ops found in protocol/ops.ts`);
-  const rows = protocolRows('4. Operations', '9. Side browser');
+  const rows = protocolRows('4. Operations', '9. Side browser', '10. Computer use');
   assert.deepEqual(
     ops.filter((op) => !rows.has(op)),
     [],

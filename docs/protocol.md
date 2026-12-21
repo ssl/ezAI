@@ -211,7 +211,7 @@ Servers that copy OpenAI's API differ in what they copy, so for presets with `co
 | `sessions.stopTask` | sessions | `id, taskId` | `{}` (stops one subagent or background task) |
 | `sessions.close` | sessions | `id` | `{}` (ends the session's Claude Code process and its tasks) |
 | `sessions.approve` | sessions | `id`, `aid`, `allow: boolean`, `remember?: 'session'`, `updatedInput?` | `{}`. `updatedInput` (an object, used only with `allow: true`) replaces the tool's input: the answers to an `AskUserQuestion` card |
-| `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `archived?`, `autoCompact?` | `SessionInfo`. A new `model` must be available for the session's kind (`bad_request` with `details: {reason}`). `autoCompact` switches compacting on its own for this session only; until it is set the session follows the setting `autoCompact` (`SessionInfo.autoCompact` is then `null`) |
+| `sessions.update` | sessions | `id`, `title?`, `permissionMode?`, `model?`, `effort?`, `browser?`, `computer?`, `archived?`, `autoCompact?` | `SessionInfo`. `computer: true` needs a code session (`bad_request`) and computer use on in Settings (`forbidden`); see "10. Computer use". A new `model` must be available for the session's kind (`bad_request` with `details: {reason}`). `autoCompact` switches compacting on its own for this session only; until it is set the session follows the setting `autoCompact` (`SessionInfo.autoCompact` is then `null`) |
 | `sessions.delete` | sessions | `id` | `{}` |
 | `sessions.transfer` | sessions | `id`, `toProfileId`, `model?` | new `SessionInfo` with `transferredFrom = id`. The session's kind must be available on the target (`bad_request` with `details: {reason}`). The transcript carries over (same conversation, other token) for code between Claude Code accounts on the same backend (two Claude accounts, two Ollama accounts, or API accounts with the same code base URL; never Claude and Ollama, whose transcripts carry each other's thinking signatures) and for chat between Claude accounts; everywhere else the history goes along as text with the next turn |
 | `sessions.commands` | sessions | `id`, or `cwd?`, `profileId?` | `{commands: CommandInfo[]}` `{name, description, kind:'command'\|'skill', hint?}`: custom commands and skills from the profile's config dir (with the skills of section 4.11 that apply to it) and `cwd/.claude` |
@@ -557,6 +557,7 @@ Speech to text for the microphone of the composers in a browser that has no spee
 | `models.pull` | models | `{name, status, completed?, total?, done, error?}` |
 | `models.setup` | models | `{line, done, error?}` progress of `models.ollamaSetup` |
 | `browser.wantPane`, `browser.wantTab`, `browser.active`, `browser.wantClose` | sessions | see "9. Side browser" |
+| `computer.updated` | sessions | `{enabled}` after `computer.set`; see "10. Computer use" |
 | `error` | n/a | `{message}` sent to the offending client for a malformed request frame |
 
 ## 6. Test stand-ins
@@ -565,6 +566,7 @@ The daemon has no test mode: no code path asks whether a test runs it. It does r
 
 * `startDaemon({ engines })` takes replacements for the parts that reach Claude Code and Ollama (`daemon/src/sessions/engines.ts`); `fakeEngines()` supplies the scripted runtime described below.
 * `startDaemon({ engines: { skillHub } })` points the skills.sh search and the GitHub downloads at other addresses; `fake-skill-hub.ts` stands in for both on loopback.
+* `startDaemon({ engines: { computer } })` replaces the screen, mouse and keyboard of computer use; `startTestDaemon()` and `fakeEngines()` always give `fake-computer.ts`, which only notes what it was asked (a 1512x982 point display, permissions that a test can take away), so no test moves the pointer or captures the screen. `computer: null` is a machine without computer use (anything but macOS).
 * `startDaemon({ engines: { browserChannel } })` picks the Chrome the side browser launches headless; the browser tests pick Playwright's own Chromium (`'chromium'`), never the machine's Chrome.
 * `startDaemon({ update: { run, root } })` replaces how the update ops run git, npm and the trial start (`daemon/src/lib/run.ts`); `fakeGit()` is a scripted checkout that is some commits behind. The e2e daemon uses one that is 2 commits behind and updates as web-only.
 * The fixed time limits tests would otherwise wait out are options with the real value as default: `startServer({ authTimeoutMs })` (the 5 s for the auth frame), `createNavigationGuard(app, { cdpTimeoutMs })` (the side browser's 5 s for a CDP answer), `createConnections(onGone, { attemptMs, retryMs, firstDelayMs })` (the tries to connect to the desktop app), `startCdpRelay(url, { probeWaitMs, openMs })` (how long the relay waits for pages to answer and for the app's endpoint to open) and `new ClaudeRuntime(loadQuery, { interruptGraceMs })` (how long an interrupted turn may take to end before its process is given up on). The launchd functions of `lib/startup.ts` and `ezai service uninstall` (`commands/service.ts`) take the `launchctl` they run; the CLI and the startup ops pass a dry one when `EZAI_LAUNCHD_DRYRUN=1`.
@@ -583,6 +585,7 @@ With the fake engines every `code` session on a Claude or Ollama profile uses a 
 * A prompt containing `[long]` waits 1 s between chunks (for restart tests).
 * A prompt containing `[memory]` answers `Memory: <the memory it was given>` (`none` without one).
 * A prompt containing `[mcp]` answers `MCP: <name>(<transport>), … key: <the MCP key of the turn>` (`none` for either) with the servers it was given.
+* A prompt containing `[computer <tool> {json}]` calls that computer tool the way Claude Code does: a `tool_use` `mcp__computer__<tool>`, the approval unless the turn's `autoAllowTools` lists it, then the call, a `tool_result` (with the screenshot as an image) and the text `Computer: <result>` (`Computer error: ...` when it failed or was denied, `Computer: none` when the turn has no computer tools).
 * A prompt containing `[skills]` answers `Skills: <the folders in its config dir's skills> key: <the skills key of the turn>` (`none` for either).
 
 `chat` sessions on Ollama profiles use the real Ollama unless the daemon is started with `fakeEngines({ chat: true })`, which gives the same echo behaviour without tools. Chat sessions on API accounts always use the real client; the tests point it at `fake-provider.ts`, a stand-in provider on loopback (`/models`, Anthropic Messages and OpenAI Chat Completions, both streaming; it replies `Echo: <last user text>` and knows markers such as `[slow]`, `[hang]`, `[429]`, `[429key]` (a limit message that echoes the key), `[long]` (stops at the output limit) and `[think]`; with `llamaCppContext` it answers as a llama.cpp server with a `/props`).
@@ -636,3 +639,22 @@ Which browser the tools drive:
 | `browser.close` | sessions | `id` | `{}`; `not_found` for an unknown session |
 
 Events (scope `sessions`): `browser.wantPane {sid}`, `browser.wantTab {sid, tabId}` (the app creates and binds a view), `browser.active {sid, tabId}`, `browser.wantClose {sid, tabId}`.
+
+## 10. Computer use
+
+A code session on a Claude account can operate this Mac's screen, mouse and keyboard through ezAI's MCP server `computer`, next to `browser`. It is off twice over: Settings switches it on for the daemon (`computerUse` in `config.json`), and each session switches it on for itself (`sessions.update {computer}`). Only macOS has it; elsewhere `computer.status` answers `supported: false` and the app hides it.
+
+| Op | Scope | Params | Result |
+| --- | --- | --- | --- |
+| `computer.status` | sessions | | `ComputerStatus {supported, enabled, permissions, error?}`. `permissions` (`{screen, accessibility}`, macOS Screen Recording and Accessibility of the process that runs ezAI) is read only while computer use is on, since that builds the helper; otherwise `null`, and `null` with `error` when the helper could not be built or run |
+| `computer.set` | admin | `enabled` | `ComputerStatus`, audited. Switching on is `forbidden` to a remote client and `unavailable` without macOS; any client may switch it off. Emits `computer.updated` |
+| `computer.openSettings` | admin | `pane` (`screen` or `accessibility`) | `{}`: opens that pane of System Settings on this Mac; `forbidden` to a remote client |
+
+Tools (`mcp__computer__*`), with coordinates in pixels of the last screenshot: `screenshot`, `cursor_position`, `click`, `double_click`, `right_click` (each with `x`, `y`, `modifiers?` such as `cmd` or `shift+alt`), `move`, `drag` (`from_x`, `from_y`, `to_x`, `to_y`), `type` (`text`), `key` (`keys`: a combination such as `cmd+space`, several separated by spaces), `scroll` (`x`, `y`, `direction`, `amount?`) and `wait` (`seconds`, at most 30).
+
+* **The turn.** A turn gets the tools when the session and Settings both have computer use on; changing either starts a new process at the next turn. Every call checks both again, so switching it off holds from the next call, also during a turn. The engine runs the tools in the daemon, through the session host like the browser tools (host request `computer.tool`); a call that was with the daemon when it went away answers that ezAI restarted, and is not carried out twice.
+* **Screenshots.** The main display is captured with `screencapture -x -m` (no sound) and scaled with `sips` to the display's size in points, made smaller to fit 1568 pixels on the long edge and 1.15 megapixels, then sent as JPEG with its size (`1330x864`). Coordinates are mapped back to screen points (Retina and the display's origin included).
+* **Events.** A small Swift helper posts the mouse and keyboard events (CGEvent). It is compiled with the system `swiftc` on first use into `computer/helper-<hash>` in the ezAI home (mode 700), named by a hash of its source and reused until the source changes; without the command line tools the build fails with a message, and `xcode-select -p` is asked first so no install dialog opens. The command goes to the helper on stdin, so typed text never shows in a process list.
+* **Permissions.** Without Screen Recording a screenshot fails (`screencapture` would only show the wallpaper), without Accessibility every action fails, each with an error that names the setting. Settings shows both while computer use is on, with a button that opens the pane.
+* **Approvals.** `screenshot`, `cursor_position` and `wait` run without asking in every mode; every other tool asks in `ask` and `accept-edits`, is refused in `plan` and runs in `bypass`. "Allow for this session" remembers the tool. See [security.md](security.md#computer-use).
+
