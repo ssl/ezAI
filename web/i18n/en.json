@@ -133,7 +133,8 @@
       "compaction": "Compacting",
       "startup": "Startup",
       "folders": "Folders",
-      "phone": "Remote Tailscale access"
+      "phone": "Remote Tailscale access",
+      "voice": "Voice"
     },
     "folders": {
       "lead": "The folders ezAI may open: sessions run in them, and the file browser shows them. A new session starts in the first one.",
@@ -269,6 +270,31 @@
         "tailnet": "Tailnet",
         "internet": "Internet"
       }
+    },
+    "voice": {
+      "backend": "Speech to text",
+      "backends": {
+        "off": "Off",
+        "local": "This computer",
+        "api": "API account"
+      },
+      "state": {
+        "ready": "Ready",
+        "notReady": "Not ready",
+        "off": "Off"
+      },
+      "model": "Model",
+      "modelOption": "{name}, {size}",
+      "download": "Download",
+      "remove": "Remove",
+      "cancel": "Cancel",
+      "downloading": "Downloading, {pct}%",
+      "tools": "whisper.cpp and ffmpeg",
+      "installed": "Installed",
+      "missing": "Missing: {names}",
+      "account": "Account",
+      "noAccount": "No API account on the OpenAI protocol",
+      "apiModel": "Transcription model"
     }
   },
   "session": {
@@ -752,5 +778,18 @@
       "enabled": "Use in sessions"
     },
     "actions": "More actions"
+  },
+  "voice": {
+    "start": "Dictate",
+    "listening": "Stop dictation",
+    "transcribing": "Transcribing",
+    "errors": {
+      "denied": "Microphone access was denied",
+      "noSpeech": "No speech heard",
+      "noMic": "No microphone found",
+      "network": "No connection to speech recognition",
+      "language": "This language is not supported here",
+      "failed": "Dictation failed"
+    }
   }
 }

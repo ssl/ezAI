@@ -135,6 +135,9 @@ const DYNAMIC = [
   'settings.phone.states.', // phone-access.js: the state of Tailscale
   'settings.phone.links.', // phone-access.js: TailscaleError reason
   'settings.phone.modes.', // phone-access.js: off, tailnet or internet
+  'settings.voice.backends.', // voice-settings.js: off, local or api
+  'settings.voice.state.', // voice-settings.js: ready, notReady or off
+  'voice.errors.', // voice-button.js: why the microphone stopped
 ];
 /** Prefixes that are not found as `prefix${` because the key is built in two steps. */
 const TWO_STEP = new Set(['usage.range.', 'usage.group.']);

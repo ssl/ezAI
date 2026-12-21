@@ -14,6 +14,7 @@ import { openAccountMenu } from './account-menu.js';
 import { openFolderPicker } from './folder-picker.js';
 import { modelLabel, openModelPicker } from './model-picker.js';
 import { attachInputExtras } from './session/input-extras.js';
+import { createVoiceButton } from './session/voice-button.js';
 
 /** @type {View} */
 export function newSessionView(_params, outlet, ctx) {
@@ -187,6 +188,7 @@ export function newSessionView(_params, outlet, ctx) {
   );
   const thumbs = h('div', { 'data-part': 'composer-images', hidden: true });
   const suggest = h('div', { 'data-part': 'suggest', role: 'listbox', 'aria-label': t('session.suggest.label'), hidden: true });
+  const voice = createVoiceButton({ client, ta: prompt });
   /** @type {CommandInfo[]} */
   let custom = [];
   let customKey = '';
@@ -334,6 +336,7 @@ export function newSessionView(_params, outlet, ctx) {
     }
     const permissionMode = /** @type {PermissionMode} */ (modeSel.value);
     const effort = /** @type {Effort} */ (effortSel.value);
+    voice.cancel();
     busy = true;
     syncSubmit();
     const sent = extras.take();
@@ -382,7 +385,7 @@ export function newSessionView(_params, outlet, ctx) {
       { 'data-part': 'composer-row' },
       attachBtn,
       h('div', { 'data-part': 'composer-pills' }, modelSel, modeSel, effortSel),
-      h('div', { 'data-part': 'composer-end' }, cwdBtn, submit),
+      h('div', { 'data-part': 'composer-end' }, cwdBtn, voice.el, submit),
     ),
   );
   const form = h('form', { 'data-part': 'ns-form', onsubmit: doSubmit }, box, kindNote, profileNote, err);

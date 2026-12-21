@@ -764,3 +764,50 @@ button.ez-select[aria-expanded="true"] {
 [data-part="api-models"]:empty {
   display: none;
 }
+[data-part="voice-state"][data-ready="true"] {
+  color: var(--ez-success);
+}
+[data-part="voice-model-controls"],
+[data-part="voice-account-controls"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ez-s2) var(--ez-s3);
+  min-width: 0;
+}
+[data-part="voice-model-controls"] > .ez-select,
+[data-part="voice-account-controls"] > .ez-select {
+  width: 220px;
+}
+[data-part="voice-progress"] {
+  color: var(--ez-text-muted);
+  font-size: var(--ez-fs);
+  font-variant-numeric: tabular-nums;
+}
+[data-part="voice-tools"] {
+  display: grid;
+  justify-items: end;
+  gap: var(--ez-s2);
+  min-width: 0;
+  color: var(--ez-text-muted);
+}
+[data-part="settings-row"][data-missing="true"] [data-part="voice-missing"] {
+  color: var(--ez-warning);
+}
+[data-part="voice-install-cmd"] {
+  font-family: var(--ez-font-mono);
+  font-size: var(--ez-fs);
+  color: var(--ez-text);
+}
+[data-part="voice-api-model"] {
+  flex: none;
+  width: 220px;
+}
+@media (max-width: 767px) {
+  [data-part="voice-model-controls"] > .ez-select,
+  [data-part="voice-account-controls"] > .ez-select,
+  [data-part="voice-api-model"] {
+    width: 100%;
+  }
+}

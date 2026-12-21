@@ -133,7 +133,8 @@
       "compaction": "Compacteren",
       "startup": "Opstarten",
       "folders": "Mappen",
-      "phone": "Remote Tailscale-toegang"
+      "phone": "Remote Tailscale-toegang",
+      "voice": "Spraak"
     },
     "folders": {
       "lead": "De mappen die ezAI mag openen: sessies draaien erin en de bestandsbrowser toont ze. Een nieuwe sessie begint in de eerste.",
@@ -269,6 +270,31 @@
         "tailnet": "Tailnet",
         "internet": "Internet"
       }
+    },
+    "voice": {
+      "backend": "Spraak naar tekst",
+      "backends": {
+        "off": "Uit",
+        "local": "Deze computer",
+        "api": "API-account"
+      },
+      "state": {
+        "ready": "Klaar",
+        "notReady": "Niet klaar",
+        "off": "Uit"
+      },
+      "model": "Model",
+      "modelOption": "{name}, {size}",
+      "download": "Downloaden",
+      "remove": "Verwijderen",
+      "cancel": "Annuleren",
+      "downloading": "Downloaden, {pct}%",
+      "tools": "whisper.cpp en ffmpeg",
+      "installed": "Geïnstalleerd",
+      "missing": "Ontbreekt: {names}",
+      "account": "Account",
+      "noAccount": "Geen API-account met het OpenAI-protocol",
+      "apiModel": "Transcriptiemodel"
     }
   },
   "session": {
@@ -752,5 +778,18 @@
       "enabled": "Gebruiken in sessies"
     },
     "actions": "Meer acties"
+  },
+  "voice": {
+    "start": "Dicteren",
+    "listening": "Dicteren stoppen",
+    "transcribing": "Omzetten naar tekst",
+    "errors": {
+      "denied": "Geen toegang tot de microfoon",
+      "noSpeech": "Geen spraak gehoord",
+      "noMic": "Geen microfoon gevonden",
+      "network": "Geen verbinding met de spraakherkenning",
+      "language": "Deze taal wordt hier niet ondersteund",
+      "failed": "Dicteren mislukt"
+    }
   }
 }

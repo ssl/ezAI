@@ -243,6 +243,8 @@ export function mountNotifications(ctx) {
   client.on('session.updated', (e) => {
     if (e.session && e.session.status !== 'waiting_approval') dismiss(`approval:${e.session.id}`);
   });
+  // a component without the stack at hand raises its toast as an event
+  window.addEventListener('ez:toast', (e) => toast(/** @type {CustomEvent<ToastOptions>} */ (e).detail));
   window.addEventListener('ez:route', () => {
     const sid = currentSid();
     if (sid) {

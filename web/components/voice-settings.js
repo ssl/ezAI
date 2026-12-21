@@ -1,0 +1,180 @@
+// Settings › Voice: what the daemon transcribes recordings with (whisper.cpp on this computer or an API account), and the
+// whisper.cpp model it downloads.
+
+import { copyButton } from '../core/copy.js';
+import { errText } from '../core/errors.js';
+import { fmtBytes } from '../core/format.js';
+import { pageError } from '../core/page.js';
+import { selectField } from '../core/select.js';
+import { h, t } from '../core/ui.js';
+
+/**
+ * @param {object} o
+ * @param {Client} o.client
+ * @param {() => Profile[]} o.profiles
+ * @param {(label: string, id: string, control: HTMLElement) => HTMLElement} o.row
+ */
+export function voiceSettings({ client, profiles, row }) {
+  let alive = true;
+  /** @type {VoiceStatus | null} */
+  let last = null;
+  const state = h('p', { 'data-part': 'voice-state', 'aria-live': 'polite' }, t('common.loading'));
+  const err = pageError();
+  /** @param {Promise<VoiceStatus>} req */
+  const apply = async (req) => {
+    err.textContent = '';
+    try {
+      show(await req);
+    } catch (e) {
+      if (!alive) return;
+      err.textContent = errText(e);
+      if (last) show(last);
+    }
+  };
+  const apiAccounts = () => profiles().filter((p) => p.type === 'api' && p.api?.protocol === 'openai');
+  /** @param {Record<string, unknown>} patch */
+  const set = (patch) => apply(client.request('voice.set', patch));
+
+  const backend = selectField({
+    id: 'set-voice-backend',
+    'data-part': 'voice-backend',
+    options: ['off', 'local', 'api'].map((v) => ({ value: v, label: t(`settings.voice.backends.${v}`) })),
+    value: 'off',
+    onchange: () => {
+      const next = backend.value === 'off' ? null : backend.value;
+      const first = apiAccounts()[0];
+      set({ backend: next, ...(next === 'api' && !last?.api.profileId && first ? { profileId: first.id } : {}) });
+    },
+  });
+
+  // this computer
+  const model = selectField({
+    id: 'set-voice-model',
+    'data-part': 'voice-model',
+    onchange: () => set({ model: model.value }),
+  });
+  const progress = h('span', { 'data-part': 'voice-progress', role: 'status' });
+  const modelAction = h('button', {
+    class: 'ez-btn',
+    type: 'button',
+    'data-part': 'voice-model-action',
+    onclick: () => {
+      const m = current();
+      if (!m) return;
+      const name = /** @type {VoiceModelName} */ (m.name);
+      apply(client.request(m.installed || m.received !== undefined ? 'voice.remove' : 'voice.download', { model: name }));
+    },
+  });
+  const current = () => last?.local.models.find((m) => m.name === last?.local.model);
+  const modelRow = row(
+    t('settings.voice.model'),
+    'set-voice-model',
+    h('div', { 'data-part': 'voice-model-controls' }, progress, modelAction, model),
+  );
+  const missing = h('span', { 'data-part': 'voice-missing' });
+  const install = h('div', { 'data-part': 'voice-install' });
+  const toolsRow = row(
+    t('settings.voice.tools'),
+    'set-voice-tools',
+    h('div', { 'data-part': 'voice-tools', id: 'set-voice-tools' }, missing, install),
+  );
+
+  // an API account
+  const account = selectField({
+    id: 'set-voice-account',
+    'data-part': 'voice-account',
+    onchange: () => set({ profileId: account.value }),
+  });
+  const noAccount = h('span', { class: 'ez-faint', 'data-part': 'voice-no-account' }, t('settings.voice.noAccount'));
+  const accountRow = row(
+    t('settings.voice.account'),
+    'set-voice-account',
+    h('div', { 'data-part': 'voice-account-controls' }, noAccount, account),
+  );
+  const apiModel = h('input', {
+    class: 'ez-input',
+    id: 'set-voice-api-model',
+    'data-part': 'voice-api-model',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    maxlength: '100',
+    onchange: () => set({ apiModel: apiModel.value }),
+  });
+  const apiModelRow = row(t('settings.voice.apiModel'), 'set-voice-api-model', apiModel);
+
+  /** @param {VoiceStatus} s */
+  function show(s) {
+    if (!alive) return;
+    last = s;
+    backend.value = s.backend ?? 'off';
+    state.textContent = t(`settings.voice.state.${s.ready ? 'ready' : s.backend ? 'notReady' : 'off'}`);
+    state.setAttribute('data-ready', String(s.ready));
+
+    const local = s.backend === 'local';
+    modelRow.hidden = toolsRow.hidden = !local;
+    model.setOptions(
+      s.local.models.map((m) => ({ value: m.name, label: t('settings.voice.modelOption', { name: m.name, size: fmtBytes(m.size) }) })),
+    );
+    model.value = s.local.model;
+    const m = current();
+    const downloading = m?.received !== undefined;
+    progress.hidden = !downloading;
+    progress.textContent = downloading && m ? t('settings.voice.downloading', { pct: Math.floor(((m.received ?? 0) / m.size) * 100) }) : '';
+    modelAction.textContent = downloading
+      ? t('settings.voice.cancel')
+      : m?.installed
+        ? t('settings.voice.remove')
+        : t('settings.voice.download');
+    modelAction.dataset.variant = downloading || m?.installed ? '' : 'primary';
+    if (s.local.error) err.textContent = s.local.error;
+    const lacks = [s.local.whisper ? null : 'whisper-cpp', s.local.ffmpeg ? null : 'ffmpeg'].filter((x) => x !== null);
+    toolsRow.setAttribute('data-missing', String(lacks.length > 0));
+    missing.textContent = lacks.length ? t('settings.voice.missing', { names: lacks.join(', ') }) : t('settings.voice.installed');
+    install.replaceChildren(
+      ...(lacks.length
+        ? [
+            h(
+              'div',
+              { 'data-part': 'cmd-row' },
+              h('code', { 'data-part': 'voice-install-cmd' }, `brew install ${lacks.join(' ')}`),
+              copyButton({
+                text: `brew install ${lacks.join(' ')}`,
+                label: t('models.copy'),
+                copied: t('models.copied'),
+                variant: 'ghost',
+                size: 'sm',
+              }),
+            ),
+          ]
+        : []),
+    );
+
+    const api = s.backend === 'api';
+    const accounts = apiAccounts();
+    accountRow.hidden = apiModelRow.hidden = !api;
+    account.setOptions(accounts.map((p) => ({ value: p.id, label: p.label })));
+    account.value = s.api.profileId ?? '';
+    account.hidden = !accounts.length;
+    noAccount.hidden = accounts.length > 0;
+    apiModelRow.hidden = !api || !s.api.profileId;
+    if (document.activeElement !== apiModel) apiModel.value = s.api.model;
+    apiModel.placeholder = s.api.defaultModel;
+  }
+
+  const off = client.on('voice.updated', (e) => show(e.status));
+  client
+    .request('voice.status')
+    .then(show)
+    .catch((/** @type {unknown} */ e) => {
+      if (alive) state.textContent = errText(e);
+    });
+
+  return {
+    state,
+    body: [row(t('settings.voice.backend'), 'set-voice-backend', backend), modelRow, toolsRow, accountRow, apiModelRow, err],
+    stop() {
+      alive = false;
+      off();
+    },
+  };
+}

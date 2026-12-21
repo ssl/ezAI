@@ -160,19 +160,16 @@ test('the rail, tabs and composer lie on the page without a backdrop pass and st
   );
   expect(filters).toEqual(['sidebar: none', 'tabs: none', 'topbar-end: none', 'composer-box: none']);
 
-  // the empty right part of the composer, between its last pill and the send button
+  // the empty right part of the composer, between its last pill and the buttons at its end
   const box = await boxOf(page.locator('[data-part="composer-box"]'));
-  const left = await page.evaluate(
-    (right) =>
-      Math.max(
-        ...[...document.querySelectorAll('[data-part="composer-row"] > *')]
-          .map((e) => e.getBoundingClientRect())
-          .filter((r) => r.width && r.right < right - 60)
-          .map((r) => r.right),
-      ),
-    box.x + box.width,
-  );
-  const clip = { x: left + 12, y: box.y + 8, width: box.x + box.width - 56 - left - 12, height: box.height - 16 };
+  const { left, end } = await page.evaluate((right) => {
+    const rects = [...document.querySelectorAll('[data-part="composer-row"] > *')]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width);
+    const left = Math.max(...rects.filter((r) => r.right < right - 100).map((r) => r.right));
+    return { left, end: Math.min(...rects.filter((r) => r.left > left).map((r) => r.left)) };
+  }, box.x + box.width);
+  const clip = { x: left + 12, y: box.y + 8, width: end - 12 - left - 12, height: box.height - 16 };
   expect(clip.width).toBeGreaterThan(40);
   const png = (await page.screenshot({ clip })).toString('base64');
   const spread = await page.evaluate(async (data) => {

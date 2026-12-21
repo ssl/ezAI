@@ -181,6 +181,19 @@ Every code session gets ezAI's own MCP server `ezai` ([protocol](protocol.md), s
   * `browser-session-cookies.json`: cookies without an expiry (session cookies) live in Chromium's memory only, so a restart would log out of every site that was not told to remember you. When the app quits, and before it relaunches for an update, it writes the session cookies of the browser views to this file in plain text; the next start sets them back as session cookies and deletes the file. A file older than 24 hours is deleted without being used, so a restart that never happened does not bring an old login back. `sessionStorage` is not kept.
 * **`EZAI_DESKTOP_USER_DATA`** points the app at another profile folder (Electron's `userData`: the cookies and logins of the browser views, and the single-instance lock). It is meant for a second copy that must not meet the first, such as the end-to-end tests next to the app you use; give that copy its own `EZAI_DESKTOP_CDP_PORT` as well. Whoever can set this variable decides which stored logins the browser views use, so treat the folder it names like the default one.
 
+## Voice
+
+The microphone in the composers turns speech into text in the field; only the text is ever kept, as typed text would be.
+
+* **Desktop app on macOS**: the button focuses the field and asks the app (`ezai:dictate`, accepted only from the top frame of the app window on the daemon's origin, like every IPC message) to send macOS its Start Dictation action. The system records and transcribes, and the text arrives as typing. No Electron page gets the microphone: the permission sets above stay as they are. In the app on other systems there is no button.
+* **A browser with speech recognition** (Safari, Chrome, Edge): the page asks the browser for the microphone, and the browser does the recognition: Chrome and Edge send the audio to their maker's servers, Safari to Apple's or on the device. ezAI and the daemon get only the text the field shows.
+* **Other browsers** (Firefox): the page records with the microphone the browser grants it (a secure context only: `localhost` or Tailscale's https) and sends the recording to the daemon with `voice.transcribe` (scope `sessions`, at most 10 MB, in chunks of 1 MB). The daemon keeps it in memory until the last chunk, and only for the client that started it.
+  * *This computer*: the audio goes to a file of mode 600 in `voice/tmp` in the ezAI home for ffmpeg and whisper-cli, both run without a shell, and both files are removed when the transcription ends (the folder is also emptied at every start). Nothing leaves the machine.
+  * *An API account*: the audio goes to that account's `/audio/transcriptions` with its key, as a chat turn would, under the same rules (no redirects, the key replaced in errors). The provider's own terms decide what it keeps.
+  * The button is not shown until Settings › Voice has a backend that can run, so nothing is recorded that cannot be transcribed.
+* **The model download** (`voice.download`, `admin`, audited) fetches `ggml-base.bin` or `ggml-small.bin` from the official `ggerganov/whisper.cpp` repository on Hugging Face over https, following its redirect to the CDN. The file is written as `.part` and kept only when its size and sha256 match the values in `daemon/src/lib/whisper.ts`, so a changed or truncated file is never handed to whisper-cli. Choosing the backend and the account (`voice.set`) needs `admin` and is audited.
+* ezAI installs neither whisper.cpp nor ffmpeg; Settings shows the Homebrew command when one is missing.
+
 ## Audit log
 
 An append-only table records time, client id, op, profile and a short summary for state-changing ops. It never contains tokens, secrets or file contents. It is visible to `admin` clients via `audit.list` and in the settings page.

@@ -1,4 +1,4 @@
-// Route /settings: appearance, the folders ezAI may open, starting at login, phone access, this installation, and the log of changes.
+// Route /settings: appearance, the folders ezAI may open, compacting, speech to text, starting at login, phone access, this installation, and the log of changes.
 
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
@@ -9,6 +9,7 @@ import { tokenStore } from '../core/store.js';
 import { h, t } from '../core/ui.js';
 import { openFolderPicker } from './folder-picker.js';
 import { phoneAccess } from './phone-access.js';
+import { voiceSettings } from './voice-settings.js';
 
 /** @type {Pick<ThemeMeta, 'id' | 'name'>[]} */
 const FALLBACK_THEMES = [
@@ -195,6 +196,7 @@ export function settingsView(_params, outlet, ctx) {
   loadStartup();
 
   const phone = phoneAccess({ client, row });
+  const voice = voiceSettings({ client, profiles: () => state.get().profiles, row });
 
   // folders: fileRoots, the first is where a new session starts
   const foldersList = h('ul', { 'data-part': 'folder-list' }, h('li', { class: 'ez-faint' }, t('common.loading')));
@@ -454,6 +456,7 @@ export function settingsView(_params, outlet, ctx) {
       row(t('settings.compaction.percent'), 'set-compact-percent', compactPct, t('settings.compaction.percentHint')),
       compactErr,
     ),
+    section('voice', voice.state, ...voice.body),
     section(
       'startup',
       startState,
@@ -484,5 +487,6 @@ export function settingsView(_params, outlet, ctx) {
   return () => {
     alive = false;
     phone.stop();
+    voice.stop();
   };
 }

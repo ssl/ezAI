@@ -4,6 +4,7 @@ import { elapsed } from '../../core/format.js';
 import { imageSrc } from '../../core/images.js';
 import { h, icon, t } from '../../core/ui.js';
 import { attachInputExtras } from './input-extras.js';
+import { createVoiceButton } from './voice-button.js';
 
 /** The Stop the send button turns into ignores a tap this soon after a send. */
 const STOP_AFTER_SEND_MS = 1_000;
@@ -19,6 +20,7 @@ const STOP_AFTER_SEND_MS = 1_000;
  * @property {() => import('./input-extras.js').SlashCommand[]} [getCommands]
  * @property {(q: string) => Promise<string[]>} [searchFiles]
  * @property {string} [draftKey] where unsent text is kept, so it is still there after switching tabs
+ * @property {Client} client for the microphone's speech to text
  */
 /**
  * @typedef {object} ComposerState
@@ -43,6 +45,7 @@ export function createComposer({
   getCommands = () => [],
   searchFiles = async () => [],
   draftKey = '',
+  client,
 }) {
   const ta = h('textarea', {
     'data-part': 'composer-input',
@@ -129,6 +132,7 @@ export function createComposer({
   };
   const thumbs = h('div', { 'data-part': 'composer-images', hidden: true });
   const suggest = h('div', { 'data-part': 'suggest', role: 'listbox', 'aria-label': t('session.suggest.label'), hidden: true });
+  const voice = createVoiceButton({ client, ta });
   const box = h(
     'div',
     {
@@ -145,6 +149,7 @@ export function createComposer({
       attachBtn,
       h('div', { 'data-part': 'composer-pills' }, modelPill, modePill, modeNext, effortPill),
       live,
+      voice.el,
       sendBtn,
     ),
   );
@@ -196,6 +201,7 @@ export function createComposer({
   const submit = async () => {
     const text = ta.value.trim();
     if (!text && !extras.hasAttachments()) return;
+    voice.cancel();
     sentAt = Date.now();
     const sent = extras.take();
     if (text) pushPromptHistory(text);

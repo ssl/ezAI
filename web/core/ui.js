@@ -52,6 +52,7 @@ export const ICONS = {
   dot: '<circle cx="12" cy="12" r="2"/>',
   columns: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   terminal: '<path d="m5 8 4 4-4 4M12 17h7"/>',
   folder: '<path d="M4 6h5l2 2h9v10H4z"/>',
