@@ -138,6 +138,8 @@ const DYNAMIC = [
   'settings.voice.backends.', // voice-settings.js: off, local or api
   'settings.voice.state.', // voice-settings.js: ready, notReady or off
   'voice.errors.', // voice-button.js: why the microphone stopped
+  ...['computer.screen', 'computer.accessibility'], // computer-use.js: t(`computer.${pane}`), ComputerPane
+  'computer.tools.', // toolcall.js: the action of a computer tool
 ];
 /** Prefixes that are not found as `prefix${` because the key is built in two steps. */
 const TWO_STEP = new Set(['usage.range.', 'usage.group.']);
