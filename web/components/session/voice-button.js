@@ -39,6 +39,8 @@ export function createVoiceButton({ client, ta }) {
     class: 'ez-pill',
     'data-part': 'composer-voice',
     hidden: true,
+    // the field keeps the focus: macOS dictates into the field that has it
+    onmousedown: (/** @type {MouseEvent} */ e) => route === 'native' && e.preventDefault(),
     onclick: () => {
       if (state === 'idle') start();
       else if (state !== 'transcribing') halt?.(true);

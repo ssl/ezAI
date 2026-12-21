@@ -13,6 +13,7 @@ const { createTabs } = require('./tabs.cjs');
 
 const DAEMON = process.env.EZAI_URL || 'http://127.0.0.1:7777';
 const CDP_PORT = Number(process.env.EZAI_DESKTOP_CDP_PORT || 9339);
+const DICTATION_DELAY_MS = 250;
 const HOME = process.env.EZAI_HOME || join(homedir(), '.ezai');
 /** Logins in the browser views survive a restart and stay apart from the app window. */
 const BROWSER_PARTITION = 'persist:ezai-browser';
@@ -101,11 +102,14 @@ registerIpc({
   dialogs,
   cdpPort: CDP_PORT,
   relaunch,
-  // the field the web app focused before it asked is the first responder the dictation types into
+  // dictation types into the field the web app focused; macOS refuses with a beep until that focus has reached the window
   sendAction: (action) => {
     if (!win || win.isDestroyed()) return;
+    win.focus();
     win.webContents.focus();
-    Menu.sendActionToFirstResponder(action);
+    setTimeout(() => {
+      if (win && !win.isDestroyed() && win.isFocused()) Menu.sendActionToFirstResponder(action);
+    }, DICTATION_DELAY_MS);
   },
   windowAction: (action) => {
     if (!win) return;
