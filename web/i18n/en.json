@@ -275,6 +275,7 @@
       "route": "On this device",
       "routes": {
         "auto": "Automatic",
+        "live": "Live dictation on the host",
         "native": "macOS dictation",
         "speech": "Browser speech recognition",
         "record": "Whisper on the host"

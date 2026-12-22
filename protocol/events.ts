@@ -111,6 +111,11 @@ export interface EventPayloads {
   // speech to text
   /** After `voice.set`, `voice.remove`, and while a model downloads (about 5 a second) and when it ends. */
   'voice.updated': { status: VoiceStatus };
+  /**
+   * What a live stream heard, to the client that started it only. `text` with `final` false is the sentence being spoken
+   * and replaces the one before; with `final` true it is finished. `flushed` follows a `voice.liveFinish`; `end` closes the stream.
+   */
+  'voice.live': { id: string; text?: string; final?: boolean; flushed?: boolean; end?: boolean; error?: string };
 
   // update
   /** A step of a running `update.apply` begins; `message` is detail for a log line (e.g. why a rollback started). */

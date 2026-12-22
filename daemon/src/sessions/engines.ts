@@ -1,4 +1,4 @@
-// How the daemon reaches Claude Code, its model catalog, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models and the screen, mouse and keyboard of computer use; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, its model catalog, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models, the screen, mouse and keyboard of computer use and live dictation; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
@@ -6,6 +6,7 @@ import { type ControlMcp, type ControlModels, controlMcp, controlModels } from '
 import { CLAUDE_CATALOG_URL } from '../lib/claude-models.ts';
 import type { ComputerDriver } from '../lib/computer/driver.ts';
 import { computerDriverFor } from '../lib/computer/mac.ts';
+import { type LiveSpeech, liveSpeechFor } from '../lib/live-speech.ts';
 import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
 import type { Ollama } from '../lib/ollama.ts';
 import { SKILL_HUB_URLS, type SkillHubUrls } from '../lib/skill-hub.ts';
@@ -39,6 +40,8 @@ export interface Engines {
   whisper: { url: string; models: readonly WhisperModelFile[] };
   /** Mouse, keyboard and screen of this computer for computer use; null where it is not supported (anything but macOS). Tests give a fake. */
   computer: ComputerDriver | null;
+  /** Live dictation on this computer; null where it is not supported (anything before macOS 26). Tests give a fake. */
+  liveSpeech: LiveSpeech | null;
 }
 
 export const defaultEngines: Engines = {
@@ -54,4 +57,5 @@ export const defaultEngines: Engines = {
   browserChannel: 'chrome',
   whisper: { url: WHISPER_MODEL_URL, models: WHISPER_MODELS },
   computer: computerDriverFor(),
+  liveSpeech: liveSpeechFor(),
 };

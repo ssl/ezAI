@@ -10,6 +10,7 @@ import { ezaiHome } from '../core/config.ts';
 import { row } from '../core/db.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord } from '../lib/guards.ts';
+import type { LiveSpeechStream } from '../lib/live-speech.ts';
 import { defaultApiModel, downloadModel, ffmpegBin, modelFileName, transcribeApi, transcribeLocal, whisperBin } from '../lib/whisper.ts';
 
 const MB = 1024 * 1024;
@@ -21,7 +22,32 @@ export const VOICE_LIMITS = {
   seconds: 300,
   /** Recordings that are still coming in, over all clients; the oldest make room. */
   pending: 8,
+  /** Live streams at a time, over all clients; one per client. */
+  liveStreams: 4,
+  /** One frame of live audio: two seconds of 16 kHz Int16 PCM. */
+  liveChunk: 64_000,
+  /** Live audio comes in no faster than twice as fast as it is spoken, after a burst of this many bytes. */
+  liveBurst: 320_000,
+  /** A live stream that got no audio for this long is closed; the client starts a new one when someone speaks again. */
+  liveIdleMs: 5 * 60_000,
+  /** The audio one live stream takes, in bytes (an hour); the client starts a new one after it. */
+  liveAudio: 115_200_000,
 } as const;
+const LIVE_RATE = 64_000;
+const LIVE_LOCALE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const LIVE_REGIONS: Record<string, string> = { nl: 'nl-NL', en: 'en-US', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+
+interface LiveStream {
+  id: string;
+  client: Client;
+  stream: LiveSpeechStream | null;
+  closed: boolean;
+  received: number;
+  /** Bytes the client may still send now (a bucket that fills at LIVE_RATE). */
+  room: number;
+  at: number;
+  idle: NodeJS.Timeout | null;
+}
 /** A recording whose next chunk does not come within this time is dropped. */
 const PENDING_TTL_MS = 2 * 60_000;
 const MODEL_NAMES: readonly VoiceModelName[] = ['base', 'small', 'medium', 'large-v3-turbo', 'large-v3'];
@@ -129,6 +155,7 @@ export const voiceModule: Module = {
         local: { whisper, ffmpeg, model: c.model, models, error: downloadError },
         api: { profileId: p ? p.id : null, model: c.apiModel, defaultModel: defaultApiModel(p?.preset) },
         language: c.language,
+        live: app.engines.liveSpeech !== null,
       };
     };
     const changed = () => {
@@ -328,6 +355,117 @@ export const voiceModule: Module = {
         drop(p.id);
         const text = await transcribe(p, Buffer.concat(p.parts));
         return { id: p.id, received: p.received, text };
+      },
+    });
+
+    // live dictation: one helper per stream, the text goes to the client that feeds it
+    const lives = new Map<string, LiveStream>();
+    const endLive = (l: LiveStream, error?: string) => {
+      if (l.closed) return;
+      l.closed = true;
+      if (l.idle) clearTimeout(l.idle);
+      lives.delete(l.id);
+      l.stream?.close();
+      if (app.clients.has(l.client)) app.emitTo(l.client, 'voice.live', { id: l.id, end: true, ...(error ? { error } : {}) });
+    };
+    const touch = (l: LiveStream) => {
+      if (l.idle) clearTimeout(l.idle);
+      l.idle = setTimeout(() => endLive(l), VOICE_LIMITS.liveIdleMs);
+      l.idle.unref();
+    };
+    const liveOf = (id: string, client: Client): LiveStream => {
+      const l = lives.get(id);
+      if (!l || l.client !== client) throw new ProtoErr('not_found', `unknown live stream ${id}`);
+      return l;
+    };
+    app.bus.on('client.closed', (c: Client) => {
+      for (const l of [...lives.values()]) if (l.client === c) endLive(l);
+    });
+    app.onStop(() => {
+      for (const l of [...lives.values()]) endLive(l);
+    });
+    const liveId = S.str({ minLength: 1, maxLength: 64 });
+
+    app.op('voice.liveStart', {
+      scope: 'sessions',
+      params: S.obj({ language: S.optStr({ minLength: 2, maxLength: 12 }) }),
+      handler: async (q: { language?: string }, { client }) => {
+        const speech = app.engines.liveSpeech;
+        if (!speech) throw new ProtoErr('unavailable', 'live dictation needs macOS 26 or later on the computer that runs ezAI');
+        const asked = q.language ?? (readConfig().language || 'en');
+        if (!LIVE_LOCALE.test(asked)) throw new ProtoErr('bad_request', 'language must look like nl or nl-NL');
+        // a client dictates one thing at a time: a new stream replaces the one it gave up on
+        for (const old of [...lives.values()]) if (old.client === client) endLive(old);
+        if (lives.size >= VOICE_LIMITS.liveStreams) throw new ProtoErr('conflict', `${lives.size} live streams already run`);
+        const l: LiveStream = {
+          id: randomBytes(12).toString('hex'),
+          client,
+          stream: null,
+          closed: false,
+          received: 0,
+          room: VOICE_LIMITS.liveBurst,
+          at: Date.now(),
+          idle: null,
+        };
+        lives.set(l.id, l);
+        try {
+          const stream = await speech.start(LIVE_REGIONS[asked] ?? asked, (e) => {
+            if (l.closed) return;
+            if (e.type === 'text') app.emitTo(client, 'voice.live', { id: l.id, text: e.text, final: e.final });
+            else if (e.type === 'flushed') app.emitTo(client, 'voice.live', { id: l.id, flushed: true });
+            else endLive(l, e.error);
+          });
+          // stopped, or its client gone, while the recogniser started
+          if (l.closed) stream.close();
+          else l.stream = stream;
+        } catch (e) {
+          lives.delete(l.id);
+          l.closed = true;
+          throw new ProtoErr('unavailable', errText(e));
+        }
+        if (l.closed) throw new ProtoErr('conflict', 'the live stream was stopped while it started');
+        touch(l);
+        return { id: l.id };
+      },
+    });
+
+    app.op('voice.liveAudio', {
+      scope: 'sessions',
+      params: S.obj({ id: liveId, data: S.str({ minLength: 1, maxLength: Math.ceil(VOICE_LIMITS.liveChunk / 3) * 4 }) }),
+      handler: (q: { id: string; data: string }, { client }) => {
+        const l = liveOf(q.id, client);
+        const pcm = Buffer.from(q.data, 'base64');
+        const now = Date.now();
+        l.room = Math.min(VOICE_LIMITS.liveBurst, l.room + ((now - l.at) / 1000) * LIVE_RATE) - pcm.length;
+        l.at = now;
+        l.received += pcm.length;
+        if (l.room < 0 || l.received > VOICE_LIMITS.liveAudio) {
+          endLive(l, l.room < 0 ? 'audio came in faster than it can be spoken' : undefined);
+          if (l.room < 0) throw new ProtoErr('conflict', 'audio came in faster than it can be spoken');
+          return {};
+        }
+        l.stream?.write(pcm);
+        touch(l);
+        return {};
+      },
+    });
+
+    app.op('voice.liveFinish', {
+      scope: 'sessions',
+      params: S.obj({ id: liveId }),
+      handler: (q: { id: string }, { client }) => {
+        liveOf(q.id, client).stream?.finalize();
+        return {};
+      },
+    });
+
+    app.op('voice.liveStop', {
+      scope: 'sessions',
+      params: S.obj({ id: liveId }),
+      handler: (q: { id: string }, { client }) => {
+        const l = lives.get(q.id);
+        if (l && l.client === client) endLive(l);
+        return {};
       },
     });
   },

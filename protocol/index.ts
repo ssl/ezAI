@@ -901,6 +901,8 @@ export interface VoiceStatus {
   };
   /** What is spoken, as two letters; '' lets the recogniser tell. */
   language: string;
+  /** This computer can transcribe while you speak (`voice.liveStart`). */
+  live: boolean;
 }
 /** `voice.transcribe`: the audio so far; `text` once the last chunk is in and the audio was transcribed. */
 export interface VoiceTranscript {

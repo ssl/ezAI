@@ -10,15 +10,38 @@ import {
   E2E_DIR,
   E2E_INFO_FILE,
   E2E_PORT,
+  E2E_SPEECH_WAV,
   OLLAMA_STUB_PORT,
   OLLAMA_STUB_URL,
   PHONE_ORIGIN,
   TAILSCALE_DIR,
 } from './env.ts';
 
+/** A mono 16 kHz WAV: `loud` seconds of a 300 Hz tone, then `quiet` seconds of nothing. */
+function speechWav(loud = 2, quiet = 3): Buffer {
+  const rate = 16_000;
+  const samples = (loud + quiet) * rate;
+  const b = Buffer.alloc(44 + samples * 2);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + samples * 2, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < loud * rate; i++) b.writeInt16LE(Math.round(Math.sin((i * 2 * Math.PI * 300) / rate) * 12_000), 44 + i * 2);
+  return b;
+}
+
 const E2E_TOKEN = 'e2e-test-token-0123456789abcdef';
 
-// Ollama stub. POST /__ctl {up, models, show, resetUpdate} controls it and answers with the names pulled so far; while down, every
+// Ollama stub. POST /__ctl {up, models, show, resetUpdate, live} controls it (`live` switches live dictation on the host on with
+// the sentences it hears, or off with null) and answers with the names pulled so far; while down, every
 // API call gets a reset connection. A pull streams progress, then adds the model.
 // `show` maps a model to what /api/show reports; a model not in it has tools and a large context.
 let ollamaUp = false;
@@ -26,6 +49,7 @@ let stubModels: string[] = [];
 let stubShow: Record<string, { capabilities: string[]; contextLength: number }> = {};
 const stubPulls: string[] = [];
 let resetUpdate = () => {};
+let setLive: (sentences: string[] | null) => void = () => {};
 const stub = createServer((req, res) => {
   let body = '';
   req.on('data', (d) => {
@@ -39,6 +63,7 @@ const stub = createServer((req, res) => {
       if (Array.isArray(j.models)) stubModels = j.models;
       if (j.show && typeof j.show === 'object') stubShow = j.show;
       if (j.resetUpdate === true) resetUpdate();
+      if (Array.isArray(j.live) || j.live === null) setLive(j.live);
       res.end(JSON.stringify({ up: ollamaUp, models: stubModels, pulls: stubPulls }));
       return;
     }
@@ -216,6 +241,8 @@ const d = await startDaemon({
   logger: silentLogger,
   engines: {
     ...fakeEngines({ chat: true }),
+    // off until a spec switches it on, so the microphone takes the routes the other specs expect
+    liveSpeech: null,
     skillHub: skillHub.urls,
     modelRegistry: registry.url,
     hardware: async () => fakeMac(24),
@@ -227,6 +254,14 @@ const d = await startDaemon({
 d.app.db
   .prepare("INSERT INTO kv (key, value, updated_at) VALUES ('settings', ?, ?)")
   .run(JSON.stringify({ language: 'en' }), new Date().toISOString());
+const { fakeLiveSpeech } = await import('../daemon/test/fakes/fake-live-speech.ts');
+const liveSpeech = fakeLiveSpeech();
+setLive = (sentences) => {
+  if (sentences) liveSpeech.sentences = sentences;
+  d.app.engines.liveSpeech = sentences ? liveSpeech : null;
+};
+// what Chromium's fake microphone plays for the live dictation specs: two seconds of a tone, three of silence, again and again
+writeFileSync(E2E_SPEECH_WAV, speechWav());
 console.log(`ezai e2e daemon on ${d.url} home=${home}`);
 const stop = async () => {
   await d.stop();

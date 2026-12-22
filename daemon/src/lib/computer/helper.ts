@@ -1,34 +1,11 @@
-import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { chmod, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ezaiHome } from '../../core/config.ts';
+import { errText } from '../errors.ts';
+import { type Exec, type ExecResult, ensureSwiftBinary, execRun } from '../swift-build.ts';
 import { ComputerError } from './driver.ts';
 import { HELPER_SWIFT } from './helper-source.ts';
 
-export interface ExecResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-/** Runs a program without a shell, `input` on its stdin. Resolves with its exit code; rejects only when it could not start or ran out of time. */
-export type Exec = (file: string, args: string[], opts?: { timeout?: number; maxBuffer?: number; input?: string }) => Promise<ExecResult>;
-
-export const execRun: Exec = (file, args, opts = {}) =>
-  new Promise((resolve, reject) => {
-    const child = execFile(
-      file,
-      args,
-      { timeout: opts.timeout ?? 15_000, maxBuffer: opts.maxBuffer ?? 1024 * 1024, encoding: 'utf8' },
-      (err, stdout, stderr) => {
-        if (err && typeof err.code !== 'number') reject(err);
-        else resolve({ code: err ? Number(err.code) : 0, stdout, stderr });
-      },
-    );
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(opts.input ?? '');
-  });
+export { type Exec, type ExecResult, execRun };
 
 export interface HelperOptions {
   /** The ezAI home; the helper goes in its `computer` folder. */
@@ -37,67 +14,20 @@ export interface HelperOptions {
   swiftc?: (args: string[]) => Promise<void>;
 }
 
-const BUILD_TIMEOUT_MS = 180_000;
-const STALE_MS = 60 * 60 * 1000;
-
-async function systemSwiftc(args: string[]): Promise<void> {
-  // without the command line tools the swiftc shim opens an install dialog; xcode-select -p only answers
-  if ((await execRun('xcode-select', ['-p'])).code !== 0) throw new Error('the command line tools are not installed');
-  const r = await execRun('swiftc', args, { timeout: BUILD_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 });
-  if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || `exit code ${r.code}`);
-}
-
-const building = new Map<string, Promise<string>>();
-
 /** The path of the helper binary, compiled with the system swiftc on first use and reused while the source stays the same. */
-export function ensureHelper(opts: HelperOptions = {}): Promise<string> {
-  const source = opts.source ?? HELPER_SWIFT;
-  const dir = join(opts.home ?? ezaiHome(), 'computer');
-  const name = `helper-${createHash('sha256').update(source).digest('hex').slice(0, 16)}`;
-  const path = join(dir, name);
-  let p = building.get(path);
-  if (!p) {
-    p = build(dir, name, source, opts.swiftc ?? systemSwiftc).finally(() => building.delete(path));
-    building.set(path, p);
-  }
-  return p;
-}
-
-async function build(dir: string, name: string, source: string, swiftc: (args: string[]) => Promise<void>): Promise<string> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await chmod(dir, 0o700);
-  const path = join(dir, name);
-  if (!existsSync(path)) {
-    // a half build is never at the final name: compile to a temp name, then rename
-    const tmp = join(dir, `${name}.${process.pid}-${randomBytes(4).toString('hex')}`);
-    const src = `${tmp}.swift`;
-    try {
-      await writeFile(src, source, { mode: 0o600 });
-      await swiftc(['-O', '-o', tmp, src]);
-      await chmod(tmp, 0o700);
-      await rename(tmp, path);
-    } catch (e) {
-      const out = (e instanceof Error ? e.message : String(e)).split('\n').slice(0, 8).join('\n');
-      throw new ComputerError(
-        'helper',
-        `swiftc failed to build the computer use helper. Install the command line tools with \`xcode-select --install\` and try again.\n${out}`,
-      );
-    } finally {
-      await rm(src, { force: true });
-      await rm(tmp, { force: true });
-    }
-  }
-  await prune(dir, name);
-  return path;
-}
-
-/** Removes helpers of other sources, and temp files a killed build left behind. */
-async function prune(dir: string, keep: string): Promise<void> {
-  for (const f of await readdir(dir)) {
-    if (f === keep || !f.startsWith('helper-')) continue;
-    const p = join(dir, f);
-    const old = /^helper-[0-9a-f]{16}$/.test(f) || Date.now() - ((await stat(p).catch(() => null))?.mtimeMs ?? Date.now()) > STALE_MS;
-    if (old) await rm(p, { force: true });
+export async function ensureHelper(opts: HelperOptions = {}): Promise<string> {
+  try {
+    return await ensureSwiftBinary({
+      dir: join(opts.home ?? ezaiHome(), 'computer'),
+      prefix: 'helper',
+      source: opts.source ?? HELPER_SWIFT,
+      swiftc: opts.swiftc,
+    });
+  } catch (e) {
+    throw new ComputerError(
+      'helper',
+      `swiftc failed to build the computer use helper. Install the command line tools with \`xcode-select --install\` and try again.\n${errText(e)}`,
+    );
   }
 }
 

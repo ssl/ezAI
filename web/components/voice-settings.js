@@ -141,7 +141,7 @@ export function voiceSettings({ client, profiles, row }) {
     route.setOptions(['auto', ...routes].map((v) => ({ value: v, label: t(`settings.voice.routes.${v}`) })));
     route.value = routes.includes(/** @type {never} */ (voicePrefs().route)) ? voicePrefs().route : 'auto';
     routeRow.hidden = !routes.length;
-    muteRow.hidden = !routes.includes('record');
+    muteRow.hidden = !routes.includes('record') && !routes.includes('live');
     language.value = s.language;
     state.textContent = t(`settings.voice.state.${s.ready ? 'ready' : s.backend ? 'notReady' : 'off'}`);
     state.setAttribute('data-ready', String(s.ready));

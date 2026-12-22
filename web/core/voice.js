@@ -1,5 +1,6 @@
-// How the voice button turns speech into text here: the dictation of macOS in the desktop app, the browser's own speech
-// recognition, or a recording the daemon transcribes (voice.transcribe).
+// How the voice button turns speech into text here: live dictation on the host (voice.liveStart, core/live-voice.js), the
+// dictation of macOS in the desktop app, the browser's own speech recognition, or a recording the daemon transcribes
+// (voice.transcribe).
 
 import { toBase64 } from './attachments.js';
 import { MIB } from './format.js';
@@ -10,12 +11,19 @@ const CHUNK = MIB;
 /** The daemon gives ffmpeg a minute and whisper-cli five. */
 const TRANSCRIBE_TIMEOUT_MS = 7 * 60_000;
 
-/** @typedef {'native' | 'speech' | 'record'} VoiceRoute */
+/** @typedef {'live' | 'native' | 'speech' | 'record'} VoiceRoute */
 
 /** @returns {EzSpeechRecognitionCtor | null} */
 export const speechRecognition = () => window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
 
 export const canRecord = () => isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+
+/** The microphone can go to the host as it is spoken. */
+export const canStream = () =>
+  isSecureContext &&
+  !!navigator.mediaDevices?.getUserMedia &&
+  typeof AudioWorkletNode !== 'undefined' &&
+  typeof AudioContext !== 'undefined';
 
 /**
  * What this device can use, in the order an automatic choice takes them. The recogniser of the desktop app's Chromium
@@ -27,6 +35,7 @@ export function voiceRoutes(status) {
   const desktop = window.ezaiDesktop;
   /** @type {VoiceRoute[]} */
   const routes = [];
+  if (canStream() && status?.live) routes.push('live');
   if (desktop?.dictate) routes.push('native');
   if (!desktop && speechRecognition()) routes.push('speech');
   if (canRecord() && status?.ready) routes.push('record');
@@ -46,7 +55,7 @@ export function voiceRoute(status) {
 
 /** @typedef {{ route: 'auto' | VoiceRoute, mute: boolean }} VoicePrefs */
 const PREFS_KEY = 'ezai.voice';
-const ROUTES = ['auto', 'native', 'speech', 'record'];
+const ROUTES = ['auto', 'live', 'native', 'speech', 'record'];
 
 /**
  * How this device turns speech into text, kept in the browser: each device has its own ways.
@@ -90,7 +99,7 @@ const REGIONS = /** @type {Record<string, string>} */ ({ nl: 'nl-NL', en: 'en-US
 export const speechLang = (language) => REGIONS[language] ?? (language || navigator.language || 'en-US');
 
 /** The language comes from the daemon, and so does whether it can transcribe a recording. */
-const needsStatus = () => !!speechRecognition() || canRecord();
+const needsStatus = () => !!speechRecognition() || canRecord() || canStream();
 
 /** @type {WeakMap<Client, { status: VoiceStatus | null, subs: Set<(s: VoiceStatus | null) => void> }>} */
 const watched = new WeakMap();

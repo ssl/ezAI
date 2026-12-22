@@ -275,6 +275,7 @@
       "route": "Op dit apparaat",
       "routes": {
         "auto": "Automatisch",
+        "live": "Live dicteren op de host",
         "native": "macOS-dicteren",
         "speech": "Spraakherkenning van de browser",
         "record": "Whisper op de host"

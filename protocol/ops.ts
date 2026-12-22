@@ -249,6 +249,12 @@ export interface OpResults {
   'usage.summary': UsageRow[];
 
   'voice.download': VoiceStatus;
+  /** Audio of a live stream: 16 kHz mono Int16 PCM in base64. The text comes as `voice.live` events. */
+  'voice.liveAudio': Empty;
+  /** Ends the sentence being spoken now, without waiting for a pause. */
+  'voice.liveFinish': Empty;
+  'voice.liveStart': { id: string };
+  'voice.liveStop': Empty;
   'voice.remove': VoiceStatus;
   'voice.set': VoiceStatus;
   'voice.status': VoiceStatus;

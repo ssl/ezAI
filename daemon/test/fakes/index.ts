@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { ControlModel } from '../../src/lib/claude-control.ts';
 import type { Engines } from '../../src/sessions/engines.ts';
 import { fakeComputer } from './fake-computer.ts';
+import { fakeLiveSpeech } from './fake-live-speech.ts';
 import { FakeRuntime } from './fake-runtime.ts';
 
 // as Claude Code 2.1.353 lists them to an account it cannot read the served model list for
@@ -64,6 +65,7 @@ export function fakeEngines(opts: { chat?: boolean } = {}): Partial<Engines> {
     // never Anthropic's model catalog: the bundled copy is used
     claudeCatalog: 'http://127.0.0.1:9',
     computer: fakeComputer(),
+    liveSpeech: fakeLiveSpeech(),
     ...(opts.chat
       ? {
           // a chat has no tools and no usage limit: those markers are plain text here

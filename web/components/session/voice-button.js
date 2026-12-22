@@ -1,6 +1,7 @@
 // The microphone in both composers: speech becomes text at the caret, by whichever route this environment has (core/voice.js).
 
 import { errText } from '../../core/errors.js';
+import { startLive } from '../../core/live-voice.js';
 import { h, icon, t } from '../../core/ui.js';
 import {
   MAX_SECONDS,
@@ -114,7 +115,8 @@ export function createVoiceButton({ client, ta }) {
   };
 
   function start() {
-    if (route === 'native') native();
+    if (route === 'live') live(++runs);
+    else if (route === 'native') native();
     else if (route === 'speech') listen(++runs);
     else if (route === 'record') record(++runs);
   }
@@ -137,6 +139,37 @@ export function createVoiceButton({ client, ta }) {
     } catch {
       notify('failed');
     }
+  }
+
+  /** The host writes along while you speak; each pause finishes a sentence, and it goes on until it is stopped. @param {number} run */
+  function live(run) {
+    const mine = () => run === runs;
+    const write = spanAtCaret();
+    /** The sentences this run finished. */
+    let before = '';
+    let keeping = true;
+    const session = startLive({
+      client,
+      language: speechLang(spoken),
+      onText: (text, done) => {
+        if (!keeping || !mine()) return;
+        const all = before ? `${before} ${text}` : text;
+        write(all);
+        if (done) before = all;
+      },
+      onState: (s) => mine() && state !== 'idle' && setState(s === 'starting' ? 'starting' : 'listening'),
+      onError: (key, detail) => {
+        if (!mine()) return;
+        setState('idle');
+        notify(key, detail);
+      },
+    });
+    halt = (keep) => {
+      keeping = keep;
+      session.stop();
+      setState('idle');
+    };
+    setState('starting');
   }
 
   /** @param {number} run */

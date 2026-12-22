@@ -136,6 +136,8 @@ export async function startTestDaemon(
     whisper: { url: 'http://127.0.0.1:9', models: [] },
     // never this machine's screen, mouse or keyboard
     computer: (await import('./fakes/fake-computer.ts')).fakeComputer(),
+    // nor its speech recogniser
+    liveSpeech: null,
     ...(fakes ? (await import('./fakes/index.ts')).fakeEngines(fakes) : {}),
     ...opts.engines,
   };
