@@ -52,7 +52,8 @@ const watched = new WeakMap();
  * @returns {() => void} stops
  */
 export function watchVoice(client, fn) {
-  if (!needsStatus()) {
+  // a composer built on its own, without a daemon, still has the browser's recogniser
+  if (!client || !needsStatus()) {
     fn(null);
     return () => {};
   }
