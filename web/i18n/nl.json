@@ -272,6 +272,14 @@
       }
     },
     "voice": {
+      "route": "Op dit apparaat",
+      "routes": {
+        "auto": "Automatisch",
+        "native": "macOS-dicteren",
+        "speech": "Spraakherkenning van de browser",
+        "record": "Whisper op de host"
+      },
+      "mute": "Ander geluid zachter tijdens spreken",
       "language": "Taal",
       "languageAuto": "Automatisch",
       "backend": "Spraak naar tekst",

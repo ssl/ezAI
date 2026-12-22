@@ -126,6 +126,15 @@ test('allowPermission: the app window gets what the web app uses, for the daemon
   }
 });
 
+test('allowPermission: the app may record sound for speech to text, never video, and a site in a view never', () => {
+  assert.equal(allowPermission('app', 'media', `${DAEMON}/`, DAEMON, ['audio']), true);
+  assert.equal(allowPermission('app', 'media', `${DAEMON}/`, DAEMON, ['audio', 'video']), false);
+  assert.equal(allowPermission('app', 'media', `${DAEMON}/`, DAEMON, ['video']), false);
+  assert.equal(allowPermission('app', 'media', `${DAEMON}/`, DAEMON, ['unknown']), false);
+  assert.equal(allowPermission('app', 'media', 'https://evil.example/', DAEMON, ['audio']), false);
+  assert.equal(allowPermission('browser', 'media', 'https://example.com/', DAEMON, ['audio']), false);
+});
+
 test('allowPermission: a site in a browser view may copy, nothing else', () => {
   assert.equal(allowPermission('browser', 'clipboard-sanitized-write', 'https://example.com/', DAEMON), true);
   for (const permission of [

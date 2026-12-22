@@ -2,7 +2,16 @@
 
 import { errText } from '../../core/errors.js';
 import { h, icon, t } from '../../core/ui.js';
-import { MAX_SECONDS, recordingType, speechLang, speechRecognition, transcribe, voiceRoute, watchVoice } from '../../core/voice.js';
+import {
+  MAX_SECONDS,
+  micConstraints,
+  recordingType,
+  speechLang,
+  speechRecognition,
+  transcribe,
+  voiceRoute,
+  watchVoice,
+} from '../../core/voice.js';
 
 /** `starting`: the microphone is asked for and not recording yet. @typedef {'idle' | 'starting' | 'listening' | 'transcribing'} VoiceState */
 
@@ -181,7 +190,7 @@ export function createVoiceButton({ client, ta }) {
     /** @type {MediaStream} */
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia(micConstraints());
     } catch (e) {
       if (!mine() || !live) return;
       setState('idle');

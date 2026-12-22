@@ -7,7 +7,7 @@ import { fmtBytes, fmtLanguage } from '../core/format.js';
 import { pageError } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { h, t } from '../core/ui.js';
-import { VOICE_LANGUAGES } from '../core/voice.js';
+import { setVoicePrefs, VOICE_LANGUAGES, voicePrefs, voiceRoutes } from '../core/voice.js';
 
 /**
  * @param {object} o
@@ -55,6 +55,27 @@ export function voiceSettings({ client, profiles, row }) {
     value: '',
     onchange: () => set({ language: language.value }),
   });
+
+  // this device: each one has its own ways
+  const route = selectField({
+    id: 'set-voice-route',
+    'data-part': 'voice-route',
+    value: voicePrefs().route,
+    onchange: () => {
+      setVoicePrefs({ route: /** @type {import('../core/voice.js').VoicePrefs['route']} */ (route.value) });
+    },
+  });
+  const routeRow = row(t('settings.voice.route'), 'set-voice-route', route);
+  const mute = h('input', {
+    class: 'ez-switch',
+    type: 'checkbox',
+    role: 'switch',
+    id: 'set-voice-mute',
+    'data-part': 'voice-mute',
+    checked: voicePrefs().mute,
+    onchange: () => setVoicePrefs({ mute: mute.checked }),
+  });
+  const muteRow = row(t('settings.voice.mute'), 'set-voice-mute', mute);
 
   // this computer
   const model = selectField({
@@ -116,6 +137,11 @@ export function voiceSettings({ client, profiles, row }) {
     if (!alive) return;
     last = s;
     backend.value = s.backend ?? 'off';
+    const routes = voiceRoutes(s);
+    route.setOptions(['auto', ...routes].map((v) => ({ value: v, label: t(`settings.voice.routes.${v}`) })));
+    route.value = routes.includes(/** @type {never} */ (voicePrefs().route)) ? voicePrefs().route : 'auto';
+    routeRow.hidden = !routes.length;
+    muteRow.hidden = !routes.includes('record');
     language.value = s.language;
     state.textContent = t(`settings.voice.state.${s.ready ? 'ready' : s.backend ? 'notReady' : 'off'}`);
     state.setAttribute('data-ready', String(s.ready));
@@ -189,6 +215,8 @@ export function voiceSettings({ client, profiles, row }) {
   return {
     state,
     body: [
+      routeRow,
+      muteRow,
       row(t('settings.voice.language'), 'set-voice-language', language),
       row(t('settings.voice.backend'), 'set-voice-backend', backend),
       modelRow,

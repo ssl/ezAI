@@ -219,9 +219,12 @@ function createWindow() {
  */
 function guardPermissions(ses, target) {
   ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
-    callback(allowPermission(target, permission, details.requestingUrl, DAEMON));
+    const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : [];
+    callback(allowPermission(target, permission, details.requestingUrl, DAEMON, media));
   });
-  ses.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(target, permission, origin, DAEMON));
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) =>
+    allowPermission(target, permission, origin, DAEMON, details.mediaType ? [details.mediaType] : []),
+  );
 }
 
 app.on('second-instance', () => {

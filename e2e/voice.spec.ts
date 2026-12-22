@@ -277,6 +277,49 @@ test.describe('recording, transcribed by the daemon', () => {
     await expect(mic(page)).toHaveAttribute('data-state', 'idle');
   });
 
+  test('Settings picks the way for this device only, and whether other sound goes down while it records', async ({ page }) => {
+    await daemonRequest('voice.set', { backend: 'api', profileId: 'router' });
+    await fakeSpeech(page);
+    await page.addInitScript(() => {
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      const asked: unknown[] = [];
+      Object.assign(window, { __mic: asked });
+      navigator.mediaDevices.getUserMedia = (c) => {
+        asked.push(c);
+        return real(c);
+      };
+    });
+    await login(page);
+    await page.goto('/#/new');
+    await expect(mic(page)).toHaveAttribute('data-route', 'speech');
+
+    await page.goto('/#/settings');
+    const voice = page.locator('[data-section="voice"]');
+    await expect(voice.locator('[data-part="voice-route"]')).toHaveText('Automatic');
+    await voice.locator('[data-part="voice-route"]').click();
+    const rows = page.locator('[data-part="choice-menu"] [data-part="choice-row"]');
+    await expect(rows).toHaveText(['Automatic', 'Browser speech recognition', 'Whisper on the host']);
+    await rows.filter({ hasText: 'Whisper on the host' }).click();
+    await expect(voice.locator('[data-part="voice-mute"]')).not.toBeChecked();
+
+    await page.goto('/#/new');
+    await expect(mic(page)).toHaveAttribute('data-route', 'record');
+    await mic(page).click();
+    await expect(mic(page)).toHaveAttribute('data-state', 'listening');
+    await mic(page).click();
+    const asked = () => page.evaluate(() => (window as unknown as { __mic: MediaStreamConstraints[] }).__mic);
+    expect((await asked())[0]).toEqual({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+
+    await page.goto('/#/settings');
+    await voice.locator('[data-part="voice-mute"]').check();
+    await page.goto('/#/new');
+    await mic(page).click();
+    await expect(mic(page)).toHaveAttribute('data-state', 'listening');
+    await mic(page).click();
+    await expect.poll(async () => (await asked())[1]).toEqual({ audio: true });
+    expect(await page.evaluate(() => localStorage.getItem('ezai.voice'))).toBe('{"route":"record","mute":true}');
+  });
+
   test('Settings: an API account on the OpenAI protocol, with the default model as placeholder', async ({ page }) => {
     await login(page);
     await page.goto('/#/settings');

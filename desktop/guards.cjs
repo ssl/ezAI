@@ -140,10 +140,13 @@ const BROWSER_PERMISSIONS = new Set(['clipboard-sanitized-write']);
  * @param {string} permission
  * @param {string} origin URL or origin of the page that asks
  * @param {string} daemon
+ * @param {readonly string[]} [media] for `media`, what it wants: the app may record sound to turn into text, never video
  */
-function allowPermission(target, permission, origin, daemon) {
-  if (target === 'app') return APP_PERMISSIONS.has(permission) && isAppUrl(origin, daemon);
-  return BROWSER_PERMISSIONS.has(permission);
+function allowPermission(target, permission, origin, daemon, media = []) {
+  if (target !== 'app') return BROWSER_PERMISSIONS.has(permission);
+  if (!isAppUrl(origin, daemon)) return false;
+  if (permission === 'media') return media.length > 0 && media.every((m) => m === 'audio');
+  return APP_PERMISSIONS.has(permission);
 }
 
 /**

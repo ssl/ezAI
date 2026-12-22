@@ -18,16 +18,66 @@ export const speechRecognition = () => window.SpeechRecognition ?? window.webkit
 export const canRecord = () => isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
 /**
- * The desktop app's Chromium has a recogniser that does not work and no microphone permission, so it only dictates natively.
+ * What this device can use, in the order an automatic choice takes them. The recogniser of the desktop app's Chromium
+ * does not work, so there it is the dictation of macOS or a recording.
+ * @param {VoiceStatus | null} status
+ * @returns {VoiceRoute[]}
+ */
+export function voiceRoutes(status) {
+  const desktop = window.ezaiDesktop;
+  /** @type {VoiceRoute[]} */
+  const routes = [];
+  if (desktop?.dictate) routes.push('native');
+  if (!desktop && speechRecognition()) routes.push('speech');
+  if (canRecord() && status?.ready) routes.push('record');
+  return routes;
+}
+
+/**
+ * The route chosen for this device when it is there, else the first one that is.
  * @param {VoiceStatus | null} status
  * @returns {VoiceRoute | null}
  */
 export function voiceRoute(status) {
-  const desktop = window.ezaiDesktop;
-  if (desktop) return desktop.dictate ? 'native' : null;
-  if (speechRecognition()) return 'speech';
-  return canRecord() && status?.ready ? 'record' : null;
+  const routes = voiceRoutes(status);
+  const chosen = voicePrefs().route;
+  return chosen !== 'auto' && routes.includes(chosen) ? chosen : (routes[0] ?? null);
 }
+
+/** @typedef {{ route: 'auto' | VoiceRoute, mute: boolean }} VoicePrefs */
+const PREFS_KEY = 'ezai.voice';
+const ROUTES = ['auto', 'native', 'speech', 'record'];
+
+/**
+ * How this device turns speech into text, kept in the browser: each device has its own ways.
+ * @returns {VoicePrefs}
+ */
+export function voicePrefs() {
+  /** @type {VoicePrefs} */
+  const prefs = { route: 'auto', mute: false };
+  try {
+    const stored = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
+    if (ROUTES.includes(stored?.route)) prefs.route = stored.route;
+    if (typeof stored?.mute === 'boolean') prefs.mute = stored.mute;
+  } catch {}
+  return prefs;
+}
+
+/** @param {Partial<VoicePrefs>} patch */
+export function setVoicePrefs(patch) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...voicePrefs(), ...patch }));
+  } catch {}
+  for (const [sub, status] of everySub) sub(status());
+}
+
+/**
+ * The microphone as a recording asks for it. Echo cancellation runs through the voice processing of macOS, which lowers
+ * all other sound while it listens; without it music and calls go on at their own volume.
+ * @returns {MediaStreamConstraints}
+ */
+export const micConstraints = () =>
+  voicePrefs().mute ? { audio: true } : { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
 
 /** The languages Settings offers; '' leaves it to the browser or to Whisper. */
 export const VOICE_LANGUAGES = ['', 'nl', 'en', 'de', 'fr', 'es'];
@@ -39,11 +89,14 @@ const REGIONS = /** @type {Record<string, string>} */ ({ nl: 'nl-NL', en: 'en-US
  */
 export const speechLang = (language) => REGIONS[language] ?? (language || navigator.language || 'en-US');
 
-/** The desktop app dictates with the system's own language and needs nothing from the daemon. */
-const needsStatus = () => !window.ezaiDesktop && (!!speechRecognition() || canRecord());
+/** The language comes from the daemon, and so does whether it can transcribe a recording. */
+const needsStatus = () => !!speechRecognition() || canRecord();
 
 /** @type {WeakMap<Client, { status: VoiceStatus | null, subs: Set<(s: VoiceStatus | null) => void> }>} */
 const watched = new WeakMap();
+/** Every watcher with a way to its last status, told again when the choice for this device changes. */
+/** @type {Map<(s: VoiceStatus | null) => void, () => VoiceStatus | null>} */
+const everySub = new Map();
 
 /**
  * Calls `fn` with the daemon's voice status now and after every change.
@@ -54,8 +107,11 @@ const watched = new WeakMap();
 export function watchVoice(client, fn) {
   // a composer built on its own, without a daemon, still has the browser's recogniser
   if (!client || !needsStatus()) {
+    everySub.set(fn, () => null);
     fn(null);
-    return () => {};
+    return () => {
+      everySub.delete(fn);
+    };
   }
   let w = watched.get(client);
   if (!w) {
@@ -75,11 +131,13 @@ export function watchVoice(client, fn) {
     w = entry;
     watched.set(client, w);
   }
-  const subs = w.subs;
-  subs.add(fn);
-  fn(w.status);
+  const entry = w;
+  entry.subs.add(fn);
+  everySub.set(fn, () => entry.status);
+  fn(entry.status);
   return () => {
-    subs.delete(fn);
+    entry.subs.delete(fn);
+    everySub.delete(fn);
   };
 }
 

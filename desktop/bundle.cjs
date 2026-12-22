@@ -25,7 +25,7 @@ function ensureBundle(root) {
   const stamp = `${app}.stamp`; // outside the bundle: a file inside would break the code signature
   const version = readFileSync(join(root, 'node_modules', 'electron', 'dist', 'version'), 'utf8').trim();
   const icon = join(root, 'desktop', 'assets', 'icon.icns'); // made by `npm run icons`
-  const want = `${version}|${readFileSync(icon).length}`;
+  const want = `${version}|${readFileSync(icon).length}|mic`;
   const exe = join(app, 'Contents', 'MacOS', NAME);
   if (existsSync(exe) && existsSync(stamp) && readFileSync(stamp, 'utf8') === want) return exe;
 
@@ -49,6 +49,7 @@ function ensureBundle(root) {
   set('CFBundleIdentifier', BUNDLE_ID);
   set('CFBundleExecutable', NAME);
   set('CFBundleIconFile', `${NAME}.icns`);
+  set('NSMicrophoneUsageDescription', '"ezAI turns what you say into text."');
   renameSync(join(tmp, 'Contents', 'MacOS', 'Electron'), join(tmp, 'Contents', 'MacOS', NAME));
 
   copyFileSync(icon, join(tmp, 'Contents', 'Resources', `${NAME}.icns`));

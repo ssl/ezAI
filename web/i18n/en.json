@@ -272,6 +272,14 @@
       }
     },
     "voice": {
+      "route": "On this device",
+      "routes": {
+        "auto": "Automatic",
+        "native": "macOS dictation",
+        "speech": "Browser speech recognition",
+        "record": "Whisper on the host"
+      },
+      "mute": "Lower other sound while speaking",
       "language": "Language",
       "languageAuto": "Automatic",
       "backend": "Speech to text",
