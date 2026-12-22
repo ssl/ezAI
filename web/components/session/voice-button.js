@@ -110,10 +110,21 @@ export function createVoiceButton({ client, ta }) {
     else if (route === 'record') record(++runs);
   }
 
+  /** The system dictates after a click here until it is stopped; it must not go on typing elsewhere. */
+  let dictating = false;
+  const endDictation = () => {
+    if (!dictating) return;
+    dictating = false;
+    window.removeEventListener('blur', endDictation);
+    window.ezaiDesktop?.dictate?.(true).catch(() => {});
+  };
+  ta.addEventListener('blur', endDictation);
+
   async function native() {
     ta.focus();
     try {
-      await window.ezaiDesktop?.dictate?.();
+      dictating = (await window.ezaiDesktop?.dictate?.()) === true;
+      if (dictating) window.addEventListener('blur', endDictation);
     } catch {
       notify('failed');
     }

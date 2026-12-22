@@ -14,7 +14,7 @@ type FakeRecognition = {
   say(parts: string[], final?: boolean): void;
   fail(error: string): void;
 };
-type Voiced = Window & { __speech: FakeRecognition[]; __dictated: number };
+type Voiced = Window & { __speech: FakeRecognition[]; __dictated: number; __stopped: number };
 
 /** A SpeechRecognition that records what it is asked and says what the test tells it to. */
 function fakeSpeech(page: Page) {
@@ -63,13 +63,14 @@ const fakeDesktop = (page: Page, dictate: boolean) =>
   page.addInitScript((withDictate) => {
     Object.assign(window, {
       __dictated: 0,
+      __stopped: 0,
       ezaiDesktop: {
         version: 1,
         window: null,
         ...(withDictate
           ? {
-              dictate: async () => {
-                (window as unknown as Voiced).__dictated++;
+              dictate: async (stop?: boolean) => {
+                (window as unknown as Voiced)[stop ? '__stopped' : '__dictated']++;
                 return true;
               },
             }
@@ -192,6 +193,24 @@ test.describe('desktop app', () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as Voiced).__dictated)).toBe(1);
     await expect(page.locator('[data-part="ns-prompt"]')).toBeFocused();
     expect(await recognizer(page).count()).toBe(0);
+  });
+
+  test('leaving the field ends the dictation, once', async ({ page }) => {
+    await fakeDesktop(page, true);
+    await login(page);
+    await page.goto('/#/new');
+    const stopped = () => page.evaluate(() => (window as unknown as Voiced).__stopped);
+    const prompt = page.locator('[data-part="ns-prompt"]');
+    await prompt.focus();
+    await prompt.blur();
+    expect(await stopped()).toBe(0);
+    await mic(page).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as Voiced).__dictated)).toBe(1);
+    await prompt.blur();
+    await expect.poll(stopped).toBe(1);
+    await prompt.focus();
+    await prompt.blur();
+    expect(await stopped()).toBe(1);
   });
 
   test('without the dictation (another system, an older app) there is no button', async ({ page }) => {

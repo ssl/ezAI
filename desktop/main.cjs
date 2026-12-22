@@ -105,6 +105,7 @@ registerIpc({
   // dictation types into the field the web app focused; macOS refuses with a beep until that focus has reached the window
   sendAction: (action) => {
     if (!win || win.isDestroyed()) return;
+    if (action !== 'startDictation:') return void Menu.sendActionToFirstResponder(action);
     win.focus();
     win.webContents.focus();
     setTimeout(() => {

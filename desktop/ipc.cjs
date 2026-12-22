@@ -107,7 +107,7 @@ function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction, 
     for (const sid of [...tabs.saved.sessions.keys()]) if (!keep.has(sid)) tabs.saved.sessions.delete(sid);
     tabs.storeSoon();
   });
-  handle('ezai:dictate', () => startDictation(platform, sendAction));
+  handle('ezai:dictate', (stop) => startDictation(platform, sendAction, stop === true));
   // only a new process runs updated main and preload code
   on('ezai:relaunch', relaunch);
   on('ezai:window', windowAction);

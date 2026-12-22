@@ -42,6 +42,12 @@ test('ezai:dictate sends Start Dictation for the app window on macOS', () => {
   assert.deepEqual(sent, ['startDictation:']);
 });
 
+test('ezai:dictate with stop sends Stop Dictation', () => {
+  const { dictate, sent } = setUp('darwin');
+  assert.equal(dictate(appFrame, true), true);
+  assert.deepEqual(sent, ['stopDictation:']);
+});
+
 test('ezai:dictate does nothing off macOS', () => {
   for (const platform of ['linux', 'win32']) {
     const { dictate, sent } = setUp(platform);

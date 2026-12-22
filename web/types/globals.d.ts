@@ -48,7 +48,8 @@ interface EzaiDesktop {
   /** Absent in a desktop app too old to update itself. */
   relaunch?(): void;
   /** macOS: starts the system's dictation in the focused field; resolves false where there is none. Absent elsewhere and in older apps. */
-  dictate?(): Promise<boolean>;
+  /** `stop` ends a dictation the app started. */
+  dictate?(stop?: boolean): Promise<boolean>;
   browser: EzaiDesktopBrowser;
 }
 
@@ -65,7 +66,7 @@ interface EzaiInvokeChannels {
   'ezai:browser-nav': (sid: string, action: string, url?: string) => void;
   'ezai:browser-close': (sid: string) => void;
   'ezai:browser-dialog': (sid: string, tabId: string, id: number, accept: boolean) => void;
-  'ezai:dictate': () => boolean;
+  'ezai:dictate': (stop?: boolean) => boolean;
 }
 /** ipcRenderer.send to ipcMain.on. */
 interface EzaiSendChannels {

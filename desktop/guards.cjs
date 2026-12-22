@@ -109,19 +109,21 @@ function isAppFrame(frame, daemon) {
   return !!frame && frame.parent === null && isAppUrl(frame.url, daemon);
 }
 
-/** The macOS action behind Edit > Start Dictation; other systems have none Electron can send. */
-const DICTATION_ACTION = 'startDictation:';
+/** The macOS actions behind Edit > Start Dictation; other systems have none Electron can send. */
+const DICTATION_START = 'startDictation:';
+const DICTATION_STOP = 'stopDictation:';
 
 /**
  * Starts the dictation of the system, which types into the field that has the focus. macOS only: there it needs no
  * microphone permission for the page, since the system records and the text arrives as typing.
  * @param {string} platform
  * @param {(action: string) => void} sendAction Menu.sendActionToFirstResponder
+ * @param {boolean} [stop] ends it instead
  * @returns {boolean} whether it was asked for
  */
-function startDictation(platform, sendAction) {
+function startDictation(platform, sendAction, stop = false) {
   if (platform !== 'darwin') return false;
-  sendAction(DICTATION_ACTION);
+  sendAction(stop ? DICTATION_STOP : DICTATION_START);
   return true;
 }
 
