@@ -24,7 +24,7 @@ export const VOICE_LIMITS = {
 } as const;
 /** A recording whose next chunk does not come within this time is dropped. */
 const PENDING_TTL_MS = 2 * 60_000;
-const MODEL_NAMES: readonly VoiceModelName[] = ['base', 'small'];
+const MODEL_NAMES: readonly VoiceModelName[] = ['base', 'small', 'medium', 'large-v3-turbo', 'large-v3'];
 const AUDIO_TYPE = /^audio\/([\w.+-]{1,40})$/;
 const EXTENSIONS: Record<string, string> = { webm: 'webm', ogg: 'ogg', mp4: 'm4a', mpeg: 'mp3', wav: 'wav', 'x-wav': 'wav', flac: 'flac' };
 
@@ -36,7 +36,7 @@ interface VoiceConfig {
   /** Two letters, or '' to let the recogniser tell. */
   language: string;
 }
-const DEFAULT_CONFIG: VoiceConfig = { backend: null, model: 'base', profileId: null, apiModel: '', language: '' };
+const DEFAULT_CONFIG: VoiceConfig = { backend: null, model: 'large-v3-turbo', profileId: null, apiModel: '', language: '' };
 const LANGUAGE = /^([a-z]{2})?$/;
 
 interface Pending {

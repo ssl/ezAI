@@ -226,7 +226,7 @@ test.describe('desktop app', () => {
 test.describe('recording, transcribed by the daemon', () => {
   test.afterEach(async () => {
     await daemonRequest('voice.set', { backend: null });
-    await daemonRequest('voice.remove', { model: 'base' });
+    await daemonRequest('voice.remove', { model: 'large-v3-turbo' });
   });
 
   test('without a recognizer and without speech to text set up there is no button', async ({ page }) => {
@@ -257,7 +257,7 @@ test.describe('recording, transcribed by the daemon', () => {
     await page.locator('[data-part="choice-menu"] [data-part="choice-row"][data-value="local"]').click();
     await expect(voice.locator('[data-part="voice-state"]')).toHaveText('Not ready');
     await expect(voice.locator('[data-part="voice-missing"]')).toHaveText('Installed');
-    await expect(voice.locator('[data-part="voice-model"]')).toContainText('base, 256 KB');
+    await expect(voice.locator('[data-part="voice-model"]')).toContainText('Large v3 Turbo, 768 KB: best balance, recommended');
     await voice.locator('[data-part="voice-model-action"]').click();
     await expect(voice.locator('[data-part="voice-model-action"]')).toHaveText('Remove');
     await expect(voice.locator('[data-part="voice-state"]')).toHaveText('Ready');

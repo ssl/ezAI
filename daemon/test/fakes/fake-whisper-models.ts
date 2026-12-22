@@ -42,7 +42,7 @@ export async function startFakeWhisperModels(
   const server = createServer(async (req, res) => {
     const path = req.url ?? '/';
     fake.paths.push(path);
-    const file = /^\/(?:files\/)?(ggml-[a-z]+\.bin)$/.exec(path)?.[1];
+    const file = /^\/(?:files\/)?(ggml-[a-z0-9-]+\.bin)$/.exec(path)?.[1];
     const body = file ? bodies.get(file) : undefined;
     if (!body) {
       res.writeHead(404);

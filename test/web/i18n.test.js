@@ -136,6 +136,7 @@ const DYNAMIC = [
   'settings.phone.links.', // phone-access.js: TailscaleError reason
   'settings.phone.modes.', // phone-access.js: off, tailnet or internet
   'settings.voice.backends.', // voice-settings.js: off, local or api
+  'settings.voice.models.', // voice-settings.js: the name and note of each whisper.cpp model
   'settings.voice.state.', // voice-settings.js: ready, notReady or off
   'voice.errors.', // voice-button.js: why the microphone stopped
   ...['computer.screen', 'computer.accessibility'], // computer-use.js: t(`computer.${pane}`), ComputerPane

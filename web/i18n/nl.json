@@ -286,7 +286,14 @@
         "off": "Uit"
       },
       "model": "Model",
-      "modelOption": "{name}, {size}",
+      "modelOption": "{name}, {size}: {note}",
+      "models": {
+        "base": { "name": "Base", "note": "snelst, grof" },
+        "small": { "name": "Small", "note": "snel, redelijk" },
+        "medium": { "name": "Medium", "note": "goed, trager" },
+        "large-v3-turbo": { "name": "Large v3 Turbo", "note": "beste balans, aanrader" },
+        "large-v3": { "name": "Large v3", "note": "nauwkeurigst, traagst" }
+      },
       "download": "Downloaden",
       "remove": "Verwijderen",
       "cancel": "Annuleren",

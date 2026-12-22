@@ -207,7 +207,7 @@ const registry = await startFakeRegistry(
 
 // whisper.cpp models from a stand-in for Hugging Face; the fake whisper-cli takes a moment, so the spinner can be seen
 const { startFakeWhisperModels } = await import('../daemon/test/fakes/fake-whisper-models.ts');
-const whisperModels = await startFakeWhisperModels({ base: 256 * 1024, small: 512 * 1024 });
+const whisperModels = await startFakeWhisperModels({ base: 256 * 1024, small: 512 * 1024, 'large-v3-turbo': 768 * 1024 });
 process.env.EZAI_FAKE_WHISPER_MS = '400';
 
 const d = await startDaemon({

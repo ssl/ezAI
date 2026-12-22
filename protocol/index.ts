@@ -867,7 +867,7 @@ export interface Settings {
 /** Where `voice.transcribe` sends audio: whisper.cpp on this computer, or an API account with `/audio/transcriptions`. */
 export type VoiceBackend = 'local' | 'api';
 /** A whisper.cpp model the daemon can download (`ggml-<name>.bin`). */
-export type VoiceModelName = 'base' | 'small';
+export type VoiceModelName = 'base' | 'small' | 'medium' | 'large-v3-turbo' | 'large-v3';
 export interface VoiceModel {
   name: VoiceModelName;
   /** Bytes of the download. */

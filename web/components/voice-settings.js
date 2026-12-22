@@ -123,7 +123,14 @@ export function voiceSettings({ client, profiles, row }) {
     const local = s.backend === 'local';
     modelRow.hidden = toolsRow.hidden = !local;
     model.setOptions(
-      s.local.models.map((m) => ({ value: m.name, label: t('settings.voice.modelOption', { name: m.name, size: fmtBytes(m.size) }) })),
+      s.local.models.map((m) => ({
+        value: m.name,
+        label: t('settings.voice.modelOption', {
+          name: t(`settings.voice.models.${m.name}.name`),
+          size: fmtBytes(m.size),
+          note: t(`settings.voice.models.${m.name}.note`),
+        }),
+      })),
     );
     model.value = s.local.model;
     const m = current();
