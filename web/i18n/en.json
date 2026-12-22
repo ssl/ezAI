@@ -385,6 +385,8 @@
     "limit": {
       "title": "Usage limit reached",
       "text": "The usage limit of {profile} is reached. Transfer the session or start a handover on another profile.",
+      "fableTitle": "Fable limit reached",
+      "fableText": "The weekly Fable usage of {profile} is used up. Transfer the session or start a handover on another profile.",
       "transfer": "Transfer to…",
       "handover": "Handover to…",
       "transferBest": "Continue on {profile}"
@@ -583,9 +585,9 @@
   "model": {
     "default": "Default",
     "latest": "Latest version",
+    "more": "More models",
     "none": "No models found"
   },
-    "more": "More models",
   "palette": {
     "title": "Quick search",
     "placeholder": "Find a screen or session",

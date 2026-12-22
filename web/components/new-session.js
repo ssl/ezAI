@@ -65,6 +65,7 @@ export function newSessionView(_params, outlet, ctx) {
     modelSel.replaceChildren(h('span', {}, modelLabel(models, modelValue)), icon('chevronDown'));
     modelSel.setAttribute('aria-label', `${t('newSession.model')}: ${modelLabel(models, modelValue)}`);
     applyKind();
+    paintProfile();
   }
   const modelOption = () => models.find((m) => m.id === modelValue) ?? null;
 
@@ -253,6 +254,7 @@ export function newSessionView(_params, outlet, ctx) {
     paintAccountChip(profileBtn, p, p ? limitsWatch.limits.get(p.id) : undefined, {
       fallback: t('newSession.profile'),
       label: t('newSession.profile'),
+      model: modelValue,
     });
   }
   /** @param {HTMLElement} anchor */

@@ -1,4 +1,5 @@
 import { headroom, roomiest } from '../../core/accounts-data.js';
+import { isFableModel, isFableWindow } from '../../core/limits.js';
 import { h, icon, t } from '../../core/ui.js';
 
 /**
@@ -7,13 +8,22 @@ import { h, icon, t } from '../../core/ui.js';
  * @returns {HTMLDivElement}
  */
 export function limitBanner({ session, profileLabel, others, limits, onSwitch }) {
-  const top = roomiest(others, limits, session.profileId);
-  const best = top && (headroom(limits.get(top.id)) ?? 0) > 0.05 ? top : null; // never offer an account that is full too
+  const model = session.model ?? null;
+  const top = roomiest(others, limits, session.profileId, model);
+  const best = top && (headroom(limits.get(top.id), undefined, model) ?? 0) > 0.05 ? top : null; // never offer an account that is full too
   const none = !others.length;
+  const fable =
+    isFableModel(model) &&
+    (limits.get(session.profileId) ?? []).some((w) => isFableWindow(w) && (w.status === 'rejected' || (w.utilization ?? 0) >= 1));
   return h(
     'div',
-    { 'data-part': 'limit-banner', role: 'alert' },
-    h('div', {}, h('strong', {}, t('session.limit.title')), h('p', {}, t('session.limit.text', { profile: profileLabel }))),
+    { 'data-part': 'limit-banner', 'data-limit': fable ? 'fable' : null, role: 'alert' },
+    h(
+      'div',
+      {},
+      h('strong', {}, t(fable ? 'session.limit.fableTitle' : 'session.limit.title')),
+      h('p', {}, t(fable ? 'session.limit.fableText' : 'session.limit.text', { profile: profileLabel })),
+    ),
     h(
       'div',
       { 'data-part': 'limit-actions' },

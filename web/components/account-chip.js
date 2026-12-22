@@ -25,10 +25,15 @@ export function accountChip(part, onOpen) {
  * @param {HTMLElement} btn
  * @param {Profile | null | undefined} profile
  * @param {LimitWindow[] | null | undefined} windows
- * @param {{ fallback?: string, title?: string, label?: string, namePart?: string }} [options] `fallback` is the name shown without a profile
+ * @param {{ fallback?: string, title?: string, label?: string, namePart?: string, model?: string | null }} [options] `fallback` is the name shown without a profile; the room is for `model`
  */
-export function paintAccountChip(btn, profile, windows, { fallback = '', title = '', label = '', namePart = 'account-name' } = {}) {
-  const free = profile && usable(profile) && metered(profile) ? headroom(windows) : null;
+export function paintAccountChip(
+  btn,
+  profile,
+  windows,
+  { fallback = '', title = '', label = '', namePart = 'account-name', model = null } = {},
+) {
+  const free = profile && usable(profile) && metered(profile) ? headroom(windows, undefined, model) : null;
   const name = profile?.label ?? fallback;
   const text = free == null ? null : t('accounts.free', { n: pct(free).replace('%', '') });
   btn.replaceChildren(

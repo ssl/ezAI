@@ -26,7 +26,7 @@ export function createAccountSwitch({ client, id, data, append, notice, fail, on
   function pickTarget(kind) {
     const map = data.limitMap();
     const others = (kind === 'transfer' ? data.transferTargets() : data.otherUsable())
-      .map((p) => ({ p, room: headroom(map.get(p.id)) }))
+      .map((p) => ({ p, room: headroom(map.get(p.id), undefined, data.session?.model ?? null) }))
       .sort((a, b) => (b.room ?? -1) - (a.room ?? -1));
     return pickDialog({
       title: t(`session.${kind}.title`),

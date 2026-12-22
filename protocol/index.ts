@@ -232,7 +232,7 @@ export interface ApiProbeResult {
 
 /** One subscription window of a profile, from the latest rate_limit_event. */
 export interface LimitWindow {
-  key: string; // five_hour | seven_day | seven_day_opus | seven_day_sonnet | overage | …
+  key: string; // five_hour | seven_day | seven_day_opus | seven_day_sonnet | seven_day_overage_included (Fable's own) | overage | …
   utilization: number | null; // 0..1
   resetsAt: string | null; // ISO
   status: 'allowed' | 'allowed_warning' | 'rejected' | string;

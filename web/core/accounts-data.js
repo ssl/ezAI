@@ -1,4 +1,4 @@
-import { absReset, pct, relReset, shownWindows, windowLabel } from './limits.js';
+import { absReset, isFableWindow, pct, relReset, shownWindows, windowLabel, windowsFor } from './limits.js';
 import { h, t } from './ui.js';
 
 /** @type {Record<ProfileType, string>} */
@@ -110,27 +110,32 @@ export function loadApiPresets(client) {
 const used = (w, now) => (w.resetsAt && new Date(w.resetsAt).getTime() <= now ? 0 : w.utilization);
 
 /**
- * Share of the fullest window still free (0..1), or null when nothing has been measured.
+ * Share of the fullest window still free (0..1), or null when nothing has been measured. Fable's own window counts only
+ * for a Fable `model`.
  * @param {LimitWindow[] | null | undefined} windows
  * @param {number} [now]
+ * @param {string | null} [model]
  * @returns {number | null}
  */
-export function headroom(windows, now = Date.now()) {
-  const values = (windows ?? []).map((w) => used(w, now)).filter((v) => typeof v === 'number');
+export function headroom(windows, now = Date.now(), model = null) {
+  const values = windowsFor(windows, model)
+    .map((w) => used(w, now))
+    .filter((v) => typeof v === 'number');
   return values.length ? Math.max(0, 1 - Math.max(...values)) : null;
 }
 
 /**
- * The usable account with the most room; null when fewer than two can be compared.
+ * The usable account with the most room for `model`; null when fewer than two can be compared.
  * @param {Profile[]} profiles
  * @param {LimitsMap} limits
  * @param {string | null} [exclude] account id to leave out; then one other is enough
+ * @param {string | null} [model]
  * @returns {Profile | null}
  */
-export function roomiest(profiles, limits, exclude = null) {
+export function roomiest(profiles, limits, exclude = null, model = null) {
   const measured = profiles
     .filter((p) => p.id !== exclude && usable(p))
-    .map((p) => ({ p, room: headroom(limits.get(p.id)) }))
+    .map((p) => ({ p, room: headroom(limits.get(p.id), undefined, model) }))
     .filter((x) => x.room != null);
   if (measured.length < (exclude ? 1 : 2)) return null;
   return measured.sort((a, b) => (b.room ?? 0) - (a.room ?? 0))[0]?.p ?? null;
@@ -187,9 +192,8 @@ export function windowsView(profile, windows) {
     );
   if (!usable(profile)) return h('p', { 'data-part': 'window-note' }, t('accounts.signedOut'));
   const now = Date.now();
-  const shown = shownWindows(windows)
-    .filter((w) => typeof w.utilization === 'number')
-    .slice(0, 3);
+  const measured = shownWindows(windows).filter((w) => typeof w.utilization === 'number');
+  const shown = [...measured.filter((w) => !isFableWindow(w)).slice(0, 3), ...measured.filter(isFableWindow)];
   if (!shown.length)
     return h('p', { 'data-part': 'window-note' }, t(profile.type === 'google' ? 'accounts.notReported' : 'accounts.notMeasured'));
   return h(
@@ -199,7 +203,11 @@ export function windowsView(profile, windows) {
       const u = used(w, now) ?? 0;
       return h(
         'div',
-        { 'data-part': 'window', title: w.resetsAt ? `${relReset(w.resetsAt)} (${absReset(w.resetsAt)})` : relReset(w.resetsAt) },
+        {
+          'data-part': 'window',
+          'data-window': w.key,
+          title: w.resetsAt ? `${relReset(w.resetsAt)} (${absReset(w.resetsAt)})` : relReset(w.resetsAt),
+        },
         h('span', { 'data-part': 'window-head' }, h('span', {}, windowLabel(w.key)), h('b', {}, pct(u))),
         h(
           'span',

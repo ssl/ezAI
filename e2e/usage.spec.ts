@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { choose, login, startSession } from './helpers.ts';
+import { choose, e2eInfo, login, setFolder, startSession } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -43,6 +43,29 @@ test('accounts: limit windows show a bar after a turn; usage page has no duplica
   await page.goto('/#/usage');
   await expect(page.locator('[data-part="usage-view"]')).toBeVisible();
   await expect(page.locator('[data-part="limits-section"], [data-part="limit-card"]')).toHaveCount(0);
+});
+
+test('Fable has a weekly window of its own: the banner of a Fable session names it, the account shows it apart', async ({ page }) => {
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'work');
+  await setFolder(page, e2eInfo().work);
+  await page.locator('[data-part="ns-model"]').click();
+  await page.locator('[data-part="model-picker"] [data-model="claude-fable-5-2"]').click();
+  await page.locator('[data-part="ns-prompt"]').fill('fable [fablelimit]');
+  await page.locator('[data-part="ns-submit"]').click();
+  const banner = page.locator('[data-part="limit-banner"]');
+  await expect(banner).toHaveAttribute('data-limit', 'fable');
+  await expect(banner.locator('strong')).toHaveText('Fable limit reached');
+  // the room of a Fable session counts Fable's window; another model on the same account has the room of the others
+  await expect(page.locator('[data-part="session-profile"] ~ [data-part="profile-free"]')).toHaveText('0% free');
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'work');
+  await page.locator('[data-part="ns-model"]').click();
+  await page.locator('[data-part="model-picker"] [data-model="claude-opus-5-6"]').click();
+  await expect(page.locator('[data-part="ns-profile"] [data-part="profile-free"]')).toHaveText('90% free');
+  await page.goto('/#/accounts');
+  const card = page.locator('[data-part="settings-profile"][data-profile="work"]');
+  await expect(card.locator('[data-part="window"] [data-part="window-head"]')).toHaveText(['7 days10%', '7 days Fable100%']);
 });
 
 test('menu: usage sits under models', async ({ page }) => {

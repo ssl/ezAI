@@ -18,19 +18,38 @@ export function relReset(iso, now = Date.now()) {
 export const absReset = (iso) => (iso ? fmtDateTime(iso) : '');
 
 /**
- * The window for a small badge: five_hour if present, otherwise the fullest one.
+ * The weekly window of the models that have usage of their own (Fable); Claude Code names it overage-included.
+ * @param {LimitWindow} w
+ */
+export const isFableWindow = (w) => /_overage_included$/.test(w.key);
+/** @param {string | null | undefined} model */
+export const isFableModel = (model) => /(^|-)fable(-|$|\[)/.test(model ?? '');
+
+/**
+ * The window for a small badge: five_hour if present, otherwise the fullest one; Fable's own only when it is all there is.
  * @param {LimitWindow[] | null | undefined} windows
  * @returns {LimitWindow | null}
  */
 export function headlineWindow(windows) {
   if (!windows?.length) return null;
-  return windows.find((w) => w.key === 'five_hour') ?? [...windows].sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))[0] ?? null;
+  const general = windows.filter((w) => !isFableWindow(w));
+  const pool = general.length ? general : windows;
+  return pool.find((w) => w.key === 'five_hour') ?? [...pool].sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))[0] ?? null;
 }
 /**
- * The overage window repeats the 7-day window with extra usage counted in, so it is left out.
+ * Every window, Fable's own last.
  * @param {LimitWindow[] | null | undefined} windows
  */
-export const shownWindows = (windows) => (windows ?? []).filter((w) => !/_overage_included$/.test(w.key));
+export const shownWindows = (windows) => [
+  ...(windows ?? []).filter((w) => !isFableWindow(w)),
+  ...(windows ?? []).filter((w) => isFableWindow(w)),
+];
+/**
+ * The windows a request on `model` counts toward: Fable's own only for a Fable model.
+ * @param {LimitWindow[] | null | undefined} windows
+ * @param {string | null} [model]
+ */
+export const windowsFor = (windows, model = null) => (windows ?? []).filter((w) => !isFableWindow(w) || isFableModel(model));
 /** @param {string} key */
 export const windowLabel = (key) => {
   const k = `usage.limits.windows.${key}`;

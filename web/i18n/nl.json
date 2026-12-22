@@ -385,6 +385,8 @@
     "limit": {
       "title": "Gebruikslimiet bereikt",
       "text": "De limiet van {profile} is bereikt. Zet de sessie over of start een handover op een ander profiel.",
+      "fableTitle": "Fable-limiet bereikt",
+      "fableText": "Het wekelijkse Fable-gebruik van {profile} is op. Zet de sessie over of start een handover op een ander profiel.",
       "transfer": "Overzetten naar…",
       "handover": "Handover naar…",
       "transferBest": "Verder op {profile}"
@@ -583,9 +585,9 @@
   "model": {
     "default": "Standaard",
     "latest": "Nieuwste versie",
+    "more": "Meer modellen",
     "none": "Geen modellen gevonden"
   },
-    "more": "Meer modellen",
   "palette": {
     "title": "Snel zoeken",
     "placeholder": "Zoek een scherm of sessie",

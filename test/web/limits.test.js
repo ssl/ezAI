@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 import { headroom, roomiest, usable } from '../../web/core/accounts-data.js';
-import { headlineWindow, pct, relReset, shownWindows, windowLabel } from '../../web/core/limits.js';
+import { headlineWindow, isFableModel, pct, relReset, shownWindows, windowLabel } from '../../web/core/limits.js';
 import { limitWindow, loadTranslations, profile } from './helpers.js';
 
 before(() => loadTranslations('nl'));
@@ -68,15 +68,36 @@ test('roomiest: the signed-in account with the most room, only when there is som
   assert.equal(roomiest(profiles, new Map([['a', [limitWindow({ utilization: 0.8 })]]])), null);
 });
 
-test('shownWindows drops the windows that repeat another one with overage counted in', () => {
+test("shownWindows keeps Fable's own weekly window, after the general ones", () => {
   const windows = [
+    limitWindow({ key: 'seven_day_overage_included', utilization: 0.6 }),
     limitWindow({ key: 'five_hour', utilization: 0.2 }),
     limitWindow({ key: 'seven_day', utilization: 0.5 }),
-    limitWindow({ key: 'seven_day_overage_included', utilization: 0.6 }),
   ];
   assert.deepEqual(
     shownWindows(windows).map((w) => w.key),
-    ['five_hour', 'seven_day'],
+    ['five_hour', 'seven_day', 'seven_day_overage_included'],
   );
+  assert.equal(windowLabel('seven_day_overage_included'), '7 dagen Fable');
   assert.deepEqual(shownWindows(null), []);
+});
+
+test("Fable's own window counts only for a Fable model: in headroom, roomiest and the headline", () => {
+  const fable = limitWindow({ key: 'seven_day_overage_included', utilization: 1 });
+  const week = limitWindow({ key: 'seven_day', utilization: 0.4 });
+  assert.equal(headroom([week, fable], NOW), 0.6);
+  assert.equal(headroom([week, fable], NOW, 'claude-opus-5-6'), 0.6);
+  assert.equal(headroom([week, fable], NOW, 'claude-fable-5-2'), 0);
+  assert.equal(headroom([week, fable], NOW, 'fable'), 0);
+  assert.equal(headroom([fable], NOW), null);
+  assert.equal(headlineWindow([fable, week]), week);
+  assert.equal(headlineWindow([fable]), fable);
+  assert.ok(isFableModel('claude-fable-5-1[1m]') && !isFableModel('claude-opus-5-6') && !isFableModel(null));
+  const profiles = [profile({ id: 'a', type: 'claude', hasSecret: true }), profile({ id: 'b', type: 'claude', hasSecret: true })];
+  const limits = new Map([
+    ['a', [limitWindow({ key: 'seven_day', utilization: 0.1 }), fable]],
+    ['b', [limitWindow({ key: 'seven_day', utilization: 0.3 })]],
+  ]);
+  assert.equal(roomiest(profiles, limits)?.id, 'a');
+  assert.equal(roomiest(profiles, limits, null, 'claude-fable-5-2')?.id, 'b');
 });

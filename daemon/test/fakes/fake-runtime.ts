@@ -90,7 +90,7 @@ export async function callMcpTool(
 
 /**
  * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
- * hits the usage limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
+ * hits the usage limit, [fablelimit] the weekly Fable limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
  * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage, `[computer <tool> {json}]` calls a computer tool (asking the approval Claude Code asks first, unless it is allowed without) and answers with its text.
  */
 export class FakeRuntime implements Runtime {
@@ -238,6 +238,20 @@ export class FakeRuntime implements Runtime {
 
     if (prompt.includes('[limit]')) {
       sink.limit('Usage limit reached (fake)');
+      return;
+    }
+
+    if (prompt.includes('[fablelimit]')) {
+      const resetsAt = Math.floor(Date.now() / 1000) + 3 * 86400;
+      sink.rateLimit({
+        status: 'rejected',
+        rateLimitType: 'seven_day_overage_included',
+        unifiedWindows: {
+          seven_day: { utilization: 0.1, resetsAt, status: 'allowed' },
+          seven_day_overage_included: { utilization: 1, resetsAt, status: 'rejected' },
+        },
+      });
+      sink.limit('Fable limit reached (fake)');
       return;
     }
 

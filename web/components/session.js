@@ -210,6 +210,7 @@ export function sessionView(params, outlet, ctx) {
       title: data.limitTitle(),
       label: t('session.pill.profile'),
       namePart: 'session-profile',
+      model: session.model,
     });
     composer.update({
       session,
