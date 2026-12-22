@@ -1,8 +1,9 @@
-// How the daemon reaches Claude Code, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models and the screen, mouse and keyboard of computer use; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, its model catalog, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models and the screen, mouse and keyboard of computer use; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
-import { type ControlMcp, type ControlModel, controlMcp, controlModels } from '../lib/claude-control.ts';
+import { type ControlMcp, type ControlModels, controlMcp, controlModels } from '../lib/claude-control.ts';
+import { CLAUDE_CATALOG_URL } from '../lib/claude-models.ts';
 import type { ComputerDriver } from '../lib/computer/driver.ts';
 import { computerDriverFor } from '../lib/computer/mac.ts';
 import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
@@ -22,7 +23,9 @@ export interface Engines {
   /** A runtime for 'chat' sessions of api profiles: the conversation goes straight to the provider. */
   apiChat(target: (profileId: string, model: string) => Promise<ApiTarget>): Runtime;
   /** The models a Claude profile can use, read from Claude Code without spending tokens. */
-  claudeModels(env: () => Promise<Record<string, string>>): Promise<ControlModel[]>;
+  claudeModels(env: () => Promise<Record<string, string>>): Promise<ControlModels>;
+  /** The model catalog Anthropic publishes for Claude Code; tests point it at a stand-in. */
+  claudeCatalog: string;
   claudeMcp(env: () => Promise<Record<string, string>>): Promise<ControlMcp[]>;
   /** Where skills.sh and GitHub are; tests point them at a local stand-in. */
   skillHub: SkillHubUrls;
@@ -44,6 +47,7 @@ export const defaultEngines: Engines = {
   apiChat: (target) => new ApiChatRuntime(target),
   claudeModels: controlModels,
   claudeMcp: controlMcp,
+  claudeCatalog: CLAUDE_CATALOG_URL,
   skillHub: SKILL_HUB_URLS,
   modelRegistry: MODEL_REGISTRY,
   hardware: cachedHardware(),

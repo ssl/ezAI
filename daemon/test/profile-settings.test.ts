@@ -4,7 +4,6 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { MODEL_CATALOG, mergeModels } from '../src/lib/claude-models.ts';
 import { validateEnv, windowsFromInfo } from '../src/modules/profiles.ts';
 import { connect, must, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
 
@@ -38,25 +37,6 @@ const limitsOf = async (profileId: string) =>
     `limits of ${profileId}`,
   );
 const idle = (sid: string) => c.waitEvent('session.updated', (e) => e.session.id === sid && e.session.status === 'idle');
-
-test('catalogue merge: live group first, fixed catalogue after, labels derived', () => {
-  const m = mergeModels([{ value: 'sonnet', displayName: 'Sonnet', description: 'd' }]);
-  assert.equal(m[0]?.group, 'Claude Code');
-  assert.equal(m[0]?.description, 'd');
-  assert.ok(m.slice(1).every((x) => x.group === 'All models'));
-  assert.equal(MODEL_CATALOG.length, 14);
-  assert.equal(m.find((x) => x.id === 'claude-opus-4-8')?.label, 'Opus 4.8');
-  assert.equal(m.find((x) => x.id === 'claude-opus-5')?.label, 'Opus 5');
-});
-
-test('profiles.models returns both model groups', async () => {
-  const m = await c.request('profiles.models', { id: 'a' });
-  assert.deepEqual(
-    m.filter((x) => x.group === 'Claude Code').map((x) => x.id),
-    ['sonnet', 'opus', 'haiku'],
-  );
-  assert.ok(m.some((x) => x.group === 'All models' && x.label === 'Opus 4.8'));
-});
 
 test('limit storage: windows parsed, stored per profile, event emitted', async () => {
   const w = windowsFromInfo(

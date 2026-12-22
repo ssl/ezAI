@@ -143,6 +143,8 @@ Skills from skills.sh or GitHub are code from strangers: a skill can hold script
 
 The model store on the Models page asks `registry.ollama.ai` for the manifest of each model in its list, at most once a day: the same rules (no cookies, no redirects, a deadline, a size cap, unknown shapes ignored), and nothing about the user or the computer is sent. Downloads themselves go through Ollama.
 
+The model picker of a Claude account reads the model catalog Anthropic publishes for Claude Code from `downloads.claude.ai`, at most every 6 hours, under the same rules; no token goes with it. What the account itself may use comes from its own Claude Code, which ezAI asks without spending tokens.
+
 Saved prompts (section 4.12) are text the app puts in a message before sending; they add nothing a client that can send prompts could not send itself, so they need scope `sessions` too. The audit log records a prompt's name, never its text.
 
 ## MCP servers

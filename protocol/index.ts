@@ -192,12 +192,16 @@ export interface ProviderStatus {
 }
 
 /** `group` separates the live list of supportedModels() from the fixed catalogue. */
+/** Where Claude Code's picker files a model: the few in front, or behind "More models". */
+export type ModelSection = 'main' | 'more';
 export interface ModelOption {
   id: string;
   label: string;
   profileType: ProfileType;
   local?: boolean;
   group?: string;
+  /** Claude profiles only. */
+  section?: ModelSection;
   description?: string;
   contextWindow?: number;
   tools?: boolean; // as the provider reports it; absent = not reported

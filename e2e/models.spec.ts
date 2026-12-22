@@ -116,17 +116,29 @@ test('store: Download pulls that name, shows the progress, then Installed; an in
   }
 });
 
-test('new session: model picker has families with versions (Opus 4.8 under Opus)', async ({ page }) => {
+test('new session: a Claude account lists its models as Claude Code does, the older ones behind More models', async ({ page }) => {
   await page.goto('/#/new');
   await choose(page, 'ns-profile', 'personal');
+  await expect(page.locator('[data-part="ns-model"]')).toHaveAttribute('data-value', 'claude-sonnet-5-5');
   await page.locator('[data-part="ns-model"]').click();
   const picker = page.locator('[data-part="model-picker"]');
-  for (const f of ['opus', 'sonnet', 'haiku', 'fable']) await expect(picker.locator(`[data-family="${f}"]`)).toBeVisible();
-  await picker.locator('[data-family="opus"]').hover();
+  await expect(picker.locator(':scope > [data-part="model-row"] [data-part="model-row-label"]')).toHaveText([
+    'Sonnet 5.5',
+    'Opus 5.6',
+    'Opus 5.5',
+    'Sonnet 5.6',
+    'Fable 5.2',
+    'Haiku 5.5',
+    'More models',
+  ]);
+  await expect(picker.locator('[data-family]')).toHaveCount(0);
+  await picker.locator('[data-section="more"]').hover();
   await page.locator('[data-part="model-sub"] [data-model="claude-opus-4-8"]').click();
   await expect(page.locator('[data-part="ns-model"]')).toHaveAttribute('data-value', 'claude-opus-4-8');
   await expect(page.locator('[data-part="ns-model"]')).toContainText('Opus 4.8');
   await page.locator('[data-part="ns-model"]').click();
-  await page.locator('[data-part="model-picker"] [data-family="sonnet"] [data-part="model-row-main"]').click();
-  await expect(page.locator('[data-part="ns-model"]')).toHaveAttribute('data-value', 'sonnet');
+  await expect(picker.locator('[data-section="more"]')).toHaveAttribute('data-active', 'true');
+  await expect(picker.locator('[data-section="more"] [data-part="model-row-hint"]')).toHaveText('Opus 4.8');
+  await picker.locator('[data-model="claude-opus-5-6"]').click();
+  await expect(page.locator('[data-part="ns-model"]')).toHaveAttribute('data-value', 'claude-opus-5-6');
 });

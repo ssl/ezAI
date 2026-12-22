@@ -41,7 +41,7 @@ test('session: context meter, effort and browser setting keep their value (brows
   await expect(page.locator('[data-part="browser-toggle"]')).toBeVisible();
 
   await page.locator('[data-part="model-pill"]').click();
-  await expect(page.locator('[data-part="model-picker"] [data-family="opus"]')).toBeVisible();
+  await expect(page.locator('[data-part="model-picker"] [data-model="claude-opus-5-6"]')).toBeVisible();
 });
 
 test('new session looks like an empty chat; no terminal option; working row while a turn runs', async ({ page }) => {
@@ -225,7 +225,7 @@ test('a new session starts with the model, mode and effort of the last one, also
   await choose(page, 'ns-profile', 'personal');
   await setFolder(page, e2eInfo().work);
   await page.locator('[data-part="ns-model"]').click();
-  await page.locator('[data-part="model-picker"] [data-family="opus"]').hover();
+  await page.locator('[data-part="model-picker"] [data-section="more"]').hover();
   await page.locator('[data-part="model-sub"] [data-model="claude-opus-4-8"]').click();
   await choose(page, 'ns-mode', 'plan');
   await choose(page, 'ns-effort', 'high');
@@ -255,8 +255,7 @@ test('when Claude Code switches the model itself, the pill follows, a note and a
   await startSession(page, 'first');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: first');
   await page.locator('[data-part="model-pill"]').click();
-  await page.locator('[data-part="model-picker"] [data-family="opus"]').hover();
-  await page.locator('[data-part="model-sub"] [data-model="claude-opus-5-5"]').click();
+  await page.locator('[data-part="model-picker"] [data-model="claude-opus-5-5"]').click();
   await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
 
   await page.locator('[data-part="composer-input"]').fill('refuse this [refusal]');
@@ -266,8 +265,7 @@ test('when Claude Code switches the model itself, the pill follows, a note and a
   await expect(page.locator('[data-part="toast"]', { hasText: 'Opus 4.8' })).toBeVisible();
 
   await page.locator('[data-part="model-pill"]').click();
-  await page.locator('[data-part="model-picker"] [data-family="opus"]').hover();
-  await page.locator('[data-part="model-sub"] [data-model="claude-opus-5-5"]').click();
+  await page.locator('[data-part="model-picker"] [data-model="claude-opus-5-5"]').click();
   await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
   await page.reload();
   await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
@@ -278,8 +276,7 @@ async function switched(page: Page) {
   await startSession(page, 'first');
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: first');
   await page.locator('[data-part="model-pill"]').click();
-  await page.locator('[data-part="model-picker"] [data-family="opus"]').hover();
-  await page.locator('[data-part="model-sub"] [data-model="claude-opus-5-5"]').click();
+  await page.locator('[data-part="model-picker"] [data-model="claude-opus-5-5"]').click();
   await expect(page.locator('[data-part="model-pill"]')).toContainText('Opus 5.5');
   await page.locator('[data-part="composer-input"]').fill('refuse this [refusal]');
   await page.locator('[data-part="composer-input"]').press('Enter');

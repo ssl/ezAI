@@ -6,6 +6,12 @@ export interface ControlModel {
   value: string;
   displayName: string;
   description: string;
+  resolvedModel?: string;
+}
+/** The models Claude Code offers, and its version (absent from older ones). */
+export interface ControlModels {
+  models: ControlModel[];
+  version: string | null;
 }
 export interface ControlMcp {
   name: string;
@@ -54,8 +60,11 @@ async function withControl<T>(env: Record<string, string>, fn: (q: Query) => Pro
   }
 }
 
-export async function controlModels(env: () => Promise<Record<string, string>>): Promise<ControlModel[]> {
-  return withControl(await env(), async (q) => q.supportedModels());
+export async function controlModels(env: () => Promise<Record<string, string>>): Promise<ControlModels> {
+  return withControl(await env(), async (q) => {
+    const init: { models: ControlModel[]; claude_code_version?: unknown } = await q.initializationResult();
+    return { models: init.models, version: typeof init.claude_code_version === 'string' ? init.claude_code_version : null };
+  });
 }
 
 export async function controlMcp(env: () => Promise<Record<string, string>>): Promise<ControlMcp[]> {

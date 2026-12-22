@@ -128,8 +128,9 @@ export async function startTestDaemon(
   saveConfig(config);
   const { fakeMac } = await import('./fakes/fake-registry.ts');
   const engines = {
-    // never the real Ollama registry or this machine's hardware
+    // never the real Ollama registry, Claude model catalog or this machine's hardware
     modelRegistry: 'http://127.0.0.1:9',
+    claudeCatalog: 'http://127.0.0.1:9',
     hardware: async () => fakeMac(32),
     // never Hugging Face
     whisper: { url: 'http://127.0.0.1:9', models: [] },

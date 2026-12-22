@@ -24,8 +24,8 @@ import { migrate, row, rows } from '../core/db.ts';
 import { type ApiTarget, outputCap, presetOf } from '../lib/api-presets.ts';
 import { searchPath } from '../lib/bin-path.ts';
 import { kindsOf, type ModelFacts } from '../lib/capabilities.ts';
-import { TtlCache } from '../lib/claude-control.ts';
-import { CLAUDE_MODELS, mergeModels } from '../lib/claude-models.ts';
+import { type ControlModels, TtlCache } from '../lib/claude-control.ts';
+import { BUNDLED_CATALOG, type CatalogRow, fetchCatalog, mergeModels } from '../lib/claude-models.ts';
 import { mapLimit } from '../lib/concurrency.ts';
 import { errText } from '../lib/errors.ts';
 import { realOr } from '../lib/fs.ts';
@@ -461,7 +461,30 @@ export const profilesModule: Module = {
     const svc = createProfilesService(app);
     app.services.profiles = svc;
     const id = S.str({ minLength: 1, maxLength: 64 });
-    const modelCache = new TtlCache<Array<{ value: string; displayName?: string; description?: string }> | null>(10 * 60_000);
+    const modelCache = new TtlCache<ControlModels | null>(10 * 60_000);
+    // Anthropic's catalog counts for 6 hours; after a failed fetch the last copy (or the bundled one) is used and asked again after 15 minutes
+    let catalog: { rows: CatalogRow[]; until: number } | null = null;
+    let fetchingCatalog: Promise<void> | null = null;
+    const stopCatalog = new AbortController();
+    app.onStop(() => stopCatalog.abort());
+    const catalogRows = async (refresh: boolean): Promise<CatalogRow[]> => {
+      if (refresh || !catalog || Date.now() > catalog.until) {
+        fetchingCatalog ??= fetchCatalog(app.engines.claudeCatalog, stopCatalog.signal)
+          .then((rows) => {
+            catalog = { rows, until: Date.now() + 6 * 3_600_000 };
+          })
+          .catch((e) => {
+            app.log.warn('model catalog not fetched', { error: errText(e) });
+            catalog = { rows: catalog?.rows ?? BUNDLED_CATALOG, until: Date.now() + 15 * 60_000 };
+          })
+          .finally(() => {
+            fetchingCatalog = null;
+          });
+        // a slow catalog does not hold the picker up: what is not back in 6 seconds comes from the last copy this time
+        await Promise.race([fetchingCatalog, new Promise((r) => setTimeout(r, 6000).unref())]);
+      }
+      return catalog?.rows ?? BUNDLED_CATALOG;
+    };
     const mcpCache = new TtlCache<McpServerInfo[]>(5 * 60_000);
     const agentModels = new TtlCache<ModelOption[]>(10 * 60_000);
     const claudeProfile = (pid: string) => {
@@ -673,6 +696,7 @@ export const profilesModule: Module = {
           return [...listed, ...added];
         }
         if (p.type === 'claude') {
+          if (refresh) modelCache.delete(id);
           const live = await modelCache.get(id, async () => {
             try {
               return await app.engines.claudeModels(() => svc.envFor(id));
@@ -682,7 +706,7 @@ export const profilesModule: Module = {
             }
           });
           if (!live) modelCache.delete(id);
-          return withKinds(mergeModels(live ?? CLAUDE_MODELS.slice(0, 3).map((m) => ({ value: m.id, displayName: m.label }))));
+          return withKinds(mergeModels(live?.models ?? [], await catalogRows(!!refresh), live?.version));
         }
         if (p.type === 'chatgpt' || p.type === 'google') {
           const auto: ModelOption = { id: 'default', label: 'Default', profileType: p.type };

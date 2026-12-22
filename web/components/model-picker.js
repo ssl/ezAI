@@ -1,4 +1,5 @@
-// Model picker: Claude families (Opus, Sonnet, Haiku, Fable) with a side menu of versions; other models (Ollama) flat.
+// Model picker: a Claude account's models as Claude Code lays them out (the main few, then a side menu of more); otherwise
+// Claude families (Opus, Sonnet, Haiku, Fable) with a side menu of versions, and other models (Ollama) flat.
 
 import { watchPopover } from '../core/popover.js';
 import { h, icon, t } from '../core/ui.js';
@@ -11,11 +12,15 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /**
  * A model as the picker needs it: a ModelOption, or only an id for a model the list does not know.
  * `unavailable` says why it cannot run the session kind at hand (shown as its hint); `disabled` keeps it from being picked.
- * @typedef {Pick<ModelOption, 'id'> & Partial<Pick<ModelOption, 'label' | 'description'>> & { unavailable?: string, disabled?: boolean }} PickerModel
+ * @typedef {Pick<ModelOption, 'id'> & Partial<Pick<ModelOption, 'label' | 'description' | 'section'>> & { unavailable?: string, disabled?: boolean }} PickerModel
  */
 /**
  * A Claude family: `alias` is the bare name ('opus' = the latest), `versions` the pinned ones, newest first.
  * @typedef {{ key: string, label: string, alias: PickerModel | null, versions: PickerModel[] }} ModelFamily
+ */
+/**
+ * A row with a side menu: a family's versions, or the models filed behind "More models".
+ * @typedef {{ label: string, versions: PickerModel[] }} SubList
  */
 
 /**
@@ -56,8 +61,12 @@ export function modelLabel(models, id) {
   const base = id.replace(/\[.*\]$/, '');
   if (FAMILIES.includes(base)) return cap(base);
   if (id === 'default') return t('model.default');
-  const [, family, version] = /^claude-(opus|sonnet|haiku|fable)-([\d-]+)(\[.*\])?$/.exec(id) ?? []; // e.g. a fallback model Claude Code switched to
-  if (family && version) return `${cap(family)} ${version.split('-').filter(Boolean).join('.')}`;
+  const [, family, version] = /^claude-([a-z]+)-([\d-]+)(\[.*\])?$/.exec(id) ?? []; // e.g. a fallback model Claude Code switched to
+  if (family && version)
+    return `${cap(family)} ${version
+      .split('-')
+      .filter((v) => v && !/^\d{8}$/.test(v))
+      .join('.')}`;
   return m?.label ?? id;
 }
 
@@ -75,7 +84,7 @@ function closeModelPicker() {
  */
 export function openModelPicker(anchor, { models, value, onSelect }) {
   closeModelPicker();
-  const { families, other } = modelTree(models);
+  const { families, other } = modelTree(models.filter((m) => !m.section));
   const menu = h('div', { role: 'menu', 'data-part': 'model-picker', class: 'ez-popover' });
   /** @type {HTMLDivElement | null} the open side menu of versions */
   let sub = null;
@@ -125,7 +134,7 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
     });
 
   /**
-   * @param {ModelFamily} fam
+   * @param {SubList} fam
    * @param {HTMLElement} rowEl
    */
   function openSub(fam, rowEl) {
@@ -153,42 +162,75 @@ export function openModelPicker(anchor, { models, value, onSelect }) {
     for (const b of menu.querySelectorAll('[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
   }
 
-  for (const f of families) {
-    const inFam = value === f.alias?.id || f.versions.some((v) => v.id === value);
-    const newest = f.versions[0];
-    const pick = f.alias?.id ?? newest?.id;
-    const hint = f.alias ? t('model.latest') : newest?.label;
-    const r = row({
-      label: f.label,
-      hint,
-      active: inFam,
-      more: f.versions.length > 0,
-      attrs: { 'data-family': f.key, 'aria-haspopup': f.versions.length ? 'menu' : null },
-      onclick: (e) => {
-        if (e.target instanceof Element && e.target.closest('.ez-icon') && f.versions.length) {
-          openSub(f, e.currentTarget);
-          return;
-        }
-        if (pick) choose(pick);
-      },
+  /**
+   * A row that opens a side menu on hover, ArrowRight or its chevron.
+   * @param {SubList} list
+   * @param {HTMLButtonElement} r
+   */
+  const withSub = (list, r) => {
+    r.setAttribute('aria-expanded', 'false');
+    r.addEventListener('mouseenter', () => openSub(list, r));
+    r.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        openSub(list, r);
+        /** @type {HTMLButtonElement | null | undefined} */ (sub?.querySelector('button:not(:disabled)'))?.focus();
+      }
     });
-    if (!f.versions.length) r.addEventListener('mouseenter', closeSub);
-    else {
-      r.setAttribute('aria-expanded', 'false');
-      r.addEventListener('mouseenter', () => openSub(f, r));
-      r.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight') {
-          e.preventDefault();
-          openSub(f, r);
-          /** @type {HTMLButtonElement | null | undefined} */ (sub?.querySelector('button:not(:disabled)'))?.focus();
-        }
-      });
+  };
+
+  const sectioned = models.some((m) => m.section);
+  if (sectioned) {
+    const main = models.filter((m) => m.section === 'main');
+    const more = models.filter((m) => m.section === 'more');
+    for (const m of main) {
+      const r = modelRow(m, m.label ?? m.id);
+      r.addEventListener('mouseenter', closeSub);
+      menu.append(r);
     }
-    menu.append(r);
+    if (more.length) {
+      const list = { label: t('model.more'), versions: more };
+      const picked = more.find((m) => m.id === value);
+      const r = row({
+        label: list.label,
+        hint: picked?.label ?? null,
+        active: !!picked,
+        more: true,
+        attrs: { 'data-section': 'more', 'aria-haspopup': 'menu' },
+        onclick: (e) => openSub(list, e.currentTarget),
+      });
+      withSub(list, r);
+      menu.append(r);
+    }
+  } else {
+    for (const f of families) {
+      const inFam = value === f.alias?.id || f.versions.some((v) => v.id === value);
+      const newest = f.versions[0];
+      const pick = f.alias?.id ?? newest?.id;
+      const hint = f.alias ? t('model.latest') : newest?.label;
+      const r = row({
+        label: f.label,
+        hint,
+        active: inFam,
+        more: f.versions.length > 0,
+        attrs: { 'data-family': f.key, 'aria-haspopup': f.versions.length ? 'menu' : null },
+        onclick: (e) => {
+          if (e.target instanceof Element && e.target.closest('.ez-icon') && f.versions.length) {
+            openSub(f, e.currentTarget);
+            return;
+          }
+          if (pick) choose(pick);
+        },
+      });
+      if (!f.versions.length) r.addEventListener('mouseenter', closeSub);
+      else withSub(f, r);
+      menu.append(r);
+    }
   }
-  if (other.length) {
-    if (families.length) menu.append(h('hr'));
-    for (const m of other) {
+  const rest = sectioned ? models.filter((m) => !m.section) : other;
+  if (rest.length) {
+    if (menu.children.length) menu.append(h('hr'));
+    for (const m of rest) {
       const r = modelRow(m, m.id === 'default' ? t('model.default') : (m.label ?? m.id));
       r.addEventListener('mouseenter', closeSub);
       menu.append(r);

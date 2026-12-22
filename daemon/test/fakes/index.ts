@@ -8,11 +8,17 @@ import type { Engines } from '../../src/sessions/engines.ts';
 import { fakeComputer } from './fake-computer.ts';
 import { FakeRuntime } from './fake-runtime.ts';
 
+// as Claude Code 2.1.353 lists them to an account it cannot read the served model list for
 const FAKE_MODELS: ControlModel[] = [
-  { value: 'default', displayName: 'Default', description: 'Default model (fake)' },
-  { value: 'sonnet', displayName: 'Sonnet', description: 'Sonnet (fake)' },
-  { value: 'opus', displayName: 'Opus', description: 'Opus (fake)' },
-  { value: 'haiku', displayName: 'Haiku', description: 'Haiku (fake)' },
+  {
+    value: 'default',
+    displayName: 'Default (recommended)',
+    description: 'Sonnet 5.5 · Default (fake)',
+    resolvedModel: 'claude-sonnet-5-5',
+  },
+  { value: 'sonnet', displayName: 'Sonnet', description: 'Sonnet 5.5 · Sonnet (fake)', resolvedModel: 'claude-sonnet-5-5' },
+  { value: 'opus', displayName: 'Opus', description: 'Opus 5.5 · Opus (fake)', resolvedModel: 'claude-opus-5-5' },
+  { value: 'haiku', displayName: 'Haiku', description: 'Haiku 5.5 · Haiku (fake)', resolvedModel: 'claude-haiku-5-5' },
 ];
 
 const STAND_INS = {
@@ -53,8 +59,10 @@ export function fakeEngines(opts: { chat?: boolean } = {}): Partial<Engines> {
   Object.assign(process.env, standInExecutables());
   return {
     claudeCode: () => new FakeRuntime(),
-    claudeModels: async () => FAKE_MODELS,
+    claudeModels: async () => ({ models: FAKE_MODELS, version: null }),
     claudeMcp: async () => [],
+    // never Anthropic's model catalog: the bundled copy is used
+    claudeCatalog: 'http://127.0.0.1:9',
     computer: fakeComputer(),
     ...(opts.chat
       ? {
