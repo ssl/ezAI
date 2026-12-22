@@ -414,7 +414,7 @@ test('desktop hands the app the URL of the daemon on the configured bind and por
     const seen = join(desktopHome, 'seen-url');
     writeFileSync(join(macos, 'ezAI'), `#!/bin/sh\nprintf '%s' "$EZAI_URL" > "${seen}.tmp" && mv "${seen}.tmp" "${seen}"\n`);
     chmodSync(join(macos, 'ezAI'), 0o755);
-    writeFileSync(join(desktopHome, 'ezAI.app.stamp'), `${version}|${iconSize}`);
+    writeFileSync(join(desktopHome, 'ezAI.app.stamp'), `${version}|${iconSize}|mic`);
 
     const r = await cli(['desktop'], { env: { EZAI_HOME: desktopHome, EZAI_URL: 'http://127.0.0.1:7777' } });
     assert.equal(r.code, 0, r.err);
