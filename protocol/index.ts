@@ -952,9 +952,12 @@ export interface MasterSettings {
   pauseMs: number;
   /** The web app says the master's answers out loud. */
   speak: boolean;
+  /** After the master sent a session something, it tells what the session answered once its turn ends, and when it waits for approval. */
+  report: boolean;
   confirm: MasterConfirm;
 }
-export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open';
+/** `waits`: not something the master did, but what it tells of its own accord: a session it sent to waits for an answer. */
+export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open' | 'waits';
 /** One thing the master did, or tried. */
 export interface MasterAction {
   do: MasterActionKind;
@@ -974,6 +977,7 @@ export interface MasterAction {
 export interface MasterEntry {
   id: string;
   at: string;
+  /** What the user said; '' for a line the master adds of its own accord (what a session answered, or that it waits). */
   heard: string;
   /** `confirm`: an action waits for `master.confirm`. */
   state: 'working' | 'confirm' | 'done' | 'failed';

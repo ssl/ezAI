@@ -32,14 +32,20 @@ const tell = async (page: Page, text: string) => {
   await page.locator('[data-part="master-input"]').press('Enter');
 };
 
+// what a session answers is told in a test of its own: the others look at one line at a time
+test.beforeEach(async () => {
+  await daemonRequest('master.set', { report: false });
+});
+
 test.afterEach(async () => {
   await live(null);
   await daemonRequest('master.set', {
     wake: true,
     wakeWord: 'master',
-    followSec: 20,
+    followSec: 60,
     pauseMs: 800,
-    speak: false,
+    speak: true,
+    report: true,
     confirm: 'risky',
     profileId: null,
   });
@@ -98,6 +104,8 @@ test('a typed line: the master does it, and the log says what it heard and did',
   await expect(entry).toHaveAttribute('data-state', 'done');
   await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Sent to zaaxrun the tests');
   await expect(entry.locator('[data-part="entry-say"]')).toHaveText('Told zaax.');
+  // the same answer stands by the microphone, where you look while you talk
+  await expect(page.locator('[data-part="master-reply"]')).toHaveText('Told zaax.');
   await expect(page.locator('[data-part="master-input"]')).toHaveValue('');
 
   // "open" shows the session to the device that asked
@@ -110,6 +118,32 @@ test('a typed line: the master does it, and the log says what it heard and did',
   await page.locator('[data-part="master-log-clear"]').click();
   await expect(entries(page)).toHaveCount(0);
   await expect(page.locator('[data-part="master-log-empty"]')).toBeVisible();
+});
+
+test('the master answers every line, out loud too, and tells what the session answered when it is done', async ({ page }) => {
+  await daemonRequest('master.set', { report: true });
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { __said: said });
+    window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+      said.push(u.text);
+      u.onend?.(new Event('end') as SpeechSynthesisEvent);
+    };
+  });
+  await login(page);
+  const s = await make('zaax', 'hello');
+  await page.goto('/#/master');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
+  // a plan without words of its own is still answered: with what was done
+  await tell(page, plan([{ do: 'send', session: await handle(s.id), message: 'how far are you' }]));
+  const told = entries(page).first();
+  await expect(told.locator('[data-part="entry-action"]')).toHaveText('Report on zaax');
+  await expect(told.locator('[data-part="entry-say"]')).toContainText('had the session "zaax" told: how far are you');
+  await expect(told.locator('[data-part="entry-heard"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="master-reply"]')).toContainText('had the session "zaax" told');
+  const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  expect(said[0]).toBe('Sent to zaax');
+  expect(said[1]).toContain('had the session "zaax" told: how far are you');
 });
 
 test('a risky approval is asked first: Yes approves, No leaves the session waiting', async ({ page }) => {
@@ -140,6 +174,7 @@ test('the settings of the master are kept by the daemon', async ({ page }) => {
   await expect(sheet.locator('[data-part="master-set-wake"]')).toBeChecked();
   await sheet.locator('[data-part="master-set-wake"]').click();
   await sheet.locator('[data-part="master-set-speak"]').click();
+  await sheet.locator('[data-part="master-set-report"]').click();
   await sheet.locator('[data-part="master-set-word"]').fill('jarvis');
   await sheet.locator('[data-part="master-set-word"]').press('Tab');
   await sheet.locator('[data-part="master-set-pause"]').click();
@@ -154,7 +189,8 @@ test('the settings of the master are kept by the daemon', async ({ page }) => {
   const st = (await daemonRequest('master.status')) as Status;
   expect(st.settings).toMatchObject({
     wake: false,
-    speak: true,
+    speak: false,
+    report: true,
     wakeWord: 'jarvis',
     pauseMs: 2000,
     confirm: 'always',

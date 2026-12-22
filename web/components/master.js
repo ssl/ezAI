@@ -3,7 +3,7 @@
 
 import { errText } from '../core/errors.js';
 import { fmtDateTime } from '../core/format.js';
-import { masterHub } from '../core/master.js';
+import { entrySummary, masterHub } from '../core/master.js';
 import { keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet } from '../core/sheet.js';
@@ -234,6 +234,8 @@ export function masterView(_params, outlet, ctx) {
   /** @type {number[]} */
   const heard = Array.from({ length: LEVELS }, () => 0);
   const liveText = h('p', { 'data-part': 'master-live', 'aria-live': 'polite' });
+  /** What the master made of the last line, right where you look while you talk. */
+  const reply = h('p', { 'data-part': 'master-reply', role: 'status' });
   const input = h('input', {
     class: 'ez-input',
     'data-part': 'master-input',
@@ -341,7 +343,7 @@ export function masterView(_params, outlet, ctx) {
       h(
         'div',
         {},
-        h('p', { 'data-part': 'entry-heard' }, e.heard),
+        e.heard ? h('p', { 'data-part': 'entry-heard' }, e.heard) : null,
         e.actions
           .filter((a) => a !== pending)
           .map((a) =>
@@ -386,6 +388,9 @@ export function masterView(_params, outlet, ctx) {
   }
   function drawLog() {
     const list = [...hub.entries()].reverse();
+    const last = list[0];
+    reply.replaceChildren(...(last?.state === 'working' ? [h('span', { class: 'ez-spin' })] : []), last ? entrySummary(last) : '');
+    reply.setAttribute('data-state', last?.state ?? '');
     logEmpty.hidden = list.length > 0;
     clearBtn.hidden = !list.length;
     keepFocus(log, 'data-entry', () => log.replaceChildren(...list.map(entryRow)));
@@ -482,6 +487,10 @@ export function masterView(_params, outlet, ctx) {
           t('master.settings.speak'),
           toggle('master-set-speak', 'master-set-speak', s.speak, (on) => set({ speak: on })),
         ),
+        field(
+          t('master.settings.report'),
+          toggle('master-set-report', 'master-set-report', s.report, (on) => set({ report: on })),
+        ),
         field(t('master.settings.confirm'), confirm),
         err,
       ],
@@ -517,6 +526,7 @@ export function masterView(_params, outlet, ctx) {
           { 'data-part': 'master-dock' },
           h('div', { 'data-part': 'master-head' }, micBtn, h('div', { 'data-part': 'master-hearing' }, micState, levels), settingsBtn),
           liveText,
+          reply,
           form,
           formError,
           account,

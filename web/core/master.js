@@ -28,6 +28,28 @@ import { canStream, speechLang, speechRecognition, watchVoice } from './voice.js
  * @property {(fn: (what: MasterChange) => void) => () => void} subscribe
  */
 
+/**
+ * What an entry comes to, in one line: the master's own answer, else what it did, the question it asks, or why it failed.
+ * @param {MasterEntry} e
+ */
+export function entrySummary(e) {
+  const pending = e.state === 'confirm' ? e.actions.find((a) => a.state === 'pending') : null;
+  if (pending) return t('master.ask', { detail: pending.detail ?? '', session: pending.session ?? '' });
+  if (e.state === 'working') return t('master.working');
+  if (e.say) return e.say;
+  if (e.state === 'failed' && e.error) return e.error;
+  return e.actions
+    .map((a) => {
+      const line = t(`master.actions.${a.do}`, { session: a.session ?? '' });
+      return a.state === 'failed'
+        ? `${line}: ${a.error ?? t('master.failed')}`
+        : a.state === 'skipped'
+          ? `${line}: ${t('master.skipped')}`
+          : line;
+    })
+    .join('. ');
+}
+
 /** How long words that were not for the master stay on screen. */
 const IGNORED_MS = 1500;
 const MAX_ENTRIES = 200;
@@ -153,6 +175,23 @@ function createHub(client) {
   client.on('reconnected', load);
   load();
 
+  /** A short tone: the master heard the sentence and works on it. */
+  function chime() {
+    if (!settings?.speak || typeof AudioContext === 'undefined') return;
+    try {
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+      tone.frequency.value = 660;
+      gain.gain.setValueAtTime(0.08, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+      tone.connect(gain).connect(audio.destination);
+      tone.start();
+      tone.stop(audio.currentTime + 0.13);
+      tone.onended = () => audio.close().catch(() => {});
+    } catch {}
+  }
+
   /** @param {string} text */
   function speak(text) {
     if (!settings?.speak || !text || typeof speechSynthesis === 'undefined') return;
@@ -171,17 +210,17 @@ function createHub(client) {
    * @param {MasterEntry} e
    */
   function react(e) {
-    const here = mine.has(e.id) || mic !== 'off';
+    // lines the master adds of its own accord are for the device that talks to it
+    const here = mine.has(e.id) || mic !== 'off' || (e.heard === '' && mine.size > 0);
     if (!here) return;
     if (e.state === 'confirm' && !spoken.has(`${e.id}?`)) {
       spoken.add(`${e.id}?`);
-      const a = e.actions.find((x) => x.state === 'pending');
-      if (a) speak(t('master.ask', { detail: a.detail ?? '', session: a.session ?? '' }));
+      speak(entrySummary(e));
     }
     if (e.state !== 'done' && e.state !== 'failed') return;
     if (spoken.has(e.id)) return;
     spoken.add(e.id);
-    speak(e.say);
+    if (e.actions.length || e.say || e.error) speak(entrySummary(e));
     const open = mine.has(e.id) ? e.actions.find((a) => a.do === 'open' && a.sid) : null;
     if (open?.sid) navigate(`/s/${encodeURIComponent(open.sid)}`);
   }
@@ -189,7 +228,10 @@ function createHub(client) {
   /** @param {string} text @param {boolean} voiced */
   async function send(text, voiced) {
     const r = await client.request('master.say', { text, ...(voiced ? { voice: true } : {}) });
-    if (r.entry) mine.add(r.entry.id);
+    if (r.entry) {
+      mine.add(r.entry.id);
+      if (voiced) chime();
+    }
     return r.heard;
   }
 

@@ -45,7 +45,8 @@
     "deny": "Geweigerd in {session}",
     "start": "Nieuwe sessie {session}",
     "report": "Verslag van {session}",
-    "open": "Geopend: {session}"
+    "open": "Geopend: {session}",
+    "waits": "{session} wacht op jou"
   },
   "settings": {
     "open": "Instellingen van Master",
@@ -60,6 +61,7 @@
     "seconds": "{n} s",
     "pause": "Pauze die een zin afsluit",
     "speak": "Antwoorden uitspreken",
+    "report": "Antwoorden van sessies terugmelden",
     "confirm": "Vragen voor goedkeuren",
     "confirms": {
       "risky": "Riskante acties",

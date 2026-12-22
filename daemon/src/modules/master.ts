@@ -63,9 +63,10 @@ const DEFAULT_SETTINGS: MasterSettings = {
   model: null,
   wake: true,
   wakeWord: 'master',
-  followSec: 20,
+  followSec: 60,
   pauseMs: 800,
-  speak: false,
+  speak: true,
+  report: true,
   confirm: 'risky',
 };
 const AUTO_ORDER: readonly ProfileType[] = ['claude', 'api', 'chatgpt', 'google', 'ollama'];
@@ -116,6 +117,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       s.followSec = stored.followSec;
     if (typeof stored.pauseMs === 'number' && stored.pauseMs >= PAUSE.min && stored.pauseMs <= PAUSE.max) s.pauseMs = stored.pauseMs;
     if (typeof stored.speak === 'boolean') s.speak = stored.speak;
+    if (typeof stored.report === 'boolean') s.report = stored.report;
     if (CONFIRMS.includes(stored.confirm as MasterConfirm)) s.confirm = stored.confirm as MasterConfirm;
     return s;
   };
@@ -138,7 +140,12 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     return a ? { profileId: a.profileId, model: a.model } : null;
   };
 
-  const overview = createOverview(app, sessions, (session) => app.emit('master.session', { session }, 'admin'));
+  /** Called for every change of a session; set below, once the log and the model are there. */
+  let followUp: (s: MasterSession) => void = () => {};
+  const overview = createOverview(app, sessions, (session) => {
+    app.emit('master.session', { session }, 'admin');
+    followUp(session);
+  });
   app.onStop(() => overview.stop());
 
   // the log
@@ -260,12 +267,79 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     for (const id of [...asking.keys()]) answer(id, false);
   });
 
+  /** When the master was last spoken to: for `followSec` after it no wake word is needed, the conversation goes on. */
+  let spokenAt = 0;
+  const follow = () => {
+    spokenAt = Date.now();
+  };
+
+  /** One thing at a time: a plan, or a report of what a session answered. */
+  let chain: Promise<void> = Promise.resolve();
+  // what a session does with what the master sent it: told when it waits for approval, and what it answered when its turn ends
+  const watched = new Map<string, { message: string; asked: Set<string> }>();
+  const watch = (sid: string, message: string) => {
+    if (readSettings().report) watched.set(sid, { message, asked: new Set() });
+  };
+  /** A line the master adds of its own accord. */
+  const own = (action: MasterAction, state: MasterEntry['state'] = 'done'): MasterEntry => ({
+    id: app.newId(),
+    at: new Date().toISOString(),
+    heard: '',
+    state,
+    actions: [action],
+    say: '',
+  });
+  followUp = (s) => {
+    const w = watched.get(s.id);
+    if (!w || stopped) return;
+    if (s.status === 'waiting_approval') {
+      const fresh = s.approvals.filter((p) => !w.asked.has(p.aid));
+      if (!fresh.length) return;
+      for (const p of fresh) w.asked.add(p.aid);
+      publish(
+        own({
+          do: 'waits',
+          sid: s.id,
+          session: s.title,
+          detail: fresh.map((p) => oneLine(`${p.tool} ${p.detail}`, 200)).join('; '),
+          state: 'done',
+        }),
+      );
+      follow();
+      return;
+    }
+    if (s.status === 'running') return;
+    watched.delete(s.id);
+    const entry = own({ do: 'report', sid: s.id, session: s.title, state: 'done' }, 'working');
+    open.add(entry.id);
+    publish(entry);
+    chain = chain
+      .then(async () => {
+        try {
+          const text = transcriptText(sessions.get(s.id, { limit: 12 }).messages).slice(-MASTER_LIMITS.reportChars);
+          entry.say = oneLine(await think(reportPrompt(s.title, text, w.message, true), true), PLAN_LIMITS.say);
+          entry.state = 'done';
+        } catch (e) {
+          entry.state = 'failed';
+          entry.error = oneLine(errText(e), 300);
+        }
+        open.delete(entry.id);
+        follow();
+        publish(entry);
+      })
+      .catch((e: unknown) => app.log.warn('what a session answered could not be told', { session: s.id, error: errText(e) }));
+  };
+  app.tap((ev, data) => {
+    if (ev === 'session.deleted') watched.delete((data as { id: string }).id);
+  });
+
   /** Messages for a session that is at work, sent in order when its turn ends. */
   const waiting = new Map<string, Promise<void>>();
   async function deliver(sid: string, message: string): Promise<boolean> {
     if (!waiting.has(sid)) {
       try {
         await sessions.send(sid, message);
+        watch(sid, message);
         return false;
       } catch (e) {
         if (!(e instanceof ProtoErr) || e.code !== 'conflict') throw e;
@@ -274,6 +348,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     const next = (waiting.get(sid) ?? Promise.resolve())
       .then(() => sessions.wait(sid))
       .then(() => sessions.send(sid, message))
+      .then(() => watch(sid, message))
       .catch((e: unknown) => app.log.warn('a message of the master did not reach its session', { session: sid, error: errText(e) }))
       .finally(() => {
         if (waiting.get(sid) === next) waiting.delete(sid);
@@ -308,6 +383,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
           ...(pa.model ? { model: pa.model } : {}),
         });
         a.sid = made.id;
+        watch(made.id, prompt);
         a.session = made.title;
         if (made.cwd) a.detail = made.cwd;
       } else {
@@ -362,12 +438,6 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       app.audit({ clientId: client.id, op: 'master.say', summary: `master: ${pa.do} ${a.sid ? `session ${a.sid}` : ''}`.trim() });
     return a;
   }
-
-  /** When the master was last spoken to: for `followSec` after it no wake word is needed, the conversation goes on. */
-  let spokenAt = 0;
-  const follow = () => {
-    spokenAt = Date.now();
-  };
 
   async function run(entry: MasterEntry, client: Client): Promise<void> {
     try {
@@ -433,6 +503,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       followSec: S.optInt({ minimum: FOLLOW.min, maximum: FOLLOW.max }),
       pauseMs: S.optInt({ minimum: PAUSE.min, maximum: PAUSE.max }),
       speak: S.optBool(),
+      report: S.optBool(),
       confirm: S.optStr({ enum: CONFIRMS }),
     }),
     audit: (p: Partial<MasterSettings>) => `master settings: ${Object.keys(p).join(', ')}`,
@@ -454,7 +525,6 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     },
   });
 
-  let chain: Promise<void> = Promise.resolve();
   let told: number[] = [];
   app.op('master.say', {
     scope: 'admin',

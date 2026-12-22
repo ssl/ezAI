@@ -45,6 +45,10 @@ async function idleSession(title: string) {
   await status(s.id, 'idle');
   return s;
 }
+/** Resolves once the session is idle, whether or not the event of it was read already. */
+const idleNow = async (sid: string) => {
+  await td.app.service('sessions').wait(sid);
+};
 const overview = async (sid: string): Promise<MasterSession> => {
   const found = (await c.request('master.status')).sessions.find((s) => s.id === sid);
   assert.ok(found, 'the session is in the overview');
@@ -83,11 +87,14 @@ test('the status has the settings, the account in use and every session with wha
     model: null,
     wake: true,
     wakeWord: 'master',
-    followSec: 20,
+    followSec: 60,
     pauseMs: 800,
-    speak: false,
+    speak: true,
+    report: true,
     confirm: 'risky',
   });
+  // the tests below look at one line at a time: what a session answers is told in a test of its own
+  await c.request('master.set', { report: false });
   assert.deepEqual(st.account, { profileId: 'a', model: 'haiku' });
   assert.deepEqual(st.entries, []);
 
@@ -287,20 +294,58 @@ test('spoken words count after the wake word, and for a while after the master w
   assert.deepEqual(await c.request('master.say', { text: `master ${plan([], 'x')}`, voice: true }), { heard: false });
   assert.equal((await tell(`Jarvis, ${plan([], 'Sir.')}`, true)).say, 'Sir.');
   assert.equal((await tell(plan([], 'Typed.'))).say, 'Typed.');
-  await c.request('master.set', { wakeWord: 'master', followSec: 20 });
+  await c.request('master.set', { wakeWord: 'master', followSec: 60 });
 });
 
 test('the settings are checked, and a change is told to every admin client', async () => {
   assert.equal(await codeOf(c.request('master.set', { profileId: 'nobody' })), 'not_found');
   assert.equal(await codeOf(c.request('master.set', { wakeWord: 'two words' })), 'bad_request');
   assert.equal(await codeOf(c.request('master.set', { pauseMs: 10 })), 'bad_request');
-  const set = await c.request('master.set', { profileId: 'a', model: 'opus', speak: true, pauseMs: 1200 });
-  assert.deepEqual([set.profileId, set.model, set.speak, set.pauseMs], ['a', 'opus', true, 1200]);
+  const set = await c.request('master.set', { profileId: 'a', model: 'opus', speak: false, pauseMs: 1200 });
+  assert.deepEqual([set.profileId, set.model, set.speak, set.pauseMs], ['a', 'opus', false, 1200]);
   const told = await c.waitEvent('master.updated', (e) => e.settings.model === 'opus');
   assert.deepEqual(told.account, { profileId: 'a', model: 'opus' });
   // a model belongs to its account
   assert.equal((await c.request('master.set', { profileId: null })).model, null);
-  await c.request('master.set', { speak: false, pauseMs: 800 });
+  await c.request('master.set', { speak: true, pauseMs: 800 });
+});
+
+test('the master tells of its own accord that a session it sent to waits, and what it answered when its turn ends', async () => {
+  await c.request('master.set', { report: true });
+  try {
+    const s = await idleSession('answers');
+    const e = await tell(plan([{ do: 'send', session: await handleOf(s.id), message: 'check it [use Bash {"command":"ls"}]' }]));
+    assert.equal(only(e).state, 'done');
+    const waits = await c.waitEvent('master.entry', (x) => x.entry.actions[0]?.do === 'waits' && x.entry.actions[0]?.sid === s.id);
+    assert.deepEqual(
+      [waits.entry.heard, waits.entry.state, waits.entry.actions[0]?.session, waits.entry.actions[0]?.detail],
+      ['', 'done', 'answers', 'Bash ls'],
+    );
+    const live = (await overview(s.id)).approvals[0];
+    await c.request('sessions.approve', { id: s.id, aid: live?.aid, allow: true });
+    const report = (sid: string) =>
+      c.waitEvent(
+        'master.entry',
+        (x) => x.entry.heard === '' && x.entry.actions[0]?.do === 'report' && x.entry.actions[0]?.sid === sid && x.entry.state === 'done',
+      );
+    await report(s.id);
+    // once per turn: nothing more follows for this session
+    await idleNow(s.id);
+    const lines = (await c.request('master.status')).entries.filter((x) => x.actions.some((a) => a.sid === s.id));
+    assert.deepEqual(
+      lines.map((x) => x.actions[0]?.do),
+      ['send', 'waits', 'report'],
+    );
+
+    // the report is made from the end of the session, with what the user had it told
+    const p = await idleSession('plain');
+    await tell(plan([{ do: 'send', session: await handleOf(p.id), message: 'now summarise it' }]));
+    const told = await report(p.id);
+    assert.match(told.entry.say, /Echo: The user of ezAI had the session "plain" told: now summarise it\. Its turn has ended\./);
+    assert.match(told.entry.say, /Echo: now summarise it/);
+  } finally {
+    await c.request('master.set', { report: false });
+  }
 });
 
 test('the log is emptied on request, for every admin client', async () => {

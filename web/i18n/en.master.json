@@ -45,7 +45,8 @@
     "deny": "Denied in {session}",
     "start": "Started {session}",
     "report": "Report on {session}",
-    "open": "Opened {session}"
+    "open": "Opened {session}",
+    "waits": "{session} waits for you"
   },
   "settings": {
     "open": "Master settings",
@@ -60,6 +61,7 @@
     "seconds": "{n} s",
     "pause": "Pause that ends a sentence",
     "speak": "Speak the answers",
+    "report": "Tell what sessions answer",
     "confirm": "Ask before approving",
     "confirms": {
       "risky": "Risky actions",
