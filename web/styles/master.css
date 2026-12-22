@@ -417,6 +417,9 @@
 [data-part="master-reply"][data-state="confirm"] {
   color: var(--ez-warning);
 }
+[data-part="master-reply"][data-state="hint"] {
+  color: var(--ez-text-faint);
+}
 [data-part="master-reply"][data-state="failed"] {
   color: var(--ez-danger);
 }

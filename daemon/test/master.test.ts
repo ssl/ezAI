@@ -85,7 +85,7 @@ test('the status has the settings, the account in use and every session with wha
   assert.deepEqual(st.settings, {
     profileId: null,
     model: null,
-    wake: true,
+    wake: false,
     wakeWord: 'master',
     followSec: 60,
     pauseMs: 800,
@@ -273,7 +273,7 @@ test('words that turn out not to be meant for the master leave nothing in the lo
 });
 
 test('spoken words count after the wake word, and for a while after the master was spoken to', async () => {
-  await c.request('master.set', { followSec: 0 });
+  await c.request('master.set', { followSec: 0, wake: true });
   assert.deepEqual(await c.request('master.say', { text: 'shall we get lunch', voice: true }), { heard: false });
   const e = await tell(` meester, ${plan([], 'Hi.')}`, true);
   assert.equal(e.heard, plan([], 'Hi.'));
@@ -294,7 +294,7 @@ test('spoken words count after the wake word, and for a while after the master w
   assert.deepEqual(await c.request('master.say', { text: `master ${plan([], 'x')}`, voice: true }), { heard: false });
   assert.equal((await tell(`Jarvis, ${plan([], 'Sir.')}`, true)).say, 'Sir.');
   assert.equal((await tell(plan([], 'Typed.'))).say, 'Typed.');
-  await c.request('master.set', { wakeWord: 'master', followSec: 60 });
+  await c.request('master.set', { wakeWord: 'master', followSec: 60, wake: false });
 });
 
 test('the settings are checked, and a change is told to every admin client', async () => {

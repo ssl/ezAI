@@ -40,7 +40,7 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await live(null);
   await daemonRequest('master.set', {
-    wake: true,
+    wake: false,
     wakeWord: 'master',
     followSec: 60,
     pauseMs: 800,
@@ -171,7 +171,7 @@ test('the settings of the master are kept by the daemon', async ({ page }) => {
   await page.goto('/#/master');
   await page.locator('[data-part="master-settings"]').click();
   const sheet = page.locator('[data-part="sheet"][data-sheet="master"]');
-  await expect(sheet.locator('[data-part="master-set-wake"]')).toBeChecked();
+  await expect(sheet.locator('[data-part="master-set-wake"]')).not.toBeChecked();
   await sheet.locator('[data-part="master-set-wake"]').click();
   await sheet.locator('[data-part="master-set-speak"]').click();
   await sheet.locator('[data-part="master-set-report"]').click();
@@ -188,7 +188,7 @@ test('the settings of the master are kept by the daemon', async ({ page }) => {
   await expect(page.locator('[data-part="master-account"]')).toHaveText('Personal, opus');
   const st = (await daemonRequest('master.status')) as Status;
   expect(st.settings).toMatchObject({
-    wake: false,
+    wake: true,
     speak: false,
     report: true,
     wakeWord: 'jarvis',
@@ -204,7 +204,7 @@ test('the microphone stays on through the app: spoken after the wake word it is 
 }) => {
   // a session that waits is at work until someone answers it, so there is something to stop
   const s = await make('scan', 'run [use Bash {"command":"ls"}]');
-  await daemonRequest('master.set', { speak: true, followSec: 0 });
+  await daemonRequest('master.set', { speak: true, followSec: 0, wake: true });
   await live(['shall we get lunch', `master ${plan([{ do: 'stop', session: await handle(s.id) }], 'Stopped.')}`]);
   await page.addInitScript(() => {
     const said: string[] = [];
@@ -223,11 +223,12 @@ test('the microphone stays on through the app: spoken after the wake word it is 
   await expect(mic).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-part="master-mic-state"]')).toHaveText(/Listening|Hears you/);
 
-  // the first sentence is not for the master: it shows while it is said, then goes, and is no line of the log
+  // the first sentence is not for the master: it shows while it is said, greyed once it is known, and is no line of the log
   const liveText = page.locator('[data-part="master-live"]');
   await expect(liveText).toHaveText(/^shall/);
   await expect(liveText).toHaveAttribute('data-heard', 'false');
-  await expect(liveText).toHaveText('');
+  // and the one who said it is told why nothing happens
+  await expect(page.locator('[data-part="master-reply"]')).toHaveText('Say "master" first');
   await expect(entries(page)).toHaveCount(0);
 
   // it listens on while another screen is open, and every screen says so
@@ -247,6 +248,21 @@ test('the microphone stays on through the app: spoken after the wake word it is 
   await mic.click();
   await expect(mic).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-part="master-on"]')).toBeHidden();
+});
+
+test('without a wake word every sentence goes to the master, and one it finds no command in is answered too', async ({ page }) => {
+  const s = await make('scan', 'run [use Bash {"command":"ls"}]');
+  await live([plan([]), plan([{ do: 'stop', session: await handle(s.id) }], 'Stopped.')]);
+  await login(page);
+  await page.goto('/#/master');
+  await page.locator('[data-part="master-mic"]').click();
+  const reply = page.locator('[data-part="master-reply"]');
+  await expect(reply).toHaveText('No command heard in that');
+  await expect(reply).toHaveAttribute('data-state', 'hint');
+  await expect(entries(page)).toHaveCount(0);
+  await expect(reply).toHaveText('Stopped.', { timeout: 15_000 });
+  await expect(entries(page).first().locator('[data-part="entry-action"]')).toHaveText('Stopped scan');
+  await page.locator('[data-part="master-mic"]').click();
 });
 
 test('on a phone the lanes stack and the microphone stays within reach', async ({ page }) => {

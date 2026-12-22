@@ -37,6 +37,10 @@
   "ask": "Approve {detail} in {session}?",
   "yes": "Yes",
   "no": "No",
+  "note": {
+    "wake": "Say \"{word}\" first",
+    "nothing": "No command heard in that"
+  },
   "noAccount": "No account for the master",
   "actions": {
     "send": "Sent to {session}",

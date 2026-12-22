@@ -37,6 +37,10 @@
   "ask": "{detail} in {session} goedkeuren?",
   "yes": "Ja",
   "no": "Nee",
+  "note": {
+    "wake": "Zeg eerst \"{word}\"",
+    "nothing": "Daar hoorde ik geen opdracht in"
+  },
   "noAccount": "Geen account voor de master",
   "actions": {
     "send": "Opdracht naar {session}",

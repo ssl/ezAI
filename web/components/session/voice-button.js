@@ -2,7 +2,7 @@
 
 import { errText } from '../../core/errors.js';
 import { startLive } from '../../core/live-voice.js';
-import { h, icon, t } from '../../core/ui.js';
+import { h, icon, t, uiLang } from '../../core/ui.js';
 import {
   MAX_SECONDS,
   micConstraints,
@@ -150,7 +150,7 @@ export function createVoiceButton({ client, ta }) {
     let keeping = true;
     const session = startLive({
       client,
-      language: speechLang(spoken),
+      language: speechLang(spoken || uiLang()),
       onText: (text, done) => {
         if (!keeping || !mine()) return;
         const all = before ? `${before} ${text}` : text;

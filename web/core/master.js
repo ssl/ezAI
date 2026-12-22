@@ -7,6 +7,7 @@ import { canStream, speechLang, speechRecognition, watchVoice } from './voice.js
 
 /** @typedef {'off' | 'starting' | 'waiting' | 'hearing'} MicState */
 /** @typedef {'sessions' | 'entries' | 'settings' | 'mic' | 'live' | 'level'} MasterChange */
+/** What became of the last sentence when it is no line of the log: not for the master, or it could not be sent. @typedef {{ text: string, tone: 'hint' | 'error' }} MasterNote */
 /**
  * @typedef {object} MasterHub
  * @property {() => boolean} loaded
@@ -19,6 +20,7 @@ import { canStream, speechLang, speechRecognition, watchVoice } from './voice.js
  * @property {() => boolean} canListen this device has a way to hear
  * @property {() => { text: string, heard: boolean }} live what is being said now; `heard` false once it turned out not to be for the master
  * @property {() => number} level how loud the microphone is, 0 to 1
+ * @property {() => MasterNote | null} note what became of the last sentence, until the next line of the log
  * @property {() => void} toggleMic
  * @property {(text: string) => Promise<void>} say a typed line
  * @property {(id: string, ok: boolean) => Promise<void>} confirm
@@ -50,8 +52,8 @@ export function entrySummary(e) {
     .join('. ');
 }
 
-/** How long words that were not for the master stay on screen. */
-const IGNORED_MS = 1500;
+/** How long a finished sentence stays on screen. */
+const HEARD_MS = 2000;
 const MAX_ENTRIES = 200;
 
 /** @type {WeakMap<Client, MasterHub>} */
@@ -95,6 +97,13 @@ function createHub(client) {
   /** @type {MicState} */
   let mic = 'off';
   let live = { text: '', heard: true };
+  /** @type {MasterNote | null} */
+  let note = null;
+  /** @param {MasterNote | null} next */
+  const setNote = (next) => {
+    note = next;
+    tell('entries');
+  };
   let level = 0;
   /** @type {{ stop(): void, mute(on: boolean): void } | null} */
   let listening = null;
@@ -153,6 +162,10 @@ function createHub(client) {
     if (e.session.archived && sessions.delete(e.session.id)) tell('sessions');
   });
   client.on('master.entry', (e) => {
+    const e0 = e.entry;
+    // a sentence the master found no command in is no line, but the one who said it is told
+    const nothing = e0.state === 'done' && !e0.actions.length && !e0.say;
+    note = nothing && (mine.has(e0.id) || mic !== 'off') ? { text: t('master.note.nothing'), tone: 'hint' } : null;
     upsert(e.entry);
     tell('entries');
     react(e.entry);
@@ -247,12 +260,15 @@ function createHub(client) {
     showLive(text, true);
     send(text, true)
       .then((heard) => {
+        if (!heard) setNote({ text: t('master.note.wake', { word: settings?.wakeWord ?? 'master' }), tone: 'hint' });
         if (live.text !== text) return;
-        if (heard) return showLive('', true);
-        showLive(text, false);
-        fading = setTimeout(() => showLive('', true), IGNORED_MS);
+        showLive(text, heard);
+        fading = setTimeout(() => showLive('', true), HEARD_MS);
       })
-      .catch(() => live.text === text && showLive('', true));
+      .catch((/** @type {unknown} */ e) => {
+        setNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' });
+        if (live.text === text) showLive('', true);
+      });
   }
 
   /** @param {MicState} next */
@@ -274,7 +290,8 @@ function createHub(client) {
     if (liveRoute()) {
       listening = startLive({
         client,
-        language: speechLang(voice?.language ?? ''),
+        // no language chosen for speech: the one the app is in, which says more than the browser's
+        language: speechLang(voice?.language || uiLang()),
         pauseMs: settings?.pauseMs,
         onText: (text, done) => (done ? utter(text) : showLive(text, true)),
         onState: (s) => setMic(s),
@@ -310,7 +327,7 @@ function createHub(client) {
     const begin = () => {
       if (!on || !Recognition) return;
       rec = new Recognition();
-      rec.lang = speechLang(voice?.language ?? '');
+      rec.lang = speechLang(voice?.language || uiLang());
       rec.continuous = true;
       rec.interimResults = true;
       let sent = 0;
@@ -373,6 +390,7 @@ function createHub(client) {
     canListen,
     live: () => live,
     level: () => level,
+    note: () => note,
     toggleMic: () => (listening ? stopMic() : startMic()),
     say: async (text) => {
       await send(text, false);

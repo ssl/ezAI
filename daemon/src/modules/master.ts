@@ -61,7 +61,7 @@ const CONFIRMS: readonly MasterConfirm[] = ['risky', 'always', 'never'];
 const DEFAULT_SETTINGS: MasterSettings = {
   profileId: null,
   model: null,
-  wake: true,
+  wake: false,
   wakeWord: 'master',
   followSec: 60,
   pauseMs: 800,

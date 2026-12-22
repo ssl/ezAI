@@ -389,8 +389,12 @@ export function masterView(_params, outlet, ctx) {
   function drawLog() {
     const list = [...hub.entries()].reverse();
     const last = list[0];
-    reply.replaceChildren(...(last?.state === 'working' ? [h('span', { class: 'ez-spin' })] : []), last ? entrySummary(last) : '');
-    reply.setAttribute('data-state', last?.state ?? '');
+    const note = hub.note();
+    reply.replaceChildren(
+      ...(!note && last?.state === 'working' ? [h('span', { class: 'ez-spin' })] : []),
+      note ? note.text : last ? entrySummary(last) : '',
+    );
+    reply.setAttribute('data-state', note ? (note.tone === 'error' ? 'failed' : 'hint') : (last?.state ?? ''));
     logEmpty.hidden = list.length > 0;
     clearBtn.hidden = !list.length;
     keepFocus(log, 'data-entry', () => log.replaceChildren(...list.map(entryRow)));
