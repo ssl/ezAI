@@ -140,6 +140,10 @@ const DYNAMIC = [
   'settings.voice.routes.', // voice-settings.js: auto or a VoiceRoute // voice-settings.js: the name and note of each whisper.cpp model
   'settings.voice.state.', // voice-settings.js: ready, notReady or off
   'voice.errors.', // voice-button.js: why the microphone stopped
+  'master.status.', // master.js: LaneState
+  'master.mic.state.', // master.js: MicState
+  'master.actions.', // master.js: MasterActionKind
+  'master.settings.confirms.', // master.js: MasterConfirm
   ...['computer.screen', 'computer.accessibility'], // computer-use.js: t(`computer.${pane}`), ComputerPane
   'computer.tools.', // toolcall.js: the action of a computer tool
 ];

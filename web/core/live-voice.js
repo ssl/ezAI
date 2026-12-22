@@ -86,6 +86,12 @@ export function startLive(o) {
     streamId = null;
     outbox = [];
   };
+  const restartStream = () => {
+    const id = streamId;
+    dropStream();
+    if (id) client.request('voice.liveStop', { id }).catch(() => {});
+    void ensureStream();
+  };
   const flushOutbox = () => {
     if (!outbox.length) return;
     const frames = outbox;
@@ -123,12 +129,15 @@ export function startLive(o) {
   const said = () => `${finals}${volatile}`.replace(/\s+/g, ' ').trim();
   /** @param {LiveState} s */
   const state = (s) => o.onState?.(s);
-  const complete = () => {
+  /** @param {boolean} flushed the recogniser said the sentence was finished */
+  const complete = (flushed) => {
     if (flushing) clearTimeout(flushing);
     flushing = null;
     const text = said();
     finals = '';
     volatile = '';
+    // a recogniser that did not finish the sentence would go on with it in the next one: that one gets a new stream
+    if (!flushed && !stopped) restartStream();
     if (text && !muted) o.onText(text, true);
     if (!stopped) state('waiting');
   };
@@ -137,7 +146,7 @@ export function startLive(o) {
     loud = 0;
     quietMs = 0;
     finishStream();
-    flushing = setTimeout(complete, FLUSH_TIMEOUT_MS);
+    flushing = setTimeout(() => complete(false), FLUSH_TIMEOUT_MS);
   };
 
   /** @param {{ pcm: ArrayBuffer, rms: number }} f */
@@ -183,6 +192,8 @@ export function startLive(o) {
       return;
     }
     if (e.text !== undefined) {
+      // words that come after their sentence was given up on belong to no sentence
+      if (!speaking && !flushing) return;
       if (e.final) {
         finals += e.text;
         volatile = '';
@@ -193,7 +204,7 @@ export function startLive(o) {
     }
     if (e.flushed && flushing) {
       clearTimeout(flushing);
-      flushing = setTimeout(complete, FLUSH_GRACE_MS);
+      flushing = setTimeout(() => complete(true), FLUSH_GRACE_MS);
     }
   });
   // the daemon dropped the stream with the connection

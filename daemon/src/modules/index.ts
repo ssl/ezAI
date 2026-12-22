@@ -7,6 +7,7 @@ import { auditModule, settingsModule, storeModule } from './core-modules.ts';
 import { devicesModule } from './devices.ts';
 import { filesModule } from './files.ts';
 import { foldersModule } from './folders.ts';
+import { masterModule } from './master.ts';
 import { mcpModule } from './mcp.ts';
 import { memoryModule } from './memory.ts';
 import { modelsModule } from './models.ts';
@@ -50,4 +51,5 @@ export const MODULES: Module[] = [
   startupModule,
   tailscaleModule,
   voiceModule,
+  masterModule,
 ];

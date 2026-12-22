@@ -1,10 +1,11 @@
 // The screens of the app, shared by the sidebar and the command palette.
 
 /**
- * Menu in groups: the work itself, what every session is told, what feeds the work (subscriptions, models, usage), then settings.
+ * Menu in groups: every session at a glance, the work itself, what every session is told, what feeds the work (subscriptions, models, usage), then settings.
  * @type {[key: string, href: string, icon: IconName][][]}
  */
 export const NAV = [
+  [['master', '/master', 'master']],
   [
     ['files', '/files', 'folder'],
     ['routines', '/routines', 'clock'],

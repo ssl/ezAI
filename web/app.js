@@ -3,6 +3,7 @@
 import { accountsView } from './components/accounts-view.js';
 import { agentsView } from './components/agents.js';
 import { filesView } from './components/files.js';
+import { masterView } from './components/master.js';
 import { mcpView } from './components/mcp.js';
 import { memoryView } from './components/memory.js';
 import { modelsView } from './components/models.js';
@@ -286,6 +287,7 @@ async function boot() {
       route('/', (p, o) => newSessionView(p, o, ctx));
       route('/new', (p, o) => newSessionView(p, o, ctx));
       route('/s/:id', (p, o) => sessionView(p, o, ctx));
+      route('/master', (p, o) => masterView(p, o, ctx));
       route('/files', (p, o) => filesView(p, o, ctx));
       route('/models', (p, o) => modelsView(p, o, ctx));
       route('/agents', (p, o) => agentsView(p, o, ctx));

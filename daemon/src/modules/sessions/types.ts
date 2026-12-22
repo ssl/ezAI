@@ -1,4 +1,14 @@
-import type { Effort, ImageData, PermissionMode, SessionDetail, SessionInfo, SessionKind } from '../../../../protocol/index.ts';
+import type {
+  AgentTask,
+  Effort,
+  ImageData,
+  PendingApproval,
+  PermissionMode,
+  SessionDetail,
+  SessionInfo,
+  SessionKind,
+} from '../../../../protocol/index.ts';
+import type { OneOff, OneOffResult } from './one-off.ts';
 
 export interface CreateParams {
   kind: SessionKind;
@@ -37,6 +47,16 @@ export interface SessionsService {
   /** The session runs in bypass, where nothing is asked. */
   bypass(id: string): boolean;
   list(): SessionInfo[];
+  /** What a session has going on now, without its messages: the approvals that wait and its subagents and background tasks. */
+  activity(id: string): { approvals: PendingApproval[]; tasks: AgentTask[] };
+  /** Stops the running turn, if any. */
+  interrupt(id: string): void;
+  /** Answers a pending approval; throws not_found when it is gone. */
+  decide(id: string, aid: string, allow: boolean): void;
+  /** One prompt to an account outside any session; see ./one-off.ts. */
+  oneOff(o: OneOff): Promise<OneOffResult>;
+  /** Ends the process a `warm` one-off kept. */
+  closeOneOff(o: Pick<OneOff, 'sid' | 'kind' | 'profileId'>): void;
   /** Resolves when the current turn (if any) has finished. */
   wait(id: string): Promise<SessionInfo>;
   /** Resolves once the daemon has picked up the turns that ran when the previous one stopped; only then does a session's status say whether it is at work. */

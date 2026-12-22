@@ -1,7 +1,8 @@
 // app.services.sessions: what other modules use to start and follow sessions.
-import { pageAllowed } from './approvals.ts';
+import { decideApproval, pageAllowed } from './approvals.ts';
 import { messagePage, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession, sendMessage } from './lifecycle.ts';
+import { runOneOff } from './one-off.ts';
 import type { SessionsService } from './types.ts';
 
 export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void>): SessionsService {
@@ -23,6 +24,23 @@ export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void
     computer: (id) => store.get(id)?.computer === true,
     bypass: (id) => store.get(id)?.permissionMode === 'bypass',
     list: () => store.list().map((r) => sessionInfo(ctx, r)),
+    activity: (id) => ({ approvals: [...(lives.get(id)?.requests.values() ?? [])], tasks: [...(tasks.get(id)?.values() ?? [])] }),
+    interrupt: (id) => {
+      mustGet(ctx, id);
+      lives.get(id)?.ctl.abort();
+    },
+    decide: (id, aid, allow) => {
+      mustGet(ctx, id);
+      decideApproval(ctx, id, aid, { allow });
+    },
+    oneOff: (o) => runOneOff(ctx, o),
+    closeOneOff: (o) => {
+      try {
+        ctx.localRuntimeFor(o.kind, o.profileId).close?.(o.sid);
+      } catch {
+        /* the account is gone, and its process with it */
+      }
+    },
     async wait(id) {
       // a turn that was cut off is followed by the one that continues it
       for (let live = lives.get(id); live; live = lives.get(id)) await live.done;

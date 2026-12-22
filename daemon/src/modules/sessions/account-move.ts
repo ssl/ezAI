@@ -3,12 +3,13 @@ import type { SessionInfo, SessionKind, SessionMessage } from '../../../../proto
 import { ProtoErr } from '../../core/app.ts';
 import type { ProfileConfig } from '../../core/config.ts';
 import { chatEngineOf, engineOf } from '../../lib/providers.ts';
-import { oneOffDeadline, type TurnInput, type TurnSink } from '../../sessions/runtime.ts';
+import { oneOffDeadline } from '../../sessions/runtime.ts';
 import type { SessionRow } from '../../sessions/store.ts';
 import { copyTranscript, fallbackHandover, HANDOVER_INSTRUCTIONS, transcriptText } from '../../sessions/transfer.ts';
 import { modelFor, requireKind } from './availability.ts';
 import { emitUpdated, mustGet, nowIso, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession } from './lifecycle.ts';
+import { runOneOff } from './one-off.ts';
 
 /**
  * Whether two Claude Code accounts talk to the same backend, so a transcript of one can be resumed on the other. A
@@ -80,45 +81,17 @@ async function writeHandover(ctx: SessionsCtx, src: SessionRow, writerId: string
     }
   }
   if (!writerModel) throw new ProtoErr('bad_request', `pick a model for ${writer.label} to write the handover`);
-  const prompt = HANDOVER_INSTRUCTIONS + transcriptText(messages);
-  let text = '';
-  // runtimes report a limit from inside their stream callbacks, where nothing may throw: remember it and raise it after the run
-  const seen: { limit: string | null } = { limit: null };
-  const sink: TurnSink = {
-    delta() {},
-    tool() {},
-    usage() {},
-    sdkSession() {},
-    rateLimit() {},
-    models() {},
-    message: (parts) => {
-      for (const p of parts) if (p.type === 'text') text += p.text;
-    },
-    approval: async () => ({ allow: false }),
-    limit: (m) => {
-      seen.limit = m;
-    },
-  };
-  const input: TurnInput = {
+  const deadline = oneOffDeadline(HANDOVER_TIMEOUT_MS);
+  const { text, limit } = await runOneOff(ctx, {
     sid: `handover-${src.id}`,
     kind,
     profileId: writerId,
     model: writerModel,
     cwd: src.cwd,
-    permissionMode: 'plan',
-    prompt,
-    sdkSessionId: null,
-    configDir: profiles.configDirFor(writerId),
-    effort: 'default',
-    browser: false,
-    additionalDirectories: [],
-    history: [{ id: 'h', role: 'user', parts: [{ type: 'text', text: prompt }], createdAt: nowIso() }],
-    env: () => profiles.envFor(writerId, { model: writerModel }),
-  };
-  const deadline = oneOffDeadline(HANDOVER_TIMEOUT_MS);
-  // inside the daemon: a host belongs to a session, and this run is none
-  await ctx.localRuntimeFor(kind, writerId).run(input, sink, deadline);
-  if (seen.limit !== null) throw new ProtoErr('limit_reached', seen.limit);
+    prompt: HANDOVER_INSTRUCTIONS + transcriptText(messages),
+    signal: deadline,
+  });
+  if (limit !== null) throw new ProtoErr('limit_reached', limit);
   if (deadline.aborted) throw new ProtoErr('unavailable', `${writer.label} did not finish the handover document in time`);
   return text.trim() || fallbackHandover(src.title, messages);
 }

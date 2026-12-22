@@ -5,6 +5,9 @@ import type {
   AgentTask,
   Device,
   ErrorCode,
+  MasterEntry,
+  MasterSession,
+  MasterSettings,
   McpServer,
   MemoryBlock,
   MessagePart,
@@ -85,6 +88,15 @@ export interface EventPayloads {
   'agent.deleted': { id: string };
   'agent.job': { job: AgentJob };
   'agent.jobDeleted': { id: string; agentId: string };
+
+  // master (scope admin)
+  /** A session of the Master screen changed: its status, tool, steps, approvals or workers. At most ten a second per session. */
+  'master.session': { session: MasterSession };
+  /** A new line of the master's log, or a change to one. */
+  'master.entry': { entry: MasterEntry };
+  /** The log was emptied (`master.clear`). */
+  'master.cleared': Record<string, never>;
+  'master.updated': { settings: MasterSettings; account: { profileId: string; model: string } | null };
 
   // memory
   /** Every block, in order, after any change (also when a removed account left a block's scope). */

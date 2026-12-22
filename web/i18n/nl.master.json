@@ -1,0 +1,70 @@
+{
+  "empty": "Nog geen sessies",
+  "loadFailed": "De master kon niet worden geladen",
+  "now": "nu",
+  "status": {
+    "run": "Werkt",
+    "wait": "Wacht op jou",
+    "done": "Klaar",
+    "error": "Fout",
+    "limit": "Limiet",
+    "idle": "Rust"
+  },
+  "allow": "Sta toe",
+  "deny": "Weiger",
+  "steps": "{done} van {total} stappen",
+  "mic": {
+    "on": "Zet de microfoon aan",
+    "off": "Zet de microfoon uit",
+    "none": "Geen spraak op dit apparaat",
+    "state": {
+      "off": "Microfoon uit",
+      "starting": "Start",
+      "waiting": "Luistert",
+      "hearing": "Hoort je"
+    }
+  },
+  "live": "Master luistert",
+  "input": "Zeg het tegen de master",
+  "send": "Stuur",
+  "log": "Logboek",
+  "logClear": "Wis het logboek",
+  "logEmpty": "Nog niets",
+  "working": "Denkt na",
+  "failed": "Mislukt",
+  "skipped": "Niet gedaan",
+  "queued": "in de rij",
+  "ask": "{detail} in {session} goedkeuren?",
+  "yes": "Ja",
+  "no": "Nee",
+  "noAccount": "Geen account voor de master",
+  "actions": {
+    "send": "Opdracht naar {session}",
+    "stop": "Gestopt: {session}",
+    "approve": "Goedgekeurd in {session}",
+    "deny": "Geweigerd in {session}",
+    "start": "Nieuwe sessie {session}",
+    "report": "Verslag van {session}",
+    "open": "Geopend: {session}"
+  },
+  "settings": {
+    "open": "Instellingen van Master",
+    "title": "Master",
+    "account": "Account",
+    "auto": "Automatisch",
+    "model": "Model",
+    "wake": "Wekwoord",
+    "wakeWord": "Woord",
+    "follow": "Luistert daarna door",
+    "followOff": "Uit",
+    "seconds": "{n} s",
+    "pause": "Pauze die een zin afsluit",
+    "speak": "Antwoorden uitspreken",
+    "confirm": "Vragen voor goedkeuren",
+    "confirms": {
+      "risky": "Riskante acties",
+      "always": "Altijd",
+      "never": "Nooit"
+    }
+  }
+}

@@ -36,6 +36,7 @@
   "nav": {
     "sidebar": "Navigation",
     "menu": "Menu",
+    "master": "Master",
     "new": "New session",
     "session": "Session",
     "files": "Files",

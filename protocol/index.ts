@@ -910,3 +910,83 @@ export interface VoiceTranscript {
   received: number;
   text: string | null;
 }
+
+// master: every session at a glance, and the dispatcher that acts on what the user says
+/** A session as the Master screen shows it. */
+export interface MasterSession {
+  id: string;
+  title: string;
+  kind: SessionKind;
+  profileId: string;
+  model: string;
+  status: SessionStatus;
+  updatedAt: string;
+  /** When the turn that runs now began; null while none runs. */
+  turnStartedAt: string | null;
+  /** When the last turn ended; null while one runs, or when this daemon saw none. */
+  turnEndedAt: string | null;
+  /** The tool it used last in this turn, with one line of what it was given. */
+  action: MasterTool | null;
+  /** Its task list: how many steps are done; null without one. */
+  steps: { done: number; total: number } | null;
+  /** What waits for an answer. */
+  approvals: Array<MasterTool & { aid: string }>;
+  /** Its subagents and background tasks: the running ones, and those that ended in the last quarter of an hour. */
+  workers: AgentTask[];
+}
+export interface MasterTool {
+  tool: string;
+  detail: string;
+}
+/** `risky`: the master asks before it approves something that deletes, pushes, publishes or pays. */
+export type MasterConfirm = 'risky' | 'always' | 'never';
+export interface MasterSettings {
+  /** The account and model the master thinks with; null picks the first account that can, and a fast model of it. */
+  profileId: string | null;
+  model: string | null;
+  /** Spoken words count only after the wake word, and for `followSec` after the master was last spoken to. */
+  wake: boolean;
+  wakeWord: string;
+  followSec: number;
+  /** The silence that ends a spoken sentence. */
+  pauseMs: number;
+  /** The web app says the master's answers out loud. */
+  speak: boolean;
+  confirm: MasterConfirm;
+}
+export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open';
+/** One thing the master did, or tried. */
+export interface MasterAction {
+  do: MasterActionKind;
+  /** The session it is about; for `start` the new one, once it exists. */
+  sid?: string;
+  /** That session's title at the time. */
+  session?: string;
+  /** The message sent, the tool approved, or the folder a session started in. */
+  detail?: string;
+  /** `pending`: waits for the user's yes; `skipped`: the user said no, or did not answer. */
+  state: 'pending' | 'done' | 'failed' | 'skipped';
+  /** The message waits behind the session's running turn. */
+  queued?: boolean;
+  error?: string;
+}
+/** One line of the master's log: what it heard, what it did and what it answered. Words not meant for it are never kept. */
+export interface MasterEntry {
+  id: string;
+  at: string;
+  heard: string;
+  /** `confirm`: an action waits for `master.confirm`. */
+  state: 'working' | 'confirm' | 'done' | 'failed';
+  actions: MasterAction[];
+  /** The master's answer, in the user's language; '' when it had nothing to say. */
+  say: string;
+  error?: string;
+}
+export interface MasterStatus {
+  settings: MasterSettings;
+  /** The account and model in use; null when no account can run it. */
+  account: { profileId: string; model: string } | null;
+  sessions: MasterSession[];
+  /** The newest entries of the log, oldest first. */
+  entries: MasterEntry[];
+}

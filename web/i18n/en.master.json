@@ -1,0 +1,70 @@
+{
+  "empty": "No sessions yet",
+  "loadFailed": "The master could not be loaded",
+  "now": "now",
+  "status": {
+    "run": "Working",
+    "wait": "Waits for you",
+    "done": "Done",
+    "error": "Error",
+    "limit": "Limit",
+    "idle": "Idle"
+  },
+  "allow": "Allow",
+  "deny": "Deny",
+  "steps": "{done} of {total} steps",
+  "mic": {
+    "on": "Turn the microphone on",
+    "off": "Turn the microphone off",
+    "none": "No speech on this device",
+    "state": {
+      "off": "Microphone off",
+      "starting": "Starting",
+      "waiting": "Listening",
+      "hearing": "Hears you"
+    }
+  },
+  "live": "Master listens",
+  "input": "Tell the master",
+  "send": "Send",
+  "log": "Log",
+  "logClear": "Clear the log",
+  "logEmpty": "Nothing yet",
+  "working": "Thinking",
+  "failed": "Failed",
+  "skipped": "Not done",
+  "queued": "queued",
+  "ask": "Approve {detail} in {session}?",
+  "yes": "Yes",
+  "no": "No",
+  "noAccount": "No account for the master",
+  "actions": {
+    "send": "Sent to {session}",
+    "stop": "Stopped {session}",
+    "approve": "Approved in {session}",
+    "deny": "Denied in {session}",
+    "start": "Started {session}",
+    "report": "Report on {session}",
+    "open": "Opened {session}"
+  },
+  "settings": {
+    "open": "Master settings",
+    "title": "Master",
+    "account": "Account",
+    "auto": "Automatic",
+    "model": "Model",
+    "wake": "Wake word",
+    "wakeWord": "Word",
+    "follow": "Keeps listening after it",
+    "followOff": "Off",
+    "seconds": "{n} s",
+    "pause": "Pause that ends a sentence",
+    "speak": "Speak the answers",
+    "confirm": "Ask before approving",
+    "confirms": {
+      "risky": "Risky actions",
+      "always": "Always",
+      "never": "Never"
+    }
+  }
+}

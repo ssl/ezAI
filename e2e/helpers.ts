@@ -12,7 +12,7 @@ export async function boxOf(locator: Locator) {
   return box;
 }
 
-/** Puts back what earlier tests may have changed: the UI language and the choices a new session starts with. */
+/** Puts back what earlier tests may have changed: the UI language, the choices a new session starts with and the master's log. */
 async function resetState() {
   const ws = new WebSocket(`ws://${E2E_HOST}/ws`);
   await new Promise<void>((resolve, reject) => {
@@ -21,6 +21,7 @@ async function resetState() {
       const f = JSON.parse(String(m.data));
       if (f.ev === 'auth.ok') {
         ws.send(JSON.stringify({ id: 1, op: 'store.delete', params: { key: 'ui.last' } }));
+        ws.send(JSON.stringify({ id: 3, op: 'master.clear', params: {} }));
         ws.send(JSON.stringify({ id: 2, op: 'settings.update', params: { language: 'en' } }));
       } else if (f.id === 2) {
         ws.close();

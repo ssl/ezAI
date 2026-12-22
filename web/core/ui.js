@@ -97,10 +97,26 @@ export const ICONS = {
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
   skill: '<path d="M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/>',
   prompt: '<path d="M5 5h14v10H9l-4 4z"/><path d="m13.5 7.5-3 5"/>',
+  master:
+    '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="4" r="1.6"/><circle cx="5" cy="18" r="1.6"/><circle cx="19" cy="18" r="1.6"/><path d="M12 5.6V9M6.3 17l3.2-2.9M17.7 17l-3.2-2.9"/>',
+  alert: '<path d="M12 4 21 19H3z"/><path d="M12 10v4M12 16.6v.1"/>',
+  moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>',
 };
 
 // i18n
-export const I18N_NAMESPACES = ['files', 'models', 'usage', 'routines', 'agents', 'notify', 'skills', 'prompts', 'mcp', 'computer'];
+export const I18N_NAMESPACES = [
+  'files',
+  'models',
+  'usage',
+  'routines',
+  'agents',
+  'notify',
+  'skills',
+  'prompts',
+  'mcp',
+  'computer',
+  'master',
+];
 /** @typedef {Record<string, unknown>} I18nDict */
 /** @type {I18nDict} */
 let dict = {};

@@ -103,6 +103,7 @@ export class App {
   )(randomBytes(8).toString('hex'));
   /** The port the server listens on, once it does (`server.listening` on the bus); differs from `config.port` with `--port` or port 0. */
   port: number | null = null;
+  private taps: Array<(ev: EventName, data: unknown) => void> = [];
   private startHooks: Array<() => void | Promise<void>> = [];
   private stopHooks: Array<(mode: StopMode) => void | Promise<void>> = [];
   /** How long one stop hook gets: more than the slowest honest one (the session hosts get 5 s to stop), less than whoever waits for the daemon to exit. */
@@ -136,6 +137,18 @@ export class App {
   emit<K extends EventName>(ev: K, data: EventPayloads[K], scope: Scope = 'sessions'): void {
     const frame = eventFrame(ev, data);
     for (const c of this.clients) if (c.scopes.has('admin') || c.scopes.has(scope)) c.send(frame);
+    for (const tap of this.taps) {
+      try {
+        tap(ev, data);
+      } catch (e) {
+        this.log.warn('a listener on the events failed', { ev, error: errText(e) });
+      }
+    }
+  }
+
+  /** Follows every event that is broadcast, for a module that keeps a picture of the others (the master's overview). */
+  tap(fn: (ev: EventName, data: unknown) => void): void {
+    this.taps.push(fn);
   }
 
   /** Sends an event to one client only (e.g. the one that started a sign-in). */

@@ -1,0 +1,228 @@
+// Master: every session as a lane, the console of the master beside it, and the microphone that stays on. The master's
+// "model" is the scripted runtime, which plans what it is told: a line is the plan it should carry out.
+import { expect, type Page, test } from '@playwright/test';
+import { E2E_SPEECH_WAV, OLLAMA_STUB_URL } from './env.ts';
+import { daemonRequest, e2eInfo, login } from './helpers.ts';
+
+test.use({
+  launchOptions: {
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${E2E_SPEECH_WAV}`],
+  },
+});
+
+type Made = { id: string };
+type Status = { settings: Record<string, unknown>; sessions: Array<{ id: string; title: string; status: string }> };
+const live = (sentences: string[] | null) =>
+  fetch(`${OLLAMA_STUB_URL}/__ctl`, { method: 'POST', body: JSON.stringify({ live: sentences }) });
+const make = (title: string, prompt: string) =>
+  daemonRequest('sessions.create', { kind: 'code', profileId: 'personal', cwd: e2eInfo().work, title, prompt }) as Promise<Made>;
+const plan = (actions: object[], say = '') => JSON.stringify({ actions, say });
+const lane = (page: Page, id: string) => page.locator(`[data-part="master-lane"][data-session="${id}"]`);
+const entries = (page: Page) => page.locator('[data-part="master-entry"]');
+/** The name the master's model has for a session: what waits comes first, then the newest. */
+async function handle(id: string): Promise<string> {
+  const st = (await daemonRequest('master.status')) as Status & { sessions: Array<{ updatedAt: string }> };
+  const order = [...st.sessions].sort(
+    (a, b) => Number(b.status === 'waiting_approval') - Number(a.status === 'waiting_approval') || b.updatedAt.localeCompare(a.updatedAt),
+  );
+  return `s${order.findIndex((s) => s.id === id) + 1}`;
+}
+const tell = async (page: Page, text: string) => {
+  await page.locator('[data-part="master-input"]').fill(text);
+  await page.locator('[data-part="master-input"]').press('Enter');
+};
+
+test.afterEach(async () => {
+  await live(null);
+  await daemonRequest('master.set', {
+    wake: true,
+    wakeWord: 'master',
+    followSec: 20,
+    pauseMs: 800,
+    speak: false,
+    confirm: 'risky',
+    profileId: null,
+  });
+});
+
+test('Master is the first screen of the menu: a lane per session, what waits for you first, answered from the lane', async ({ page }) => {
+  await login(page);
+  const idle = await make('quiet one', 'hello');
+  const busy = await make('busy one', 'think [long] about this for a good while, slowly');
+  const asks = await make('asking one', 'run [use Bash {"command":"git status"}]');
+  await expect(page.locator('[data-part="nav-link"]').first()).toHaveAttribute('href', '#/master');
+  await page.locator('[data-part="nav-link"]').first().click();
+  await expect(page).toHaveURL(/#\/master$/);
+
+  const lanes = page.locator('[data-part="master-lane"]');
+  await expect(lanes.first()).toHaveAttribute('data-session', asks.id);
+  await expect(lane(page, asks.id)).toHaveAttribute('data-status', 'wait');
+  await expect(lane(page, asks.id).locator('[data-part="lane-status"]')).toHaveText('Waits for you');
+  await expect(lane(page, asks.id).locator('[data-part="lane-turn"]')).toHaveText('Bashgit status');
+  await expect(lane(page, busy.id)).toHaveAttribute('data-status', 'run');
+  await expect(lane(page, idle.id)).toHaveAttribute('data-status', 'done');
+  await expect(lane(page, idle.id).locator('[data-part="lane-meta"]')).toContainText('Personal');
+
+  await lane(page, asks.id).locator('[data-part="lane-allow"]').click();
+  await expect(lane(page, asks.id)).toHaveAttribute('data-status', 'done');
+  await expect(lane(page, asks.id).locator('[data-part="lane-ask"]')).toHaveCount(0);
+
+  // a lane opens its session, and Master is one click back
+  await lane(page, busy.id).locator('[data-part="lane-title"]').click();
+  await expect(page).toHaveURL(new RegExp(`#/s/${busy.id}$`));
+  await page.locator('[data-part="nav-link"]').first().click();
+  await expect(lane(page, busy.id)).toBeVisible();
+  await daemonRequest('sessions.interrupt', { id: busy.id });
+});
+
+test('workers show under their session, and a task list as steps', async ({ page }) => {
+  await login(page);
+  const worker = await make('with a worker', 'start [bg]');
+  const steps = await make('with steps', 'plan [todo]');
+  await page.goto('/#/master');
+  const bar = lane(page, worker.id).locator('[data-part="lane-worker"]');
+  await expect(bar).toHaveText('sleep 1.5 (fake)');
+  await expect(bar).toHaveAttribute('data-status', 'completed', { timeout: 10_000 });
+  await expect(lane(page, steps.id).locator('[data-part="lane-steps"]')).toHaveText('1/3');
+  await expect(lane(page, steps.id).locator('[data-part="lane-steps"] i[data-on]')).toHaveCount(1);
+});
+
+test('a typed line: the master does it, and the log says what it heard and did', async ({ page }) => {
+  await login(page);
+  const s = await make('zaax', 'hello');
+  await page.goto('/#/master');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
+  await expect(page.locator('[data-part="master-account"]')).toHaveText('Personal, haiku');
+  await tell(page, plan([{ do: 'send', session: await handle(s.id), message: 'run the tests' }], 'Told zaax.'));
+  const entry = entries(page).first();
+  await expect(entry).toHaveAttribute('data-state', 'done');
+  await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Sent to zaaxrun the tests');
+  await expect(entry.locator('[data-part="entry-say"]')).toHaveText('Told zaax.');
+  await expect(page.locator('[data-part="master-input"]')).toHaveValue('');
+
+  // "open" shows the session to the device that asked
+  await tell(page, plan([{ do: 'open', session: await handle(s.id) }]));
+  await expect(page).toHaveURL(new RegExp(`#/s/${s.id}$`));
+  // the log is still there after a reload
+  await page.goto('/#/master');
+  await page.reload();
+  await expect(entries(page)).toHaveCount(2);
+  await page.locator('[data-part="master-log-clear"]').click();
+  await expect(entries(page)).toHaveCount(0);
+  await expect(page.locator('[data-part="master-log-empty"]')).toBeVisible();
+});
+
+test('a risky approval is asked first: Yes approves, No leaves the session waiting', async ({ page }) => {
+  await login(page);
+  const s = await make('pusher', 'run [use Bash {"command":"git push origin main"}]');
+  await page.goto('/#/master');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'wait');
+  await tell(page, plan([{ do: 'approve', session: await handle(s.id) }]));
+  const entry = entries(page).first();
+  await expect(entry).toHaveAttribute('data-state', 'confirm');
+  await expect(entry.locator('[data-part="entry-ask"] p')).toHaveText('Approve Bash git push origin main in pusher?');
+  await entry.locator('[data-part="entry-no"]').click();
+  await expect(entry).toHaveAttribute('data-state', 'done');
+  await expect(entry.locator('[data-part="entry-action"]')).toContainText('Not done');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'wait');
+
+  await tell(page, plan([{ do: 'approve', session: await handle(s.id) }]));
+  await entries(page).first().locator('[data-part="entry-yes"]').click();
+  await expect(entries(page).first().locator('[data-part="entry-action"]')).toHaveText('Approved in pusherBash git push origin main');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
+});
+
+test('the settings of the master are kept by the daemon', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/master');
+  await page.locator('[data-part="master-settings"]').click();
+  const sheet = page.locator('[data-part="sheet"][data-sheet="master"]');
+  await expect(sheet.locator('[data-part="master-set-wake"]')).toBeChecked();
+  await sheet.locator('[data-part="master-set-wake"]').click();
+  await sheet.locator('[data-part="master-set-speak"]').click();
+  await sheet.locator('[data-part="master-set-word"]').fill('jarvis');
+  await sheet.locator('[data-part="master-set-word"]').press('Tab');
+  await sheet.locator('[data-part="master-set-pause"]').click();
+  await page.locator('[data-part="choice-menu"] [data-part="choice-row"][data-value="2000"]').click();
+  await sheet.locator('[data-part="master-set-confirm"]').click();
+  await page.locator('[data-part="choice-menu"] [data-part="choice-row"][data-value="always"]').click();
+  await sheet.locator('[data-part="master-set-account"]').click();
+  await page.locator('[data-part="choice-menu"] [data-part="choice-row"][data-value="personal"]').click();
+  await sheet.locator('[data-part="master-set-model"]').fill('opus');
+  await sheet.locator('[data-part="master-set-model"]').press('Tab');
+  await expect(page.locator('[data-part="master-account"]')).toHaveText('Personal, opus');
+  const st = (await daemonRequest('master.status')) as Status;
+  expect(st.settings).toMatchObject({
+    wake: false,
+    speak: true,
+    wakeWord: 'jarvis',
+    pauseMs: 2000,
+    confirm: 'always',
+    profileId: 'personal',
+    model: 'opus',
+  });
+});
+
+test('the microphone stays on through the app: spoken after the wake word it is a line, anything else is not kept, and the answer is read out', async ({
+  page,
+}) => {
+  // a session that waits is at work until someone answers it, so there is something to stop
+  const s = await make('scan', 'run [use Bash {"command":"ls"}]');
+  await daemonRequest('master.set', { speak: true, followSec: 0 });
+  await live(['shall we get lunch', `master ${plan([{ do: 'stop', session: await handle(s.id) }], 'Stopped.')}`]);
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { __said: said });
+    window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+      said.push(u.text);
+      u.onend?.(new Event('end') as SpeechSynthesisEvent);
+    };
+  });
+  await login(page);
+  await page.goto('/#/master');
+  const mic = page.locator('[data-part="master-mic"]');
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-part="master-on"]')).toBeHidden();
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-part="master-mic-state"]')).toHaveText(/Listening|Hears you/);
+
+  // the first sentence is not for the master: it shows while it is said, then goes, and is no line of the log
+  const liveText = page.locator('[data-part="master-live"]');
+  await expect(liveText).toHaveText(/^shall/);
+  await expect(liveText).toHaveAttribute('data-heard', 'false');
+  await expect(liveText).toHaveText('');
+  await expect(entries(page)).toHaveCount(0);
+
+  // it listens on while another screen is open, and every screen says so
+  await page.goto('/#/settings');
+  await expect(page.locator('[data-part="master-on"]')).toBeVisible();
+  await page.locator('[data-part="master-on"]').click();
+  await expect(page).toHaveURL(/#\/master$/);
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+
+  // the second sentence starts with the wake word
+  const entry = entries(page).first();
+  await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Stopped scan', { timeout: 15_000 });
+  await expect(entry.locator('[data-part="entry-say"]')).toHaveText('Stopped.');
+  await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
+  expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['Stopped.']);
+
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-part="master-on"]')).toBeHidden();
+});
+
+test('on a phone the lanes stack and the microphone stays within reach', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  for (const n of [1, 2, 3, 4, 5, 6]) await make(`session ${n}`, 'hello');
+  await page.goto('/#/master');
+  await expect(page.locator('[data-part="master-lane"]').nth(5)).toBeAttached();
+  await expect(page.locator('[data-part="master-axis"]')).toBeHidden();
+  const mic = page.locator('[data-part="master-mic"]');
+  await expect(mic).toBeInViewport();
+  await page.locator('[data-part="master-logbox"]').scrollIntoViewIfNeeded();
+  await expect(mic).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

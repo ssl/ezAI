@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AgentTask } from '../../../protocol/index.ts';
 import { RpcPeer } from '../../src/lib/jsonrpc.ts';
 import { stdioEnv } from '../../src/lib/mcp-client.ts';
+import { SAID } from '../../src/modules/master/planner.ts';
 import { RESUME_REJECTED, type Runtime, type SessionHost, type TurnInput, type TurnSink } from '../../src/sessions/runtime.ts';
 import { HANDOVER_INSTRUCTIONS } from '../../src/sessions/transfer.ts';
 import { chunkText, sleep } from './streaming.ts';
@@ -89,7 +90,7 @@ export async function callMcpTool(
 }
 
 /**
- * Scripted runtime: answers "Echo: <prompt>" in chunks. Prompt markers: [tool] asks approval for a Bash call, [limit]
+ * Scripted runtime: answers "Echo: <prompt>" in chunks, and a plan the master asks for with the words the user said. Prompt markers: [tool] asks approval for a Bash call, [limit]
  * hits the usage limit, [fablelimit] the weekly Fable limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
  * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage, `[computer <tool> {json}]` calls a computer tool (asking the approval Claude Code asks first, unless it is allowed without) and answers with its text.
  */
@@ -163,6 +164,12 @@ export class FakeRuntime implements Runtime {
       resetsAt: Math.floor(Date.now() / 1000) + 7 * 86400,
     });
     const delay = prompt.includes('[long]') ? 1000 : prompt.includes('[slow]') ? 300 : 0;
+
+    // the master asking for a plan: this "model" answers with what the user said, so a test says the plan it wants
+    if (prompt.includes(SAID)) {
+      await this.reply(input, sink, signal, prompt.slice(prompt.lastIndexOf(SAID) + SAID.length), 0);
+      return;
+    }
 
     if (prompt.includes('[env]')) {
       await this.reply(input, sink, signal, JSON.stringify({ ...envReport(await input.env()), envModel: input.envModel ?? null }), delay);

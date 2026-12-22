@@ -1,4 +1,5 @@
 import { headroom, metered, usable, watchLimits } from '../core/accounts-data.js';
+import { masterHub } from '../core/master.js';
 import { NAV } from '../core/nav.js';
 import { safeDecode } from '../core/paths.js';
 import { keepFocus } from '../core/refocus.js';
@@ -53,9 +54,18 @@ export function mountSidebar(el, ctx, top, conn, account) {
     h('span', { 'data-part': 'new-session-label' }, t('nav.new')),
   );
   const tabs = h('div', { class: 'ez-glass', 'data-part': 'tabs' }, list);
+  // the master's microphone stays on while you move through the app: every screen says so
+  const hub = masterHub(ctx.client);
+  const listening = h('a', { href: '#/master', 'data-part': 'master-on', hidden: true }, icon('mic'), t('master.live'));
+  const showListening = () => {
+    listening.hidden = hub.mic() === 'off';
+  };
+  const offHub = hub.subscribe((what) => what === 'mic' && showListening());
+  showListening();
   const end = h(
     'div',
     { class: 'ez-glass', 'data-part': 'topbar-end' },
+    listening,
     conn,
     account,
     h(
@@ -329,6 +339,7 @@ export function mountSidebar(el, ctx, top, conn, account) {
     window.removeEventListener('ez:route', onRoute);
     narrow.removeEventListener('change', place);
     unsubscribe();
+    offHub();
     closeUpdate?.();
     limits.dispose();
     resized.disconnect();

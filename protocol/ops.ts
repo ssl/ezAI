@@ -17,6 +17,9 @@ import type {
   HelloResult,
   ImageData,
   LocalModel,
+  MasterEntry,
+  MasterSettings,
+  MasterStatus,
   McpServer,
   McpServerInfo,
   McpTestResult,
@@ -105,6 +108,15 @@ export interface OpResults {
   'files.stat': FileEntry;
   /** `size` is the number of bytes written, `mtime` the new version of the file. */
   'files.write': { size: number; mtime: string };
+
+  /** Empties the master's log. */
+  'master.clear': Empty;
+  /** Answers a master entry that waits in state `confirm`. */
+  'master.confirm': Empty;
+  /** `heard` false: the words were not meant for the master (no wake word), and nothing is kept of them. */
+  'master.say': { heard: boolean; entry?: MasterEntry };
+  'master.set': MasterSettings;
+  'master.status': MasterStatus;
 
   'memory.create': MemoryBlock;
   'memory.delete': Empty;
