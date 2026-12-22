@@ -272,6 +272,8 @@
       }
     },
     "voice": {
+      "language": "Taal",
+      "languageAuto": "Automatisch",
       "backend": "Spraak naar tekst",
       "backends": {
         "off": "Uit",

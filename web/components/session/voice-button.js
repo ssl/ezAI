@@ -1,8 +1,8 @@
 // The microphone in both composers: speech becomes text at the caret, by whichever route this environment has (core/voice.js).
 
 import { errText } from '../../core/errors.js';
-import { h, icon, t, uiLang } from '../../core/ui.js';
-import { MAX_SECONDS, recordingType, speechRecognition, transcribe, voiceRoute, watchVoice } from '../../core/voice.js';
+import { h, icon, t } from '../../core/ui.js';
+import { MAX_SECONDS, recordingType, speechLang, speechRecognition, transcribe, voiceRoute, watchVoice } from '../../core/voice.js';
 
 /** `starting`: the microphone is asked for and not recording yet. @typedef {'idle' | 'starting' | 'listening' | 'transcribing'} VoiceState */
 
@@ -33,6 +33,8 @@ export function createVoiceButton({ client, ta }) {
   let route = null;
   /** Stops what runs; with `keep` false nothing it heard reaches the field any more. @type {((keep: boolean) => void) | null} */
   let halt = null;
+  /** The language set in Settings, '' for the browser's own. */
+  let spoken = '';
 
   const el = h('button', {
     type: 'button',
@@ -123,7 +125,7 @@ export function createVoiceButton({ client, ta }) {
     if (!Recognition) return;
     const mine = () => run === runs;
     const rec = new Recognition();
-    rec.lang = uiLang() === 'nl' ? 'nl-NL' : 'en-US';
+    rec.lang = speechLang(spoken);
     rec.continuous = true;
     rec.interimResults = true;
     const write = spanAtCaret();
@@ -200,7 +202,7 @@ export function createVoiceButton({ client, ta }) {
       };
       setState('transcribing');
       try {
-        const text = await transcribe(client, new Blob(parts, { type: rec.mimeType || type }), uiLang() === 'nl' ? 'nl' : 'en');
+        const text = await transcribe(client, new Blob(parts, { type: rec.mimeType || type }));
         if (!live || !mine()) return;
         if (text.trim()) write(text);
         else notify('noSpeech');
@@ -222,6 +224,7 @@ export function createVoiceButton({ client, ta }) {
   const off = watchVoice(client, (status) => {
     if (el.isConnected) wasConnected = true;
     else if (wasConnected) return off?.();
+    spoken = status?.language ?? '';
     route = voiceRoute(status);
     if (!route && state !== 'idle') halt?.(false);
     paint();

@@ -272,6 +272,8 @@
       }
     },
     "voice": {
+      "language": "Language",
+      "languageAuto": "Automatic",
       "backend": "Speech to text",
       "backends": {
         "off": "Off",

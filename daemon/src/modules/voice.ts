@@ -33,8 +33,11 @@ interface VoiceConfig {
   model: VoiceModelName;
   profileId: string | null;
   apiModel: string;
+  /** Two letters, or '' to let the recogniser tell. */
+  language: string;
 }
-const DEFAULT_CONFIG: VoiceConfig = { backend: null, model: 'base', profileId: null, apiModel: '' };
+const DEFAULT_CONFIG: VoiceConfig = { backend: null, model: 'base', profileId: null, apiModel: '', language: '' };
+const LANGUAGE = /^([a-z]{2})?$/;
 
 interface Pending {
   id: string;
@@ -78,6 +81,7 @@ export const voiceModule: Module = {
       if (MODEL_NAMES.includes(stored.model as VoiceModelName)) c.model = stored.model as VoiceModelName;
       if (typeof stored.profileId === 'string') c.profileId = stored.profileId;
       if (typeof stored.apiModel === 'string' && stored.apiModel.length <= 100) c.apiModel = stored.apiModel;
+      if (typeof stored.language === 'string' && LANGUAGE.test(stored.language)) c.language = stored.language;
       return c;
     };
     const writeConfig = (c: VoiceConfig) =>
@@ -124,6 +128,7 @@ export const voiceModule: Module = {
         ready,
         local: { whisper, ffmpeg, model: c.model, models, error: downloadError },
         api: { profileId: p ? p.id : null, model: c.apiModel, defaultModel: defaultApiModel(p?.preset) },
+        language: c.language,
       };
     };
     const changed = () => {
@@ -141,9 +146,12 @@ export const voiceModule: Module = {
         model: S.optStr({ enum: MODEL_NAMES }),
         profileId: { anyOf: [S.str({ minLength: 1, maxLength: 200 }), { type: 'null' }], optional: true },
         apiModel: S.optStr({ maxLength: 100 }),
+        language: S.optStr({ maxLength: 2 }),
       }),
       audit: (p: Partial<VoiceConfig>) => `voice ${p.backend ?? ''}${p.profileId ? ` ${p.profileId}` : ''}`.trim(),
       handler: (p: Partial<VoiceConfig>) => {
+        if (p.language !== undefined && !LANGUAGE.test(p.language))
+          throw new ProtoErr('bad_request', 'language must be two letters or empty');
         if (p.profileId && !apiProfile(p.profileId))
           throw new ProtoErr('bad_request', `${p.profileId} is not an API account on the OpenAI protocol`);
         const next = { ...readConfig(), ...p };
@@ -253,7 +261,8 @@ export const voiceModule: Module = {
       const c = readConfig();
       const sub = AUDIO_TYPE.exec(p.mediaType)?.[1] ?? '';
       const ext = EXTENSIONS[sub] ?? 'webm';
-      if (c.backend === 'local') return runLocal(audio, ext, p.language, c.model);
+      const language = p.language ?? (c.language || null);
+      if (c.backend === 'local') return runLocal(audio, ext, language, c.model);
       const profile = apiProfile(c.profileId);
       if (c.backend !== 'api' || !profile) throw new ProtoErr('unavailable', 'speech to text is not set up');
       const target = await app.service('profiles').apiTarget(profile.id);
@@ -262,7 +271,7 @@ export const voiceModule: Module = {
         mediaType: p.mediaType,
         fileName: `audio.${ext}`,
         model: c.apiModel || defaultApiModel(profile.preset),
-        language: p.language,
+        language,
       });
     };
 

@@ -29,8 +29,18 @@ export function voiceRoute(status) {
   return canRecord() && status?.ready ? 'record' : null;
 }
 
-/** Only a recording needs the daemon's speech to text. */
-const needsStatus = () => !window.ezaiDesktop && !speechRecognition() && canRecord();
+/** The languages Settings offers; '' leaves it to the browser or to Whisper. */
+export const VOICE_LANGUAGES = ['', 'nl', 'en', 'de', 'fr', 'es'];
+const REGIONS = /** @type {Record<string, string>} */ ({ nl: 'nl-NL', en: 'en-US', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' });
+
+/**
+ * What the browser's recogniser listens for.
+ * @param {string} language two letters, or '' for the browser's own language
+ */
+export const speechLang = (language) => REGIONS[language] ?? (language || navigator.language || 'en-US');
+
+/** The desktop app dictates with the system's own language and needs nothing from the daemon. */
+const needsStatus = () => !window.ezaiDesktop && (!!speechRecognition() || canRecord());
 
 /** @type {WeakMap<Client, { status: VoiceStatus | null, subs: Set<(s: VoiceStatus | null) => void> }>} */
 const watched = new WeakMap();
@@ -85,7 +95,7 @@ export function recordingType() {
  * Sends a recording in chunks and resolves with its text.
  * @param {Client} client
  * @param {Blob} audio
- * @param {string} language two letters
+ * @param {string} [language] two letters; without it the daemon's setting applies
  */
 export async function transcribe(client, audio, language) {
   /** @type {string | undefined} */

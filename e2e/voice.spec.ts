@@ -136,13 +136,17 @@ test.describe('browser speech recognition', () => {
     await expect(mic(page)).toHaveAttribute('data-state', 'idle');
   });
 
-  test('Dutch: the recognizer listens in the language of the app', async ({ page }) => {
-    await daemonRequest('settings.update', { language: 'nl' });
-    await page.reload();
-    await page.goto('/#/new');
-    await mic(page).click();
-    expect((await recognizer(page).get())?.lang).toBe('nl-NL');
-    await expect(mic(page)).toHaveAccessibleName('Dicteren stoppen');
+  test('the recognizer listens in the language chosen for speech, whatever the language of the app', async ({ page }) => {
+    await daemonRequest('voice.set', { language: 'nl' });
+    try {
+      await page.reload();
+      await page.goto('/#/new');
+      await mic(page).click();
+      expect((await recognizer(page).get())?.lang).toBe('nl-NL');
+      await expect(mic(page)).toHaveAccessibleName('Stop dictation');
+    } finally {
+      await daemonRequest('voice.set', { language: '' });
+    }
   });
 
   test('Escape stops, and so does sending: what is heard after the send stays out of the field', async ({ page }) => {

@@ -899,6 +899,8 @@ export interface VoiceStatus {
     /** What the account's preset transcribes with: `whisper-large-v3-turbo` for Groq, `whisper-1` for the others. */
     defaultModel: string;
   };
+  /** What is spoken, as two letters; '' lets the recogniser tell. */
+  language: string;
 }
 /** `voice.transcribe`: the audio so far; `text` once the last chunk is in and the audio was transcribed. */
 export interface VoiceTranscript {

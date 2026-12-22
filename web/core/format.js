@@ -106,3 +106,9 @@ export const fmtMemory = (n) => `${fmtNumber(Math.round(n / 1024 ** 3))} GB`;
  * @returns {string}
  */
 export const fmtTokens = (n) => (n >= 1024 * 1024 ? `${fmtNumber(n / 1024 / 1024)}M` : `${fmtNumber(Math.round(n / 1024))}K`);
+
+/** A language in its own words, as a speaker looks for it: 'nl' is "Nederlands". @param {string} code two letters */
+export function fmtLanguage(code) {
+  const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}

@@ -3,10 +3,11 @@
 
 import { copyButton } from '../core/copy.js';
 import { errText } from '../core/errors.js';
-import { fmtBytes } from '../core/format.js';
+import { fmtBytes, fmtLanguage } from '../core/format.js';
 import { pageError } from '../core/page.js';
 import { selectField } from '../core/select.js';
 import { h, t } from '../core/ui.js';
+import { VOICE_LANGUAGES } from '../core/voice.js';
 
 /**
  * @param {object} o
@@ -45,6 +46,14 @@ export function voiceSettings({ client, profiles, row }) {
       const first = apiAccounts()[0];
       set({ backend: next, ...(next === 'api' && !last?.api.profileId && first ? { profileId: first.id } : {}) });
     },
+  });
+
+  const language = selectField({
+    id: 'set-voice-language',
+    'data-part': 'voice-language',
+    options: VOICE_LANGUAGES.map((v) => ({ value: v, label: v ? fmtLanguage(v) : t('settings.voice.languageAuto') })),
+    value: '',
+    onchange: () => set({ language: language.value }),
   });
 
   // this computer
@@ -107,6 +116,7 @@ export function voiceSettings({ client, profiles, row }) {
     if (!alive) return;
     last = s;
     backend.value = s.backend ?? 'off';
+    language.value = s.language;
     state.textContent = t(`settings.voice.state.${s.ready ? 'ready' : s.backend ? 'notReady' : 'off'}`);
     state.setAttribute('data-ready', String(s.ready));
 
@@ -171,7 +181,15 @@ export function voiceSettings({ client, profiles, row }) {
 
   return {
     state,
-    body: [row(t('settings.voice.backend'), 'set-voice-backend', backend), modelRow, toolsRow, accountRow, apiModelRow, err],
+    body: [
+      row(t('settings.voice.language'), 'set-voice-language', language),
+      row(t('settings.voice.backend'), 'set-voice-backend', backend),
+      modelRow,
+      toolsRow,
+      accountRow,
+      apiModelRow,
+      err,
+    ],
     stop() {
       alive = false;
       off();

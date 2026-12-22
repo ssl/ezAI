@@ -166,6 +166,22 @@ test('local: without a language whisper detects it; silence is empty text', asyn
   assert.equal(whisper?.args[whisper.args.indexOf('-l') + 1], 'auto');
 });
 
+test('local: the language set for speech applies when the recording names none', async () => {
+  await c.request('voice.set', { language: 'nl' });
+  try {
+    assert.equal((await c.request('voice.status')).language, 'nl');
+    const before = calls().length;
+    await transcribe(Buffer.from('hello there'));
+    const whisper = calls()
+      .slice(before)
+      .find((x) => x.bin === 'whisper');
+    assert.equal(whisper?.args[whisper.args.indexOf('-l') + 1], 'nl');
+    assert.equal(await codeOf(c.request('voice.set', { language: 'NL' })), 'bad_request');
+  } finally {
+    await c.request('voice.set', { language: '' });
+  }
+});
+
 test('local: audio ffmpeg cannot read is bad_request, a whisper failure unavailable, and neither leaves a file', async () => {
   assert.equal(await codeOf(transcribe(Buffer.from('[bad]'))), 'bad_request');
   assert.equal(await codeOf(transcribe(Buffer.from('[fail]'))), 'unavailable');
