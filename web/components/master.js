@@ -225,7 +225,8 @@ export function masterView(_params, outlet, ctx) {
 
   // console
   const micBtn = h('button', { type: 'button', 'data-part': 'master-mic', onclick: () => hub.toggleMic() }, icon('mic'));
-  const micState = h('p', { 'data-part': 'master-mic-state', role: 'status' });
+  /** Read out, not shown: the field says what the microphone does. */
+  const micState = h('p', { class: 'ez-sr', 'data-part': 'master-mic-state', role: 'status' });
   const levels = h(
     'div',
     { 'data-part': 'master-level', 'aria-hidden': 'true' },
@@ -238,7 +239,6 @@ export function masterView(_params, outlet, ctx) {
   /** What became of a sentence that is no line of the log: not for the master, or it could not be sent. */
   const reply = h('p', { 'data-part': 'master-reply', role: 'status' });
   const input = h('input', {
-    class: 'ez-input',
     'data-part': 'master-input',
     type: 'text',
     autocomplete: 'off',
@@ -256,6 +256,7 @@ export function masterView(_params, outlet, ctx) {
         const text = input.value.trim();
         if (!text) return;
         input.value = '';
+        fillState();
         formError.textContent = '';
         hub.say(text).catch((/** @type {unknown} */ err) => {
           formError.textContent = errText(err);
@@ -266,9 +267,6 @@ export function masterView(_params, outlet, ctx) {
     h(
       'button',
       {
-        class: 'ez-btn',
-        'data-variant': 'ghost',
-        'data-size': 'icon',
         type: 'submit',
         'data-part': 'master-send',
         'aria-label': t('master.send'),
@@ -277,6 +275,10 @@ export function masterView(_params, outlet, ctx) {
       icon('arrowUp'),
     ),
   );
+  /** The send button is there only while there is something to send; the level of the microphone takes its place. */
+  const fillState = () => form.setAttribute('data-empty', String(!input.value.trim()));
+  input.addEventListener('input', fillState);
+  fillState();
   const account = h('p', { class: 'ez-faint', 'data-part': 'master-account' });
   const log = h('ol', { 'data-part': 'master-log' });
   const clearBtn = h(
@@ -308,6 +310,8 @@ export function masterView(_params, outlet, ctx) {
     micState.textContent = !can && state === 'off' ? t('master.mic.none') : t(`master.mic.state.${state}`);
     micState.dataset.state = state;
     levels.hidden = state === 'off';
+    // the field itself says what the microphone does
+    input.placeholder = state === 'off' || state === 'starting' ? t('master.input') : t(`master.mic.state.${state}`);
   }
   function drawLevel() {
     heard.push(hub.level());
@@ -539,13 +543,7 @@ export function masterView(_params, outlet, ctx) {
         { 'data-part': 'master-console' },
         h('div', { 'data-part': 'master-bar' }, account, clearBtn, settingsBtn),
         thread,
-        h(
-          'div',
-          { 'data-part': 'master-dock' },
-          h('div', { 'data-part': 'master-hearing' }, micState, levels),
-          h('div', { 'data-part': 'master-head' }, micBtn, form),
-          formError,
-        ),
+        h('div', { 'data-part': 'master-dock' }, micState, h('div', { 'data-part': 'master-head' }, micBtn, form, levels), formError),
       ),
     ),
   );
