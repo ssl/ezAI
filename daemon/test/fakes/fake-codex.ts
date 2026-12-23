@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation, [responses] posts a request with the side browser as a namespace tool to <base_url>/responses (the `-c model_providers.ezai.base_url` it was started with, else config.toml's) and reports whether that was the override and the output it got back.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -66,6 +66,28 @@ function providerReport(): Record<string, unknown> {
   out.model = startModel;
   return out;
 }
+/** Like Codex with MCP tools: one request to the provider's /responses that offers the side browser as a namespace. */
+async function responsesCall(): Promise<{ override: boolean; output: unknown }> {
+  const at = process.argv.findIndex((a, i) => process.argv[i - 1] === '-c' && a.startsWith('model_providers.ezai.base_url='));
+  const base = at >= 0 ? JSON.parse((process.argv[at] ?? '').slice('model_providers.ezai.base_url='.length)) : providerReport().base_url;
+  const tool = { type: 'function', name: 'navigate', description: 'Open a URL', parameters: { type: 'object', properties: {} } };
+  const res = await fetch(`${base}/responses`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.EZAI_API_KEY ?? ''}` },
+    body: JSON.stringify({
+      model: startModel,
+      tools: [{ type: 'namespace', name: 'mcp__browser', description: 'Side browser', tools: [tool] }],
+      input: [
+        { type: 'message', role: 'user', content: 'open it' },
+        { type: 'function_call', call_id: 'call_0', name: 'navigate', namespace: 'mcp__browser', arguments: '{}' },
+        { type: 'function_call_output', call_id: 'call_0', output: 'ok' },
+      ],
+    }),
+  });
+  const body = (await res.json()) as { output?: unknown };
+  return { override: at >= 0, output: body.output ?? null };
+}
+
 const limits = {
   primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1_900_000_000 },
   secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1_900_500_000 },
@@ -92,6 +114,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
   if (text.includes('[compactconfig]')) reply = JSON.stringify(threadConfig);
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
+  if (text.includes('[responses]')) reply = JSON.stringify(await responsesCall());
   if (text.includes('[mcpconfig]')) {
     const file = join(home, 'config.toml');
     const env = Object.fromEntries(

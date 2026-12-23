@@ -15,6 +15,7 @@ useFakeEngines({ chat: true });
 const KEY_ANT = 'sk-ant-api03-ANTANTANTANTANT';
 const KEY_ROUTER = 'sk-or-v1-ROUTERROUTERROUTER';
 const KEY_OAI = 'sk-proj-OAIOAIOAIOAIOAI';
+const KEY_LLAMA = 'sk-llama-test';
 const sha = (v: string) => `sha:${createHash('sha256').update(v).digest('hex').slice(0, 12)}`;
 
 /** One fake provider for every account: it accepts any of the keys, by not checking them. */
@@ -84,6 +85,14 @@ describe('sessions on API accounts', () => {
       models: ['qwen/coder'],
     });
     await c.request('profiles.addApi', { preset: 'openai', label: 'Oai', baseUrl: `${fp.url}/v1`, key: KEY_OAI, models: ['gpt-x'] });
+    await c.request('profiles.addApi', {
+      preset: 'vllm',
+      label: 'Llama',
+      baseUrl: `${fp.url}/v1`,
+      codeProtocol: 'openai',
+      key: KEY_LLAMA,
+      models: ['qwen-x'],
+    });
     // the model facts the availability checks read
     await c.request('profiles.models', { id: 'router', refresh: true });
   });
@@ -210,6 +219,48 @@ describe('sessions on API accounts', () => {
       key: sha(KEY_OAI),
       model: 'gpt-x',
     });
+  });
+
+  test('Codex reaches a server other than OpenAI through a relay that turns namespace tools into plain functions and back', async () => {
+    const responses = () => fp.requests.filter((r) => r.path.endsWith('/responses'));
+    const before = responses().length;
+    const s = await create({ kind: 'code', profileId: 'llama', model: 'qwen-x', prompt: '[responses]' });
+    const g = await settled(s.id);
+    assert.equal(g.session.status, 'idle', JSON.stringify(g.messages.at(-1)));
+    // Codex gets the call back under the tool's own name and namespace
+    assert.deepEqual(JSON.parse(lastText(g)), {
+      override: true,
+      output: [
+        {
+          type: 'function_call',
+          call_id: 'call_1',
+          name: 'navigate',
+          namespace: 'mcp__browser',
+          arguments: '{"url":"https://example.com"}',
+        },
+      ],
+    });
+    // the server saw plain functions, the history under the same names, and Codex's key
+    const sent = must(responses()[before], 'request at the server');
+    const body = record(sent.body, 'request body');
+    assert.deepEqual(
+      (body.tools as Record<string, unknown>[]).map((t) => [t.type, t.name]),
+      [['function', 'mcp__browser__navigate']],
+    );
+    const call = (body.input as Record<string, unknown>[]).find((i) => i.type === 'function_call');
+    assert.equal(call?.name, 'mcp__browser__navigate');
+    assert.equal(call?.namespace, undefined);
+    assert.equal(sent.headers.authorization, `Bearer ${KEY_LLAMA}`);
+    assert.equal(sent.path, '/v1/responses');
+
+    // OpenAI's own API takes namespaces: no relay there
+    const o = await create({ kind: 'code', profileId: 'oai', model: 'gpt-x', prompt: '[responses]' });
+    assert.deepEqual(JSON.parse(lastText(await settled(o.id))), { override: false, output: [] });
+    const direct = record(must(responses().at(-1)).body, 'request body');
+    assert.deepEqual(
+      (direct.tools as Record<string, unknown>[]).map((t) => [t.type, t.name]),
+      [['namespace', 'mcp__browser']],
+    );
   });
 
   test('a chat compacts on /compact: a note with the summary, no reply, and the next turn goes on from the summary', async () => {

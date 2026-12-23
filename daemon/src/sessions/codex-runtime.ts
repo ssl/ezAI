@@ -1,13 +1,14 @@
 // ChatGPT sessions run in OpenAI's Codex CLI (`codex app-server`). Codex keeps its own login in CODEX_HOME.
 import type { ModelOption, PermissionMode } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
-import { writeCodexMcp } from '../lib/codex-config.ts';
+import { CODEX_PROVIDER, CODEX_RELAY_ENV, writeCodexMcp } from '../lib/codex-config.ts';
 import { errText } from '../lib/errors.ts';
 import { isRecord, num, str } from '../lib/guards.ts';
 import { RpcError, RpcPeer } from '../lib/jsonrpc.ts';
 import { PACKAGE_VERSION } from '../lib/package.ts';
 import { agentCommand, PROTOCOL_ARGS, PROVIDERS } from '../lib/providers.ts';
 import { type AgentConnection, AgentRuntime, TurnBuffer } from './agent-runtime.ts';
+import { type CodexRelay, serveCodexRelay } from './codex-relay.ts';
 import { autoCompactAt, type CompactPolicy, compactCommand, type TurnInput, type TurnSink } from './runtime.ts';
 import { editsInside } from './tool-paths.ts';
 import { primePrompt } from './transfer.ts';
@@ -182,8 +183,9 @@ export async function openCodex(
 ): Promise<RpcPeer> {
   const cmd = agentCommand('chatgpt', env.PATH);
   if (!cmd) throw new ProtoErr('unavailable', `Codex CLI is not installed (run: ${PROVIDERS.chatgpt.install})`);
+  const { [CODEX_RELAY_ENV]: _relay, ...codexEnv } = env;
   const peer = new RpcPeer(
-    { command: cmd.command, args: [...cmd.args, ...extraArgs, ...PROTOCOL_ARGS.chatgpt], env, cwd, jsonrpc: false },
+    { command: cmd.command, args: [...cmd.args, ...extraArgs, ...PROTOCOL_ARGS.chatgpt], env: codexEnv, cwd, jsonrpc: false },
     handlers,
   );
   try {
@@ -242,6 +244,8 @@ class CodexConnection implements AgentConnection {
   private items = new Map<string, CodexItem>();
   private fresh = false;
   private model: string | null = null;
+  /** Between Codex and a server that takes no namespace tools, while this Codex runs. */
+  private relay: CodexRelay | null = null;
 
   get closed(): boolean {
     return this.peer.closed;
@@ -251,16 +255,28 @@ class CodexConnection implements AgentConnection {
     const env = await input.env();
     // the user's MCP servers go into the account's config.toml before Codex reads it; their secrets only into Codex's env
     const mcpEnv = input.mcpServers && env.CODEX_HOME ? writeCodexMcp(env.CODEX_HOME, await input.mcpServers()) : {};
-    this.peer = await openCodex(
-      { ...env, ...mcpEnv },
-      {
-        notification: (method, params) => this.onNotification(method, params),
-        request: (method, params) => this.onRequest(method, params),
-        exit: (error) => this.cur?.done(error),
-      },
-      input.cwd ?? undefined,
-      codexSkillArgs(input.skillsOff),
-    );
+    // a server that takes no namespace tools: Codex talks to it through the relay, named on its command line, not in config.toml
+    const upstream = env[CODEX_RELAY_ENV];
+    if (upstream) this.relay = await serveCodexRelay(upstream);
+    const relayArgs = this.relay ? ['-c', `model_providers.${CODEX_PROVIDER}.base_url=${JSON.stringify(this.relay.url)}`] : [];
+    try {
+      this.peer = await openCodex(
+        { ...env, ...mcpEnv },
+        {
+          notification: (method, params) => this.onNotification(method, params),
+          request: (method, params) => this.onRequest(method, params),
+          exit: (error) => {
+            this.stopRelay();
+            this.cur?.done(error);
+          },
+        },
+        input.cwd ?? undefined,
+        [...codexSkillArgs(input.skillsOff), ...relayArgs],
+      );
+    } catch (e) {
+      this.stopRelay();
+      throw e;
+    }
     const policy = codexPolicy(input.permissionMode);
     const params = {
       cwd: input.cwd,
@@ -354,6 +370,12 @@ class CodexConnection implements AgentConnection {
 
   close(): void {
     this.peer?.close();
+    this.stopRelay();
+  }
+
+  private stopRelay(): void {
+    this.relay?.close();
+    this.relay = null;
   }
 
   private flush(t: Turn): void {

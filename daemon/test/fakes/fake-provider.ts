@@ -118,7 +118,12 @@ export async function startFakeProvider(init: Partial<FakeProviderState> = {}): 
     const input = Array.isArray(body.input) ? body.input.filter(isRecord) : [];
     if (state.responses === 'role' && input.some((m) => m.role === 'developer'))
       return json(res, 400, { error: { message: 'Unexpected message role.', type: 'BadRequestError', param: null, code: 400 } });
-    json(res, 200, { id: 'resp_1', object: 'response', status: 'completed', output: [] });
+    // a model offered the side browser's navigate as a plain function calls it
+    const tools = Array.isArray(body.tools) ? body.tools.filter(isRecord) : [];
+    const call = tools.some((t) => t.type === 'function' && t.name === 'mcp__browser__navigate')
+      ? [{ type: 'function_call', call_id: 'call_1', name: 'mcp__browser__navigate', arguments: '{"url":"https://example.com"}' }]
+      : [];
+    json(res, 200, { id: 'resp_1', object: 'response', status: 'completed', output: call });
   }
   const requests: FakeProviderRequest[] = [];
   const open = new Set<ServerResponse>();

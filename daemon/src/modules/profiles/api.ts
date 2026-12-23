@@ -27,7 +27,7 @@ import {
   resolveApiSettings,
 } from '../../lib/api-presets.ts';
 import { kindsOf } from '../../lib/capabilities.ts';
-import { CODEX_KEY_ENV, codexLabel, writeCodexConfig } from '../../lib/codex-config.ts';
+import { CODEX_KEY_ENV, CODEX_RELAY_ENV, codexLabel, writeCodexConfig } from '../../lib/codex-config.ts';
 import { errText } from '../../lib/errors.ts';
 import { isRecord, num, str } from '../../lib/guards.ts';
 import { assertModelServer } from '../../lib/model-server.ts';
@@ -242,6 +242,8 @@ export function createApiAccounts(app: App, profiles: Profiles): ApiAccounts {
         });
         env.CODEX_HOME = dir;
         if (key) env[CODEX_KEY_ENV] = key;
+        // only OpenAI's own API takes Codex's namespace tools (MCP servers, the side browser); other servers get plain functions
+        if (p.preset !== 'openai' && (settings.wireApi ?? 'responses') === 'responses') env[CODEX_RELAY_ENV] = settings.codeBaseUrl;
         return env;
       }
       env.CLAUDE_CONFIG_DIR = profiles.configDirFor(p.id);
