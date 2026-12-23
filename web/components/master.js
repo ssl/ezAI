@@ -3,7 +3,7 @@
 
 import { errText } from '../core/errors.js';
 import { fmtDateTime } from '../core/format.js';
-import { entrySummary, masterHub } from '../core/master.js';
+import { masterHub } from '../core/master.js';
 import { keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet } from '../core/sheet.js';
@@ -233,8 +233,9 @@ export function masterView(_params, outlet, ctx) {
   );
   /** @type {number[]} */
   const heard = Array.from({ length: LEVELS }, () => 0);
+  /** The sentence being spoken: the last line of the thread while it is said. */
   const liveText = h('p', { 'data-part': 'master-live', 'aria-live': 'polite' });
-  /** What the master made of the last line, right where you look while you talk. */
+  /** What became of a sentence that is no line of the log: not for the master, or it could not be sent. */
   const reply = h('p', { 'data-part': 'master-reply', role: 'status' });
   const input = h('input', {
     class: 'ez-input',
@@ -293,6 +294,7 @@ export function masterView(_params, outlet, ctx) {
     icon('trash'),
   );
   const logEmpty = h('p', { class: 'ez-faint', 'data-part': 'master-log-empty' }, t('master.logEmpty'));
+  const thread = h('div', { 'data-part': 'master-logbox' }, h('h2', { class: 'ez-sr' }, t('master.log')), logEmpty, log, liveText, reply);
 
   function drawMic() {
     const state = hub.mic();
@@ -316,8 +318,11 @@ export function masterView(_params, outlet, ctx) {
   }
   function drawLive() {
     const { text, heard: forMaster } = hub.live();
-    liveText.textContent = text;
-    liveText.setAttribute('data-heard', String(forMaster));
+    follow(() => {
+      liveText.textContent = text;
+      liveText.setAttribute('data-heard', String(forMaster));
+      logEmpty.hidden = hub.entries().length > 0 || !!hub.note() || !!text;
+    });
   }
   function drawSettings() {
     const a = hub.account();
@@ -332,32 +337,35 @@ export function masterView(_params, outlet, ctx) {
     account.setAttribute('data-missing', String(hub.loaded() && !a));
   }
 
-  /** @param {MasterEntry} e */
+  /** @param {MasterAction} a */
+  const actionLine = (a) =>
+    h(
+      'p',
+      { 'data-part': 'entry-action', 'data-state': a.state },
+      a.state === 'failed' ? icon('alert') : a.state === 'done' ? icon('check') : null,
+      // a plan that named no session the master knows has nothing to say but why it failed
+      a.state === 'failed' && !a.session && a.do !== 'start' ? null : h('span', {}, actionText(a)),
+      a.queued ? h('span', { class: 'ez-faint' }, t('master.queued')) : null,
+      a.state === 'failed' ? h('span', { 'data-part': 'entry-error' }, a.error ?? t('master.failed')) : null,
+      a.state === 'skipped' ? h('span', { class: 'ez-faint' }, t('master.skipped')) : null,
+      // what was approved or waits is worth reading; a message sent is what the user just said
+      a.state !== 'failed' && a.detail && (a.do === 'approve' || a.do === 'deny' || a.do === 'waits')
+        ? h('span', { class: 'ez-mono', 'data-part': 'entry-detail' }, a.detail)
+        : null,
+    );
+
+  /** One exchange: what the user said, then what the master made of it. @param {MasterEntry} e */
   function entryRow(e) {
-    const at = clock(e.at);
     const pending = e.state === 'confirm' ? e.actions.find((a) => a.state === 'pending') : null;
     return h(
       'li',
-      { 'data-part': 'master-entry', 'data-entry': e.id, 'data-state': e.state },
-      h('time', { datetime: e.at }, at),
+      { 'data-part': 'master-entry', 'data-entry': e.id, 'data-state': e.state, title: clock(e.at) },
+      e.heard ? h('p', { 'data-part': 'entry-heard' }, e.heard) : null,
       h(
         'div',
-        {},
-        e.heard ? h('p', { 'data-part': 'entry-heard' }, e.heard) : null,
-        e.actions
-          .filter((a) => a !== pending)
-          .map((a) =>
-            h(
-              'p',
-              { 'data-part': 'entry-action', 'data-state': a.state },
-              h('b', {}, actionText(a)),
-              a.queued ? h('span', { class: 'ez-faint' }, t('master.queued')) : null,
-              a.state === 'failed' ? h('span', { 'data-part': 'entry-error' }, a.error ?? t('master.failed')) : null,
-              a.state === 'skipped' ? h('span', { class: 'ez-faint' }, t('master.skipped')) : null,
-              a.state !== 'failed' && a.detail && a.do !== 'start' ? h('span', { 'data-part': 'entry-detail' }, a.detail) : null,
-            ),
-          ),
+        { 'data-part': 'entry-answer' },
         e.say ? h('p', { 'data-part': 'entry-say' }, e.say) : null,
+        e.actions.filter((a) => a !== pending).map(actionLine),
         e.state === 'working' ? h('p', { 'data-part': 'entry-working' }, h('span', { class: 'ez-spin' }), t('master.working')) : null,
         e.state === 'failed' && e.error ? h('p', { 'data-part': 'entry-error' }, e.error) : null,
         pending
@@ -386,18 +394,22 @@ export function masterView(_params, outlet, ctx) {
       ),
     );
   }
+  /** The newest line is at the bottom, by the microphone: the thread follows it unless the user scrolled up to read. */
+  const follow = (/** @type {() => void} */ draw) => {
+    const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+    draw();
+    if (atEnd) thread.scrollTop = thread.scrollHeight;
+  };
   function drawLog() {
-    const list = [...hub.entries()].reverse();
-    const last = list[0];
+    const list = hub.entries();
     const note = hub.note();
-    reply.replaceChildren(
-      ...(!note && last?.state === 'working' ? [h('span', { class: 'ez-spin' })] : []),
-      note ? note.text : last ? entrySummary(last) : '',
-    );
-    reply.setAttribute('data-state', note ? (note.tone === 'error' ? 'failed' : 'hint') : (last?.state ?? ''));
-    logEmpty.hidden = list.length > 0;
-    clearBtn.hidden = !list.length;
-    keepFocus(log, 'data-entry', () => log.replaceChildren(...list.map(entryRow)));
+    follow(() => {
+      reply.textContent = note?.text ?? '';
+      reply.setAttribute('data-state', note?.tone === 'error' ? 'failed' : 'hint');
+      logEmpty.hidden = list.length > 0 || !!note || !!hub.live().text;
+      clearBtn.hidden = !list.length;
+      keepFocus(log, 'data-entry', () => log.replaceChildren(...list.map(entryRow)));
+    });
   }
 
   function openSettings() {
@@ -525,22 +537,14 @@ export function masterView(_params, outlet, ctx) {
       h(
         'aside',
         { 'data-part': 'master-console' },
+        h('div', { 'data-part': 'master-bar' }, account, clearBtn, settingsBtn),
+        thread,
         h(
           'div',
           { 'data-part': 'master-dock' },
-          h('div', { 'data-part': 'master-head' }, micBtn, h('div', { 'data-part': 'master-hearing' }, micState, levels), settingsBtn),
-          liveText,
-          reply,
-          form,
+          h('div', { 'data-part': 'master-hearing' }, micState, levels),
+          h('div', { 'data-part': 'master-head' }, micBtn, form),
           formError,
-          account,
-        ),
-        h(
-          'div',
-          { 'data-part': 'master-logbox' },
-          h('div', { 'data-part': 'master-loghead' }, h('h2', {}, t('master.log')), clearBtn),
-          logEmpty,
-          log,
         ),
       ),
     ),

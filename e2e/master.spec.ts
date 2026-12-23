@@ -100,12 +100,10 @@ test('a typed line: the master does it, and the log says what it heard and did',
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
   await expect(page.locator('[data-part="master-account"]')).toHaveText('Personal, haiku');
   await tell(page, plan([{ do: 'send', session: await handle(s.id), message: 'run the tests' }], 'Told zaax.'));
-  const entry = entries(page).first();
+  const entry = entries(page).last();
   await expect(entry).toHaveAttribute('data-state', 'done');
-  await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Sent to zaaxrun the tests');
+  await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Sent to zaax');
   await expect(entry.locator('[data-part="entry-say"]')).toHaveText('Told zaax.');
-  // the same answer stands by the microphone, where you look while you talk
-  await expect(page.locator('[data-part="master-reply"]')).toHaveText('Told zaax.');
   await expect(page.locator('[data-part="master-input"]')).toHaveValue('');
 
   // "open" shows the session to the device that asked
@@ -136,11 +134,10 @@ test('the master answers every line, out loud too, and tells what the session an
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
   // a plan without words of its own is still answered: with what was done
   await tell(page, plan([{ do: 'send', session: await handle(s.id), message: 'how far are you' }]));
-  const told = entries(page).first();
+  const told = entries(page).last();
   await expect(told.locator('[data-part="entry-action"]')).toHaveText('Report on zaax');
   await expect(told.locator('[data-part="entry-say"]')).toContainText('had the session "zaax" told: how far are you');
   await expect(told.locator('[data-part="entry-heard"]')).toHaveCount(0);
-  await expect(page.locator('[data-part="master-reply"]')).toContainText('had the session "zaax" told');
   const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
   expect(said[0]).toBe('Sent to zaax');
   expect(said[1]).toContain('had the session "zaax" told: how far are you');
@@ -152,7 +149,7 @@ test('a risky approval is asked first: Yes approves, No leaves the session waiti
   await page.goto('/#/master');
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'wait');
   await tell(page, plan([{ do: 'approve', session: await handle(s.id) }]));
-  const entry = entries(page).first();
+  const entry = entries(page).last();
   await expect(entry).toHaveAttribute('data-state', 'confirm');
   await expect(entry.locator('[data-part="entry-ask"] p')).toHaveText('Approve Bash git push origin main in pusher?');
   await entry.locator('[data-part="entry-no"]').click();
@@ -161,8 +158,8 @@ test('a risky approval is asked first: Yes approves, No leaves the session waiti
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'wait');
 
   await tell(page, plan([{ do: 'approve', session: await handle(s.id) }]));
-  await entries(page).first().locator('[data-part="entry-yes"]').click();
-  await expect(entries(page).first().locator('[data-part="entry-action"]')).toHaveText('Approved in pusherBash git push origin main');
+  await entries(page).last().locator('[data-part="entry-yes"]').click();
+  await expect(entries(page).last().locator('[data-part="entry-action"]')).toHaveText('Approved in pusherBash git push origin main');
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
 });
 
@@ -239,7 +236,7 @@ test('the microphone stays on through the app: spoken after the wake word it is 
   await expect(mic).toHaveAttribute('aria-pressed', 'true');
 
   // the second sentence starts with the wake word
-  const entry = entries(page).first();
+  const entry = entries(page).last();
   await expect(entry.locator('[data-part="entry-action"]')).toHaveText('Stopped scan', { timeout: 15_000 });
   await expect(entry.locator('[data-part="entry-say"]')).toHaveText('Stopped.');
   await expect(lane(page, s.id)).toHaveAttribute('data-status', 'done');
@@ -260,8 +257,9 @@ test('without a wake word every sentence goes to the master, and one it finds no
   await expect(reply).toHaveText('No command heard in that');
   await expect(reply).toHaveAttribute('data-state', 'hint');
   await expect(entries(page)).toHaveCount(0);
-  await expect(reply).toHaveText('Stopped.', { timeout: 15_000 });
-  await expect(entries(page).first().locator('[data-part="entry-action"]')).toHaveText('Stopped scan');
+  await expect(entries(page).last().locator('[data-part="entry-say"]')).toHaveText('Stopped.', { timeout: 15_000 });
+  await expect(entries(page).last().locator('[data-part="entry-action"]')).toHaveText('Stopped scan');
+  await expect(reply).toHaveText('');
   await page.locator('[data-part="master-mic"]').click();
 });
 

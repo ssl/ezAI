@@ -58,7 +58,8 @@ export function mountSidebar(el, ctx, top, conn, account) {
   const hub = masterHub(ctx.client);
   const listening = h('a', { href: '#/master', 'data-part': 'master-on', hidden: true }, icon('mic'), t('master.live'));
   const showListening = () => {
-    listening.hidden = hub.mic() === 'off';
+    // the Master screen shows its microphone itself
+    listening.hidden = hub.mic() === 'off' || currentPath() === '/master';
   };
   const offHub = hub.subscribe((what) => what === 'mic' && showListening());
   showListening();
@@ -331,6 +332,7 @@ export function mountSidebar(el, ctx, top, conn, account) {
     moved = false;
     renderList();
     renderNav();
+    showListening();
     reveal();
     requestAnimationFrame(reveal);
   };

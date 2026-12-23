@@ -52,7 +52,7 @@ export function entrySummary(e) {
     .join('. ');
 }
 
-/** How long a finished sentence stays on screen. */
+/** How long a sentence that was not for the master stays on screen. */
 const HEARD_MS = 2000;
 const MAX_ENTRIES = 200;
 
@@ -262,7 +262,9 @@ function createHub(client) {
       .then((heard) => {
         if (!heard) setNote({ text: t('master.note.wake', { word: settings?.wakeWord ?? 'master' }), tone: 'hint' });
         if (live.text !== text) return;
-        showLive(text, heard);
+        // a sentence the master took is a line of the log from here on
+        if (heard) return showLive('', true);
+        showLive(text, false);
         fading = setTimeout(() => showLive('', true), HEARD_MS);
       })
       .catch((/** @type {unknown} */ e) => {
