@@ -142,12 +142,25 @@ test('chatgpt: Daybreak follows the account, a session can switch it, and a turn
     await c.request('sessions.update', { id: s.id, daybreak: true });
     assert.deepEqual(await daybreak(s.id), { experimental: true, program: 'daybreakBlue' });
 
+    // a new session can ask for it from its first turn, over the account's off
+    const n = await c.request('sessions.create', { kind: 'code', profileId: p.id, prompt: '[daybreak]', daybreak: true });
+    assert.equal(n.daybreak, true);
+    await done(td, n.id);
+    assert.deepEqual(JSON.parse(must(textOf((await c.request('sessions.get', { id: n.id })).messages).at(-1))), {
+      experimental: true,
+      program: 'daybreakBlue',
+    });
+
     // only ChatGPT has Daybreak
     const goo = await signedIn(c, 'google', 'Goo');
     await assert.rejects(c.request('profiles.update', { id: goo.id, daybreak: true }), /only for ChatGPT/);
     const g = await c.request('sessions.create', { kind: 'code', profileId: goo.id, prompt: 'hello' });
     await done(td, g.id);
     await assert.rejects(c.request('sessions.update', { id: g.id, daybreak: true }), /only for sessions on a ChatGPT account/);
+    await assert.rejects(
+      c.request('sessions.create', { kind: 'code', profileId: goo.id, prompt: 'hello', daybreak: true }),
+      /only for sessions on a ChatGPT account/,
+    );
   } finally {
     c.close();
     await td.stop();

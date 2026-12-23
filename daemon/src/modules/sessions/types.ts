@@ -25,6 +25,8 @@ export interface CreateParams {
   parentId?: string | null;
   effort?: Effort;
   browser?: boolean;
+  /** Daybreak for this session over the account's default; ChatGPT accounts only. */
+  daybreak?: boolean;
 }
 
 export interface MessageWindow {

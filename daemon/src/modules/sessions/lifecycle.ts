@@ -201,6 +201,8 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
   refuseOversize(p.prompt, p.images);
   refuseDuringUpdate(ctx);
   const profile = profiles.get(p.profileId);
+  if (p.daybreak !== undefined && profile.type !== 'chatgpt')
+    throw new ProtoErr('bad_request', 'daybreak is only for sessions on a ChatGPT account');
   const model = modelFor(profiles, p.profileId, p.kind, p.model);
   const av = await requireKind(profiles, p.profileId, p.kind, model);
   if (p.images?.length && !av.images) throw imagesRefused(profile, p.kind, model);
@@ -226,6 +228,7 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
     // code sessions have the browser unless asked otherwise; the UI only shows or hides its panel
     browser: p.kind === 'code' && p.browser !== false,
     context: null,
+    ...(p.daybreak !== undefined ? { daybreak: p.daybreak } : {}),
   };
   const { parts: files } = ctx.uploads.move(row.id, staged);
   store.insert(row);

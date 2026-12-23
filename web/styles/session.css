@@ -111,7 +111,8 @@
 [data-part="context-meter"][data-level="high"] [data-part="context-bar"] {
   background: var(--ez-danger);
 }
-[data-part="browser-toggle"][aria-pressed="true"] {
+[data-part="browser-toggle"][aria-pressed="true"],
+[data-part="ns-daybreak"][aria-pressed="true"] {
   color: var(--ez-text);
   background: var(--ez-glass-lens);
   box-shadow: var(--ez-lens-shadow);

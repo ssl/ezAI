@@ -108,6 +108,8 @@
       "bypass": "Bypass"
     },
     "effortShort": "Effort",
+    "daybreak": "Daybreak",
+    "daybreakHint": "Daybreak for this session: OpenAI's program for security work. It starts as the account's setting says.",
     "kind": "Session type",
     "kinds": {
       "chat": "Chat",

@@ -145,6 +145,39 @@ export function newSessionView(_params, outlet, ctx) {
     if (k && patch.profileId != null) last.kinds = { ...last.kinds, [patch.profileId]: k };
     saveLast(store, patch);
   };
+  /** Daybreak for this session: null follows the account until the pill is switched. @type {boolean | null} */
+  let daybreakPick = null;
+  let daybreakFor = '';
+  /** A ChatGPT code session on a model that offers Daybreak (an unknown model counts as offering it). */
+  const daybreakOffered = () => {
+    if (kind !== 'code' || profile()?.type !== 'chatgpt') return false;
+    const m = modelOption();
+    return m ? !!m.daybreak : true;
+  };
+  const daybreakOn = () => daybreakPick ?? !!profile()?.daybreak;
+  const daybreakBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ez-pill',
+      'data-part': 'ns-daybreak',
+      title: t('newSession.daybreakHint'),
+      onclick: () => {
+        daybreakPick = !daybreakOn();
+        paintDaybreak();
+      },
+    },
+    h('span', {}, t('newSession.daybreak')),
+  );
+  function paintDaybreak() {
+    // another account starts again from its own default
+    if (daybreakFor !== profileId) {
+      daybreakFor = profileId;
+      daybreakPick = null;
+    }
+    daybreakBtn.hidden = !daybreakOffered();
+    daybreakBtn.setAttribute('aria-pressed', String(daybreakOn()));
+  }
   modeSel.addEventListener('change', () => remember({ mode: /** @type {PermissionMode} */ (modeSel.value) }));
   effortSel.addEventListener('change', () => remember({ effort: /** @type {Effort} */ (effortSel.value) }));
   const prompt = h('textarea', {
@@ -241,6 +274,7 @@ export function newSessionView(_params, outlet, ctx) {
     cwdBtn.hidden = kind === 'chat';
     modeSel.hidden = kind === 'chat';
     effortSel.hidden = kind === 'chat' || !hasEffort(p);
+    paintDaybreak();
     extras?.repaint();
     loadCommands();
     syncSubmit();
@@ -354,6 +388,7 @@ export function newSessionView(_params, outlet, ctx) {
         ...(files.length ? { attachments: files.map((a) => String(a.id)) } : {}),
         ...(modelValue ? { model: modelValue } : {}),
         ...(kind === 'code' ? { permissionMode, ...(hasEffort(p) ? { effort } : {}), ...(dir ? { cwd: dir } : {}) } : {}),
+        ...(daybreakOffered() && daybreakOn() !== !!p.daybreak ? { daybreak: daybreakOn() } : {}),
       });
       await saveLast(store, {
         profileId: p.id,
@@ -386,7 +421,7 @@ export function newSessionView(_params, outlet, ctx) {
       'div',
       { 'data-part': 'composer-row' },
       attachBtn,
-      h('div', { 'data-part': 'composer-pills' }, modelSel, modeSel, effortSel),
+      h('div', { 'data-part': 'composer-pills' }, modelSel, modeSel, effortSel, daybreakBtn),
       h('div', { 'data-part': 'composer-end' }, cwdBtn, voice.el, submit),
     ),
   );
@@ -457,6 +492,7 @@ export function newSessionView(_params, outlet, ctx) {
   let signature = profilesKey();
   unsub = state.subscribe(() => {
     if (!outlet.isConnected) return;
+    paintDaybreak();
     const sig = profilesKey();
     if (sig !== signature) {
       signature = sig;

@@ -108,6 +108,8 @@
       "bypass": "Bypass"
     },
     "effortShort": "Inspanning",
+    "daybreak": "Daybreak",
+    "daybreakHint": "Daybreak voor deze sessie: het programma van OpenAI voor beveiligingswerk. Het staat eerst zoals het account zegt.",
     "kind": "Soort sessie",
     "kinds": {
       "chat": "Chat",

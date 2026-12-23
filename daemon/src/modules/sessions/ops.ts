@@ -67,6 +67,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       background: S.optBool(),
       effort: S.optStr({ enum: EFFORTS }),
       browser: S.optBool(),
+      daybreak: S.optBool(),
     }),
     audit: (p: CreateParams) => `create ${p.kind} session on ${p.profileId}`,
     handler: (p: CreateParams) => createSession(ctx, { ...p, parentId: null }),
