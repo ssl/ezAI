@@ -41,10 +41,20 @@ export function createSessionData(profiles, prompts = () => []) {
   const compacts = () => !!session && profileOf(session.profileId)?.type !== 'google';
   // Ollama does not tell the size of its window, so a chat there only compacts when asked
   const autoCompacts = () => compacts() && profileOf(session?.profileId)?.type !== 'ollama';
+  /**
+   * Daybreak of a ChatGPT session: null on other accounts; else whether the session's model offers it. A model the list does not
+   * name (Codex's default) counts as offering it: the daemon asks for Daybreak only on a model that does.
+   */
+  const daybreak = () => {
+    if (!session || profileOf(session.profileId)?.type !== 'chatgpt') return null;
+    const model = models.find((m) => m.id === session?.model);
+    return { offered: model ? !!model.daybreak : true };
+  };
   const ownWindows = () => limits.find((l) => l.profileId === session?.profileId)?.windows;
 
   return {
     autoCompacts,
+    daybreak,
     get session() {
       return session;
     },

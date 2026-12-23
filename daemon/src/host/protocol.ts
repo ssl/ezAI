@@ -325,6 +325,7 @@ const isModelOption = obj<ModelOption>({
   description: opt(isString),
   contextWindow: opt(isNumber),
   tools: opt(isBoolean),
+  daybreak: opt(isBoolean),
   kinds: opt(obj<Record<SessionKind, KindAvailability>>({ code: isKindAvailability, chat: isKindAvailability })),
 });
 const isUsage = obj<UsageData>({
@@ -372,6 +373,7 @@ const isTurnInput = obj<WireTurnInput>({
   configDir: isString,
   history: list(isSessionMessage),
   compact: opt(obj<CompactPolicy>({ auto: isBoolean, percent: isNumber, window: opt(isNumber), used: opt(isNumber) })),
+  daybreak: opt(isBoolean),
 });
 
 const isHostEvent = variants<'t', HostEvent>('t', {

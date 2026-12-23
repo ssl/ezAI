@@ -161,6 +161,7 @@ export function sessionView(params, outlet, ctx) {
     },
     autoCompactDefault: () => state.get().settings?.autoCompact ?? true,
     computerAllowed: () => state.get().computer?.enabled === true,
+    daybreakDefault: () => !!state.get().profiles.find((p) => p.id === data.session?.profileId)?.daybreak,
   });
   /** A message taken back from a toast while this view was open, or before it opened. */
   const takeBack = () => {

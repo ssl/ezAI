@@ -26,6 +26,7 @@ export interface ProfileConfig {
   models?: string[]; // added by hand
   images?: boolean; // the user's word on images, over the model list
   thinking?: boolean; // false: chat asks for no thinking
+  daybreak?: boolean; // chatgpt: sessions ask for Daybreak unless they say otherwise
 }
 
 export interface Config {
@@ -134,6 +135,7 @@ const CONFIG_SCHEMA: Schema = S.obj(
           models: strings,
           images: S.optBool(),
           thinking: S.optBool(),
+          daybreak: S.optBool(),
         },
         true,
       ),

@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation, [daybreak] whether initialize asked for the experimental API and the cyberAccessProgram of turn/start (gpt-test offers Daybreak, gpt-test-mini does not; the thread's model is gpt-test when none is named).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +26,8 @@ interface Incoming {
     input?: { text?: string }[];
     approvalPolicy?: string;
     sandboxPolicy?: { type?: string };
+    capabilities?: { experimentalApi?: boolean };
+    cyberAccessProgram?: string;
   };
   result?: ApprovalAnswer;
 }
@@ -51,6 +53,8 @@ let policy: unknown = null;
 let startModel: string | null = null;
 let instructions: string | null = null;
 let threadConfig: unknown = null;
+let experimental = false;
+let program: string | null = null;
 
 /** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
 function providerReport(): Record<string, unknown> {
@@ -91,6 +95,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
   if (text.includes('[compactconfig]')) reply = JSON.stringify(threadConfig);
+  if (text.includes('[daybreak]')) reply = JSON.stringify({ experimental, program });
   if (text.includes('[provider]')) reply = JSON.stringify(providerReport());
   if (text.includes('[mcpconfig]')) {
     const file = join(home, 'config.toml');
@@ -206,24 +211,31 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const p = m.params ?? {};
   switch (m.method) {
     case 'initialize':
+      experimental = p.capabilities?.experimentalApi === true;
       reply({ userAgent: 'fake-codex' });
       break;
     case 'thread/start':
       startModel = p.model ?? null;
       instructions = p.developerInstructions ?? null;
       threadConfig = p.config ?? null;
-      reply({ thread: { id: `thr_${process.pid}_${++threads}` } });
+      reply({ thread: { id: `thr_${process.pid}_${++threads}` }, model: startModel ?? 'gpt-test' });
       break;
     case 'thread/resume':
       resumed = p;
       instructions = p.developerInstructions ?? null;
       threadConfig = p.config ?? null;
-      reply({ thread: { id: p.threadId } });
+      reply({ thread: { id: p.threadId }, model: p.model ?? 'gpt-test' });
       break;
     case 'turn/start': {
       const turnId = `turn_${++turns}`;
       const text = p.input?.[0]?.text ?? '';
       interrupted = false;
+      // like Codex: an experimental field without the experimental API is an invalid request
+      if (p.cyberAccessProgram !== undefined && !experimental) {
+        send({ id: m.id, error: { code: -32600, message: 'turn/start.cyberAccessProgram requires experimentalApi capability' } });
+        break;
+      }
+      program = p.cyberAccessProgram ?? null;
       policy = { approvalPolicy: p.approvalPolicy, sandboxPolicy: p.sandboxPolicy?.type };
       const start = () => {
         reply({ turn: { id: turnId, status: 'inProgress' } });
@@ -278,8 +290,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     case 'model/list':
       reply({
         data: [
-          { id: 'gpt-test', model: 'gpt-test', displayName: 'GPT Test' },
-          { id: 'gpt-test-mini', model: 'gpt-test-mini', displayName: 'GPT Test mini' },
+          {
+            id: 'gpt-test',
+            model: 'gpt-test',
+            displayName: 'GPT Test',
+            availableAccessPrograms: { cyber: ['standard', 'daybreakBlue'], daybreakAvailability: 'available' },
+          },
+          {
+            id: 'gpt-test-mini',
+            model: 'gpt-test-mini',
+            displayName: 'GPT Test mini',
+            availableAccessPrograms: { cyber: ['standard'], daybreakAvailability: 'unavailableForModel' },
+          },
         ],
         nextCursor: null,
       });

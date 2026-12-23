@@ -108,6 +108,8 @@
       "bypass": "Bypass"
     },
     "effortShort": "Inspanning",
+    "daybreak": "Daybreak",
+    "daybreakHint": "Daybreak voor deze sessie: het programma van OpenAI voor beveiligingswerk. Het staat eerst zoals het account zegt.",
     "kind": "Soort sessie",
     "kinds": {
       "chat": "Chat",
@@ -218,7 +220,10 @@
       "mcp": "MCP-servers",
       "mcpLoading": "MCP-status laden…",
       "mcpNone": "Geen MCP-servers geconfigureerd.",
-      "mcpError": "MCP-status niet beschikbaar: {error}"
+      "mcpError": "MCP-status niet beschikbaar: {error}",
+      "daybreak": "Daybreak",
+      "daybreakOn": "Daybreak vragen in nieuwe sessies",
+      "daybreakHint": "Het programma van OpenAI voor securitywerk. Alleen op de modellen waarvoor je account het mag gebruiken; via het ⋯-menu van een sessie zet je het voor die sessie apart aan of uit."
     },
     "device": "Dit apparaat",
     "logoutTitle": "Uitloggen op dit apparaat?",
@@ -346,6 +351,9 @@
       "interrupt": "Onderbreken",
       "autoCompactOn": "Automatisch compacteren aanzetten",
       "autoCompactOff": "Automatisch compacteren uitzetten",
+      "daybreakOn": "Daybreak aanzetten",
+      "daybreakOff": "Daybreak uitzetten",
+      "daybreakNotOffered": "Daybreak: niet voor dit model",
       "rename": "Hernoemen",
       "transfer": "Overzetten naar profiel…",
       "handover": "Handover naar profiel…",

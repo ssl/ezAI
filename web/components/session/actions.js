@@ -19,6 +19,7 @@ import { exportChat } from './export.js';
  * @property {(res: UndoResult) => void} onUndone
  * @property {() => boolean} autoCompactDefault the setting autoCompact, which a session follows until it is switched here
  * @property {() => boolean} computerAllowed computer use is supported here and on in Settings
+ * @property {() => boolean} daybreakDefault the account's Daybreak, which a ChatGPT session follows until it is switched here
  */
 
 /** @param {SessionActionsOptions} options */
@@ -37,6 +38,7 @@ export function createSessionActions({
   onUndone,
   autoCompactDefault,
   computerAllowed,
+  daybreakDefault,
 }) {
   /**
    * Takes the conversation back to before the user message `messageId` (or the turn of another message); asks first when that
@@ -87,6 +89,15 @@ export function createSessionActions({
   const autoCompactOn = () => data.session?.autoCompact ?? autoCompactDefault();
   const toggleAutoCompact = () => update({ autoCompact: !autoCompactOn() });
   const toggleComputer = () => update({ computer: !data.session?.computer });
+  const daybreakOn = () => data.session?.daybreak ?? daybreakDefault();
+  const toggleDaybreak = () => update({ daybreak: !daybreakOn() });
+  /** @returns {import('../../core/dialogs.js').MenuItem | null} */
+  const daybreakItem = () => {
+    const d = data.daybreak();
+    if (!d) return null;
+    if (!d.offered) return { label: t('session.actions.daybreakNotOffered'), disabled: true };
+    return { label: t(daybreakOn() ? 'session.actions.daybreakOff' : 'session.actions.daybreakOn'), onSelect: toggleDaybreak };
+  };
   async function remove() {
     const sure = await confirmDialog({
       title: t('session.actions.delete'),
@@ -170,6 +181,7 @@ export function createSessionActions({
         data.isClaude() && data.session?.kind === 'code' && computerAllowed()
           ? { label: t(data.session.computer ? 'computer.turnOff' : 'computer.turnOn'), onSelect: toggleComputer }
           : null,
+        daybreakItem(),
         { label: t('session.actions.export'), onSelect: exportMarkdown },
         { label: t('session.actions.transfer'), onSelect: () => startSwitch('transfer') },
         { label: t('session.actions.handover'), onSelect: () => startSwitch('handover') },

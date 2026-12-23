@@ -108,6 +108,8 @@
       "bypass": "Bypass"
     },
     "effortShort": "Effort",
+    "daybreak": "Daybreak",
+    "daybreakHint": "Daybreak for this session: OpenAI's program for security work. It starts as the account's setting says.",
     "kind": "Session type",
     "kinds": {
       "chat": "Chat",
@@ -218,7 +220,10 @@
       "mcp": "MCP servers",
       "mcpLoading": "Loading MCP status…",
       "mcpNone": "No MCP servers configured.",
-      "mcpError": "MCP status unavailable: {error}"
+      "mcpError": "MCP status unavailable: {error}",
+      "daybreak": "Daybreak",
+      "daybreakOn": "Ask for Daybreak in new sessions",
+      "daybreakHint": "OpenAI's program for security work. Only on the models your account may use it with; a session's ⋯ menu switches it for that session only."
     },
     "device": "This device",
     "logoutTitle": "Sign out on this device?",
@@ -346,6 +351,9 @@
       "interrupt": "Interrupt",
       "autoCompactOn": "Turn on auto-compact",
       "autoCompactOff": "Turn off auto-compact",
+      "daybreakOn": "Turn on Daybreak",
+      "daybreakOff": "Turn off Daybreak",
+      "daybreakNotOffered": "Daybreak: not for this model",
       "rename": "Rename",
       "transfer": "Transfer to profile…",
       "handover": "Handover to profile…",
