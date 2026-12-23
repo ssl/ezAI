@@ -51,7 +51,8 @@
     "start": "Started {session}",
     "report": "Report on {session}",
     "open": "Opened {session}",
-    "waits": "{session} waits for you"
+    "waits": "{session} waits for you",
+    "says": "{session}"
   },
   "settings": {
     "open": "Master settings",
@@ -67,6 +68,7 @@
     "pause": "Pause that ends a sentence",
     "speak": "Speak the answers",
     "report": "Tell what sessions answer",
+    "feed": "Show what sessions say",
     "confirm": "Ask before approving",
     "confirms": {
       "risky": "Risky actions",

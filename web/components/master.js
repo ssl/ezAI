@@ -360,6 +360,18 @@ export function masterView(_params, outlet, ctx) {
 
   /** One exchange: what the user said, then what the master made of it. @param {MasterEntry} e */
   function entryRow(e) {
+    const said = e.actions[0]?.do === 'says' ? e.actions[0] : null;
+    if (said)
+      return h(
+        'li',
+        { 'data-part': 'master-entry', 'data-entry': e.id, 'data-state': e.state, 'data-feed': 'true', title: clock(e.at) },
+        h(
+          'p',
+          { 'data-part': 'entry-feed' },
+          h('a', { href: `#/s/${encodeURIComponent(said.sid ?? '')}` }, said.session ?? ''),
+          h('span', {}, e.say),
+        ),
+      );
     const pending = e.state === 'confirm' ? e.actions.find((a) => a.state === 'pending') : null;
     return h(
       'li',
@@ -511,6 +523,10 @@ export function masterView(_params, outlet, ctx) {
         field(
           t('master.settings.report'),
           toggle('master-set-report', 'master-set-report', s.report, (on) => set({ report: on })),
+        ),
+        field(
+          t('master.settings.feed'),
+          toggle('master-set-feed', 'master-set-feed', s.feed, (on) => set({ feed: on })),
         ),
         field(t('master.settings.confirm'), confirm),
         err,

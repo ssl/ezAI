@@ -46,6 +46,7 @@ test.afterEach(async () => {
     pauseMs: 800,
     speak: true,
     report: true,
+    feed: false,
     confirm: 'risky',
     profileId: null,
   });
@@ -141,6 +142,20 @@ test('the master answers every line, out loud too, and tells what the session an
   const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
   expect(said[0]).toBe('Sent to zaax');
   expect(said[1]).toContain('had the session "zaax" told: how far are you');
+});
+
+test('with the feed on, what a session says comes by in the thread as a short line that opens the session', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/master');
+  await page.locator('[data-part="master-settings"]').click();
+  await page.locator('[data-part="sheet"] [data-part="master-set-feed"]').click();
+  await page.locator('[data-part="sheet-close"]').click();
+  const s = await make('talker', 'step one is done, on to the next. And more words after that.');
+  const line = page.locator('[data-part="master-entry"][data-feed]').last();
+  await expect(line.locator('[data-part="entry-feed"] span')).toHaveText('Echo: step one is done, on to the next.');
+  await expect(line.locator('a')).toHaveText('talker');
+  await line.locator('a').click();
+  await expect(page).toHaveURL(new RegExp(`#/s/${s.id}$`));
 });
 
 test('a risky approval is asked first: Yes approves, No leaves the session waiting', async ({ page }) => {

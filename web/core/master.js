@@ -234,7 +234,8 @@ function createHub(client) {
     if (e.state !== 'done' && e.state !== 'failed') return;
     if (spoken.has(e.id)) return;
     spoken.add(e.id);
-    if (e.actions.length || e.say || e.error) speak(entrySummary(e));
+    // the feed is for reading: a session's every word out loud would never stop
+    if ((e.actions.length || e.say || e.error) && !e.actions.some((a) => a.do === 'says')) speak(entrySummary(e));
     const open = mine.has(e.id) ? e.actions.find((a) => a.do === 'open' && a.sid) : null;
     if (open?.sid) navigate(`/s/${encodeURIComponent(open.sid)}`);
   }

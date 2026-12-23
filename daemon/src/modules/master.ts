@@ -4,6 +4,7 @@
 import { readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type {
+  EventPayloads,
   MasterAction,
   MasterConfirm,
   MasterEntry,
@@ -24,6 +25,7 @@ import { oneOffDeadline } from '../sessions/runtime.ts';
 import { createOverview } from './master/overview.ts';
 import {
   addressed,
+  gist,
   oneLine,
   PLAN_LIMITS,
   type Plan,
@@ -55,6 +57,8 @@ export const MASTER_LIMITS = {
   warmIdleMs: 10 * 60_000,
   /** The end of a session the model reads for a report. */
   reportChars: 6000,
+  /** With the feed on, one session gets a line at most this often. */
+  feedMs: 2000,
 } as const;
 
 const CONFIRMS: readonly MasterConfirm[] = ['risky', 'always', 'never'];
@@ -67,6 +71,7 @@ const DEFAULT_SETTINGS: MasterSettings = {
   pauseMs: 800,
   speak: true,
   report: true,
+  feed: false,
   confirm: 'risky',
 };
 const AUTO_ORDER: readonly ProfileType[] = ['claude', 'api', 'chatgpt', 'google', 'ollama'];
@@ -118,6 +123,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     if (typeof stored.pauseMs === 'number' && stored.pauseMs >= PAUSE.min && stored.pauseMs <= PAUSE.max) s.pauseMs = stored.pauseMs;
     if (typeof stored.speak === 'boolean') s.speak = stored.speak;
     if (typeof stored.report === 'boolean') s.report = stored.report;
+    if (typeof stored.feed === 'boolean') s.feed = stored.feed;
     if (CONFIRMS.includes(stored.confirm as MasterConfirm)) s.confirm = stored.confirm as MasterConfirm;
     return s;
   };
@@ -310,6 +316,8 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     }
     if (s.status === 'running') return;
     watched.delete(s.id);
+    // with the feed on, what the session said has come by already
+    if (readSettings().feed) return;
     const entry = own({ do: 'report', sid: s.id, session: s.title, state: 'done' }, 'working');
     open.add(entry.id);
     publish(entry);
@@ -329,8 +337,43 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       })
       .catch((e: unknown) => app.log.warn('what a session answered could not be told', { session: s.id, error: errText(e) }));
   };
+  // the feed: what every session says, as it says it, one short line each
+  const feeds = new Map<string, { timer: NodeJS.Timeout; next: string | null }>();
+  const feed = (sid: string, text: string) => {
+    const title = sessions.list().find((x) => x.id === sid && !x.archived)?.title;
+    if (title === undefined || stopped) return;
+    const held = feeds.get(sid);
+    // a session that talks fast gets a line at most every other second: the newest one
+    if (held) {
+      held.next = text;
+      return;
+    }
+    const entry = own({ do: 'says', sid, session: title, state: 'done' });
+    entry.say = text;
+    try {
+      publish(entry);
+    } catch (e) {
+      app.log.warn('could not tell what a session said', { session: sid, error: errText(e) });
+    }
+    const timer = setTimeout(() => {
+      const next = feeds.get(sid)?.next;
+      feeds.delete(sid);
+      if (next) feed(sid, next);
+    }, MASTER_LIMITS.feedMs);
+    timer.unref();
+    feeds.set(sid, { timer, next: null });
+  };
+  app.onStop(() => {
+    for (const f of feeds.values()) clearTimeout(f.timer);
+    feeds.clear();
+  });
   app.tap((ev, data) => {
     if (ev === 'session.deleted') watched.delete((data as { id: string }).id);
+    if (ev !== 'session.message' || !readSettings().feed) return;
+    const { sid, message } = data as EventPayloads['session.message'];
+    if (message.role !== 'assistant') return;
+    const said = gist(message.parts.map((p) => (p.type === 'text' && !p.parentToolUseId ? p.text : '')).join(' '));
+    if (said) feed(sid, said);
   });
 
   /** Messages for a session that is at work, sent in order when its turn ends. */
@@ -461,7 +504,10 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
             sessions: prompt,
             folders: folders(),
             accounts: profiles.list().map((p) => ({ id: p.id, label: p.label })),
-            recent: entries(PLAN_LIMITS.recent + 1).filter((e) => e.id !== entry.id),
+            // what the user said and what came of it: the lines the master adds itself hold what sessions wrote
+            recent: entries(MASTER_LIMITS.entries)
+              .filter((e) => e.id !== entry.id && e.heard)
+              .slice(-PLAN_LIMITS.recent),
             heard: entry.heard,
             sure,
             ...(again ? { again } : {}),
@@ -513,6 +559,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       pauseMs: S.optInt({ minimum: PAUSE.min, maximum: PAUSE.max }),
       speak: S.optBool(),
       report: S.optBool(),
+      feed: S.optBool(),
       confirm: S.optStr({ enum: CONFIRMS }),
     }),
     audit: (p: Partial<MasterSettings>) => `master settings: ${Object.keys(p).join(', ')}`,

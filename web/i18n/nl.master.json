@@ -51,7 +51,8 @@
     "start": "Nieuwe sessie {session}",
     "report": "Verslag van {session}",
     "open": "Geopend: {session}",
-    "waits": "{session} wacht op jou"
+    "waits": "{session} wacht op jou",
+    "says": "{session}"
   },
   "settings": {
     "open": "Instellingen van Master",
@@ -67,6 +68,7 @@
     "pause": "Pauze die een zin afsluit",
     "speak": "Antwoorden uitspreken",
     "report": "Antwoorden van sessies terugmelden",
+    "feed": "Laat zien wat sessies zeggen",
     "confirm": "Vragen voor goedkeuren",
     "confirms": {
       "risky": "Riskante acties",

@@ -954,10 +954,12 @@ export interface MasterSettings {
   speak: boolean;
   /** After the master sent a session something, it tells what the session answered once its turn ends, and when it waits for approval. */
   report: boolean;
+  /** Every session's words come by in the master's log as they are said, cut down to a line. */
+  feed: boolean;
   confirm: MasterConfirm;
 }
-/** `waits`: not something the master did, but what it tells of its own accord: a session it sent to waits for an answer. */
-export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open' | 'waits';
+/** `waits` and `says` are not something the master did, but what it tells of its own accord: a session it sent to waits for an answer, or a session said something (`feed`). */
+export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open' | 'waits' | 'says';
 /** One thing the master did, or tried. */
 export interface MasterAction {
   do: MasterActionKind;

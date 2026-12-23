@@ -357,6 +357,34 @@
   overflow-wrap: break-word;
   min-width: 0;
 }
+[data-part="master-entry"][data-feed] + [data-part="master-entry"][data-feed] {
+  margin-top: -8px;
+}
+[data-part="entry-feed"] {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--ez-fs-xs);
+  color: var(--ez-text-faint);
+}
+[data-part="entry-feed"] a {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ez-text-muted);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--ez-radius-xs);
+}
+[data-part="entry-feed"] a:hover {
+  text-decoration: underline;
+}
+[data-part="entry-feed"] span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
 [data-part="entry-heard"] {
   color: var(--ez-text-faint);
 }
