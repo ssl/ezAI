@@ -38,6 +38,7 @@ export function entrySummary(e) {
   const pending = e.state === 'confirm' ? e.actions.find((a) => a.state === 'pending') : null;
   if (pending) return t('master.ask', { detail: pending.detail ?? '', session: pending.session ?? '' });
   if (e.state === 'working') return t('master.working');
+  if (e.unclear) return t('master.unclear');
   if (e.say) return e.say;
   if (e.state === 'failed' && e.error) return e.error;
   return e.actions

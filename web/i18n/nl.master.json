@@ -39,8 +39,9 @@
   "no": "Nee",
   "note": {
     "wake": "Zeg eerst \"{word}\"",
-    "nothing": "Daar hoorde ik geen opdracht in"
+    "nothing": "Niet opgevat als iets voor de master"
   },
+  "unclear": "Niet begrepen. Zeg het anders.",
   "noAccount": "Geen account voor de master",
   "actions": {
     "send": "Opdracht naar {session}",

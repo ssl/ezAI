@@ -984,6 +984,8 @@ export interface MasterEntry {
   actions: MasterAction[];
   /** The master's answer, in the user's language; '' when it had nothing to say. */
   say: string;
+  /** The line was meant for the master (typed, or spoken with its name) and it found nothing to do or say, also when asked again. */
+  unclear?: boolean;
   error?: string;
 }
 export interface MasterStatus {

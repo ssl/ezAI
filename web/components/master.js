@@ -371,6 +371,7 @@ export function masterView(_params, outlet, ctx) {
         e.say ? h('p', { 'data-part': 'entry-say' }, e.say) : null,
         e.actions.filter((a) => a !== pending).map(actionLine),
         e.state === 'working' ? h('p', { 'data-part': 'entry-working' }, h('span', { class: 'ez-spin' }), t('master.working')) : null,
+        e.unclear ? h('p', { 'data-part': 'entry-error' }, t('master.unclear')) : null,
         e.state === 'failed' && e.error ? h('p', { 'data-part': 'entry-error' }, e.error) : null,
         pending
           ? h(

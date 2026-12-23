@@ -42,7 +42,7 @@ import type { SessionsService } from './sessions.ts';
 export const MASTER_LIMITS = {
   text: 2000,
   /** What the master is told a minute, spoken or typed. */
-  perMinute: 30,
+  perMinute: 60,
   /** The entries `master.status` answers with, and the entries kept. */
   entries: 100,
   kept: 500,
@@ -439,7 +439,8 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     return a;
   }
 
-  async function run(entry: MasterEntry, client: Client): Promise<void> {
+  /** `sure`: the line is for the master beyond doubt (typed, or spoken with its name), so it must come to something. */
+  async function run(entry: MasterEntry, client: Client, sure: boolean): Promise<void> {
     try {
       const cwds = new Map(sessions.list().map((s) => [s.id, s.cwd]));
       const byHandle = handles(overview.list());
@@ -454,23 +455,31 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
         waiting: s.approvals.map((p) => oneLine(`${p.tool} ${p.detail}`, 100)).join('; '),
         workers: s.workers.filter((w) => !w.endedAt).length,
       }));
-      const reply = await think(
-        plannerPrompt({
-          sessions: prompt,
-          folders: folders(),
-          accounts: profiles.list().map((p) => ({ id: p.id, label: p.label })),
-          recent: entries(PLAN_LIMITS.recent + 1).filter((e) => e.id !== entry.id),
-          heard: entry.heard,
-        }),
-      );
-      const plan: Plan | null = parsePlan(reply);
+      const ask = (again: boolean) =>
+        think(
+          plannerPrompt({
+            sessions: prompt,
+            folders: folders(),
+            accounts: profiles.list().map((p) => ({ id: p.id, label: p.label })),
+            recent: entries(PLAN_LIMITS.recent + 1).filter((e) => e.id !== entry.id),
+            heard: entry.heard,
+            sure,
+            ...(again ? { again } : {}),
+          }),
+        );
+      let plan: Plan | null = parsePlan(await ask(false));
       if (!plan) throw new ProtoErr('internal', 'the master gave no plan');
+      // a line that is surely for the master and came to nothing is asked once more, then told as not understood
+      if (sure && !plan.actions.length && !plan.say) {
+        plan = parsePlan(await ask(true)) ?? plan;
+        if (!plan.actions.length && !plan.say) entry.unclear = true;
+      }
       entry.say = plan.say;
       for (const pa of plan.actions) {
         await act(pa, pa.session ? byHandle.get(pa.session) : undefined, entry, client);
         if (entry.actions.length < plan.actions.length) publish(entry);
       }
-      entry.state = entry.actions.length && entry.actions.every((a) => a.state === 'failed') ? 'failed' : 'done';
+      entry.state = entry.unclear || (entry.actions.length && entry.actions.every((a) => a.state === 'failed')) ? 'failed' : 'done';
     } catch (e) {
       entry.state = 'failed';
       entry.error = oneLine(errText(e), 300);
@@ -533,6 +542,8 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       const settings = readSettings();
       const following = Date.now() - spokenAt < settings.followSec * 1000 || asking.size > 0 || open.size > 0;
       const text = p.voice ? addressed(p.text, settings, following) : p.text.trim();
+      // typed, or spoken with the master's name: beyond doubt for it
+      const sure = !p.voice || addressed(p.text, { wake: true, wakeWord: settings.wakeWord }, false) !== null;
       if (text === null) return { heard: false };
       follow();
       // the wake word alone: the master listens for what comes next
@@ -550,7 +561,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       publish(entry);
       // one line at a time; a line that cannot be told to its clients must not hold up the next
       chain = chain
-        .then(() => run(entry, client))
+        .then(() => run(entry, client, sure))
         .catch((e: unknown) => app.log.warn('a line for the master could not be finished', { error: errText(e) }));
       return { heard: true, entry };
     },

@@ -219,7 +219,7 @@ Master ([protocol](protocol.md), section 4.16) shows every session on one screen
 * **Approvals.** With `confirm` at `risky` (the default) the master asks before it approves a tool whose line shows something that deletes, pushes, publishes, pays or acts on the computer; with `always` before every approval; `never` switches the question off. The question shows the tool and its line, and is answered by the user: a click, or a short spoken or typed yes or no, which the daemon itself reads, not the model. No answer in 30 seconds is a no.
 * **What is meant for it.** With the wake word on, spoken text counts only after the wake word, or for a while after the master was last spoken to. Text that does not count is dropped by the daemon and stored nowhere; the same goes for a line the model found not meant for it. With the wake word off (the default) every spoken sentence goes to the master's account.
 * **The log** keeps what was said to the master, what it did and what it answered, in `master_log` in the database (the newest 500 lines); `master.clear` empties it. Audio is never stored: the microphone goes through live dictation or the browser's recogniser (see [Voice](#voice)) and only text reaches the master. Every action the master carried out is written to the audit log as `master: <action> session <id>`, never with the message.
-* **Limits**: 30 lines a minute, one plan at a time, a minute per answer, 8 actions per plan.
+* **Limits**: 60 lines a minute, one plan at a time, a minute per answer, 8 actions per plan.
 * **Reading out.** The web app can say the master's answers with the browser's speech synthesis; while it speaks, what the microphone hears is dropped, so it does not answer itself.
 
 ## Audit log

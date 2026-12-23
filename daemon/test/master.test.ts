@@ -267,9 +267,20 @@ test('a plan that names a session that is not there fails, as does an answer wit
 
 test('words that turn out not to be meant for the master leave nothing in the log', async () => {
   const before = (await c.request('master.status')).entries.length;
-  const e = await tell(plan([]));
+  const e = await tell(plan([]), true);
   assert.deepEqual([e.state, e.actions, e.say], ['done', [], '']);
   assert.equal((await c.request('master.status')).entries.length, before);
+});
+
+test('a line that is surely for the master is never dropped: typed or spoken with its name, nothing is asked again and then told as not understood', async () => {
+  const typed = await tell(plan([]));
+  assert.deepEqual([typed.state, typed.unclear, typed.actions, typed.say], ['failed', true, [], '']);
+  assert.equal((await c.request('master.status')).entries.at(-1)?.id, typed.id, 'it stays in the log');
+  const named = await tell(`Master, ${plan([])}`, true);
+  assert.equal(named.unclear, true);
+  // the same words spoken in the room may be for someone else
+  const room = await tell(plan([]), true);
+  assert.deepEqual([room.state, room.unclear], ['done', undefined]);
 });
 
 test('spoken words count after the wake word, and for a while after the master was spoken to', async () => {
@@ -384,7 +395,8 @@ test('a Claude account keeps one process for the plans, and a report never enter
 
 test('no more lines a minute than the limit', async () => {
   let code = 'ok';
-  for (let i = 0; i <= MASTER_LIMITS.perMinute && code === 'ok'; i++) code = await codeOf(c.request('master.say', { text: plan([]) }));
+  for (let i = 0; i <= MASTER_LIMITS.perMinute && code === 'ok'; i++)
+    code = await codeOf(c.request('master.say', { text: plan([]), voice: true }));
   assert.equal(code, 'conflict');
 });
 
@@ -467,7 +479,9 @@ test('the prompt lists the sessions by handle and ends with what the user said',
     accounts: [{ id: 'a', label: 'Work' }],
     recent: [],
     heard: 'keur dat goed',
+    sure: true,
   });
+  assert.match(p, /typed to you or spoken with your name/);
   assert.match(p, /- s1 "zaax": waiting_approval, Work, fable, \/p\/zaax; waits for approval of Bash git push; 2 workers/);
   assert.ok(p.endsWith('The user said:\nkeur dat goed'));
 });

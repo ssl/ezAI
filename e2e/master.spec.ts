@@ -254,7 +254,7 @@ test('without a wake word every sentence goes to the master, and one it finds no
   await page.goto('/#/master');
   await page.locator('[data-part="master-mic"]').click();
   const reply = page.locator('[data-part="master-reply"]');
-  await expect(reply).toHaveText('No command heard in that');
+  await expect(reply).toHaveText('Not taken as something for the master');
   await expect(reply).toHaveAttribute('data-state', 'hint');
   await expect(entries(page)).toHaveCount(0);
   await expect(entries(page).last().locator('[data-part="entry-say"]')).toHaveText('Stopped.', { timeout: 15_000 });
