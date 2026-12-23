@@ -1,5 +1,5 @@
 // Stand-in for `codex app-server` (EZAI_CODEX_BIN), speaking the subset ezAI uses.
-// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation.
+// Prompt markers: [tool] asks to run a command ([decision] answers with the decision it got), [edit] asks to change a file in its folder ([edit:outside] outside it, [edit:git] its .git/config), [limit] hits the usage limit ([limit:<code>] another one; with [slow] after 600 ms), [resumed] reports the thread/resume parameters, [policy] the approval and sandbox policy of turn/start, [slow] streams slowly, [long] takes two seconds per chunk unless interrupted, [slowstart] streams a first chunk and answers turn/start late, [provider] reports the custom model provider of CODEX_HOME/config.toml, the model of thread/start and a hash of EZAI_API_KEY, [instructions] the developer instructions of the last thread/start or thread/resume (null when none), [compactconfig] the `config` of the last thread/start or thread/resume (null when none), [skills] the folders in CODEX_HOME/skills and the skills.config override it was started with, [mcpconfig] the text of CODEX_HOME/config.toml and the EZAI_MCP_SECRET_* variables (hashed), [mcptool] asks to approve a call of the tool `echo` of the first MCP server in config.toml, as an elicitation, [steerable] streams a first part and waits (at most 5 s) for messages brought in with turn/steer, which it answers with.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,6 +51,9 @@ let policy: unknown = null;
 let startModel: string | null = null;
 let instructions: string | null = null;
 let threadConfig: unknown = null;
+/** The turn that runs now, and the messages turn/steer brought into it. */
+let activeTurn: string | null = null;
+let steered: string[] = [];
 
 /** The `key = "value"` lines of config.toml that name the model provider; a value is a JSON string. */
 function providerReport(): Record<string, unknown> {
@@ -87,6 +90,13 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
     return;
   }
   let reply = `Codex: ${text}`;
+  if (text.includes('[steerable]')) {
+    // streams a first part, then waits (at most 5 s) for a message brought in with turn/steer
+    notify('item/agentMessage/delta', { threadId, turnId, itemId: `msg-${turnId}-a`, delta: 'Working' });
+    notify('item/completed', { threadId, turnId, item: { type: 'agentMessage', id: `msg-${turnId}-a`, text: 'Working' } });
+    for (let i = 0; i < 50 && !steered.length; i++) await sleep(100);
+    reply = `Steered: ${steered.join(' | ') || 'nothing'}`;
+  }
   if (text.includes('[resumed]')) reply = JSON.stringify(resumed);
   if (text.includes('[policy]')) reply = JSON.stringify(policy);
   if (text.includes('[instructions]')) reply = `Instructions: ${instructions}`;
@@ -189,6 +199,7 @@ async function runTurn(threadId: string | undefined, turnId: string, text: strin
     reasoningOutputTokens: 0,
   };
   notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total: last, last, modelContextWindow: 200_000 } });
+  activeTurn = null;
   notify('turn/completed', { threadId, turn: { id: turnId, status: interrupted ? 'interrupted' : 'completed' } });
 }
 
@@ -224,6 +235,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       const turnId = `turn_${++turns}`;
       const text = p.input?.[0]?.text ?? '';
       interrupted = false;
+      activeTurn = turnId;
+      steered = [];
       policy = { approvalPolicy: p.approvalPolicy, sandboxPolicy: p.sandboxPolicy?.type };
       const start = () => {
         reply({ turn: { id: turnId, status: 'inProgress' } });
@@ -244,6 +257,16 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       notify('item/started', { threadId: p.threadId, turnId, item });
       notify('item/completed', { threadId: p.threadId, turnId, item });
       notify('turn/completed', { threadId: p.threadId, turn: { id: turnId, status: 'completed' } });
+      break;
+    }
+    case 'turn/steer': {
+      const t = (p as { expectedTurnId?: string }).expectedTurnId;
+      if (!activeTurn || t !== activeTurn) {
+        send({ id: m.id, error: { code: -32600, message: `no active turn ${t}` } });
+        break;
+      }
+      steered.push(p.input?.[0]?.text ?? '');
+      reply({ turnId: activeTurn });
       break;
     }
     case 'turn/interrupt':

@@ -101,6 +101,35 @@ test('chatgpt: allowing for the session is kept by ezAI, Codex gets a one-off an
   }
 });
 
+test('chatgpt: a message sent during the turn steers it, below what Codex said so far; Google keeps it for after the turn', async () => {
+  const td = await startTestDaemon();
+  const c = await connect(td);
+  try {
+    const p = await signedIn(c, 'chatgpt', 'My Codex');
+    const started = c.waitEvent('session.delta', (e) => e.text === 'Working');
+    const s = await c.request('sessions.create', { kind: 'code', profileId: p.id, prompt: '[steerable]' });
+    await started;
+    await c.request('sessions.send', { id: s.id, prompt: 'why curl?' });
+    await done(td, s.id);
+    const messages = (await c.request('sessions.get', { id: s.id })).messages;
+    assert.equal(textOf(messages).at(-1), 'Steered: why curl?');
+    const order = messages.map((m) => `${m.role}:${m.parts.map((x) => (x.type === 'text' ? partText(x) : x.type)).join('')}`);
+    assert.deepEqual(order, ['user:[steerable]', 'assistant:Working', 'user:why curl?', 'assistant:Steered: why curl?']);
+    // between turns a message starts a new one, as before
+    await c.request('sessions.send', { id: s.id, prompt: 'hi' });
+    await done(td, s.id);
+    assert.equal(textOf((await c.request('sessions.get', { id: s.id })).messages).at(-1), 'Codex: hi');
+
+    const g = await signedIn(c, 'google', 'My Google');
+    const running = await c.request('sessions.create', { kind: 'code', profileId: g.id, prompt: '[slow] hi' });
+    await assert.rejects(c.request('sessions.send', { id: running.id, prompt: 'now' }), /already running/);
+    await done(td, running.id);
+  } finally {
+    c.close();
+    await td.stop();
+  }
+});
+
 test('a conversation moves from Claude to ChatGPT and on to Google with its history', async () => {
   const td = await startTestDaemon((cfg) => {
     cfg.profiles.push({ id: 'cl', label: 'Claude', type: 'claude', color: 1, secretRef: 'keychain:ezai/cl' });
