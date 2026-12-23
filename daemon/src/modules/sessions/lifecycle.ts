@@ -125,6 +125,11 @@ function startTurn(
       const skillsKey = skills?.keyFor(cur.profileId);
       const skillsOff = skills?.offFor(cur.profileId) ?? [];
       fork = cur.sdkSessionId && keepsProcess ? store.fork(id) : null;
+      // Codex gets the browser's pictures only when the model takes them; Claude Code decides that itself
+      const browserImages =
+        cur.browser && browser && engineOf(profile) === 'codex'
+          ? (await profiles.availability(cur.profileId, cur.kind, cur.model)).images
+          : undefined;
       const input: TurnInput = {
         sid: id,
         kind: cur.kind,
@@ -153,7 +158,13 @@ function startTurn(
         compact: compactPolicy(ctx, cur),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),
-        ...(cur.browser && browser ? { browserServer: () => browser.mcpServer(id) } : {}),
+        ...(cur.browser && browser
+          ? {
+              browserServer: () => browser.mcpServer(id),
+              browserTool: (name: string, args: unknown) => browser.callTool(id, name, args),
+              ...(browserImages !== undefined ? { browserImages } : {}),
+            }
+          : {}),
         ...(computer ? { computer: true, computerTool: (name, args) => computer.callTool(id, name, args) } : {}),
         ...(autoAllowTools.length ? { autoAllowTools } : {}),
       };

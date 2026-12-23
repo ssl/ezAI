@@ -134,3 +134,22 @@ export function writeCodexMcp(dir: string, servers: McpLaunch[]): Record<string,
   if (next !== now) writeAtomic(file, next, 0o600);
   return env;
 }
+
+/** The variable in Codex's environment that holds the Authorization header of the side browser's server. */
+export const CODEX_BROWSER_AUTH = 'EZAI_BROWSER_AUTH';
+
+/**
+ * The side browser as an MCP server of one thread (`config` of thread/start and thread/resume), not in config.toml: that file
+ * belongs to the account, and each session has a browser of its own. Every call goes to ezAI's approval, as for the servers
+ * above; a page can take a while to load, so a call may run two minutes.
+ */
+export function codexBrowserConfig(url: string): Record<string, unknown> {
+  return {
+    'mcp_servers.browser': {
+      url,
+      env_http_headers: { Authorization: CODEX_BROWSER_AUTH },
+      default_tools_approval_mode: 'prompt',
+      tool_timeout_sec: 120,
+    },
+  };
+}

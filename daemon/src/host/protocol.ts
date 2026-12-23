@@ -35,7 +35,7 @@ import type {
 export const HOST_PROTO = 1;
 
 /** A turn's input without the members that are functions, which the host builds itself. */
-export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers' | 'computerTool'>;
+export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'browserTool' | 'mcpServers' | 'computerTool'>;
 
 export interface WireError {
   code?: ErrorCode;
@@ -364,6 +364,7 @@ const isTurnInput = obj<WireTurnInput>({
   effort: among(EFFORTS),
   browser: isBoolean,
   computer: opt(isBoolean),
+  browserImages: opt(isBoolean),
   autoAllowTools: opt(list(isString)),
   additionalDirectories: list(isString),
   attachments: opt(isString),
