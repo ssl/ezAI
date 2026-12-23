@@ -400,7 +400,12 @@ const isHostEvent = variants<'t', HostEvent>('t', {
   process: obj({ t: exactly('process'), alive: isBoolean }),
 });
 
-const isApprovalRequest = obj<ApprovalRequest>({ tool: isString, input: isAnything, suggestions: opt(list(isAnything)) });
+const isApprovalRequest = obj<ApprovalRequest>({
+  tool: isString,
+  input: isAnything,
+  suggestions: opt(list(isAnything)),
+  askRule: opt(isBoolean),
+});
 const isToolContent = variants<'type', ToolContent>('type', {
   text: obj({ type: exactly('text'), text: isString }),
   image: obj({ type: exactly('image'), data: isString, mimeType: isString }),

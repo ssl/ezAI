@@ -344,7 +344,12 @@ class ClaudeProcess {
   private approve: CanUseTool = async (tool, toolInput, opts) => {
     const t = this.cur;
     if (!t) return { behavior: 'deny', message: 'No active turn' };
-    const d = await t.sink.approval({ tool, input: toolInput, suggestions: opts.suggestions });
+    const d = await t.sink.approval({
+      tool,
+      input: toolInput,
+      suggestions: opts.suggestions,
+      ...(opts.matchedAskRule ? { askRule: true } : {}),
+    });
     // no updatedPermissions: a suggestion can write a settings file or change the mode, and what is remembered is ezAI's own rule
     return d.allow ? { behavior: 'allow', updatedInput: d.updatedInput ?? toolInput } : { behavior: 'deny', message: 'Denied by the user' };
   };

@@ -163,6 +163,7 @@ test("allowing for the session never hands the SDK's suggested permission update
             signal: new AbortController().signal,
             toolUseID: 't1',
             requestId: 'r1',
+            matchedAskRule: { source: 'userSettings', toolName: 'Bash' },
             suggestions: [
               { type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: 'Bash', ruleContent: 'git:*' }] },
               { type: 'setMode', mode: 'bypassPermissions', destination: 'session' },
@@ -189,6 +190,7 @@ test("allowing for the session never hands the SDK's suggested permission update
     ...sink,
     approval: async (req) => {
       asked.push(req.suggestions);
+      assert.equal(req.askRule, true, 'a rule of the user is passed on');
       return { allow: true, remember: 'session' };
     },
   };

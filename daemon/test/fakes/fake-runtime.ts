@@ -90,7 +90,7 @@ export async function callMcpTool(
 }
 
 /**
- * Scripted runtime: answers "Echo: <prompt>" in chunks, and a plan the master asks for with the words the user said. Prompt markers: [tool] asks approval for a Bash call, [limit]
+ * Scripted runtime: answers "Echo: <prompt>" in chunks, and a plan the master asks for with the words the user said. Prompt markers: [tool] asks approval for a Bash call, [askrule] one the user's own rules say to ask for, [limit]
  * hits the usage limit, [fablelimit] the weekly Fable limit, [slow] and [long] stream slowly, [subagent] runs a Task with subagent parts, [bg] starts a
  * background task, [fork] answers with the fork it was given, [reject-resume] has a fork refused, [env] answers with the env it was given (secrets as a sha256 prefix, see `envReport`) and `envModel`, [memory] answers with the memory it was given, [skills] with the skills in its config dir and the skills key, [mcp] with the names of the MCP servers it was given and their key, `[sessions <tool> {json}]` calls a session tool through the real MCP server (asking the approval an engine asks first) and answers with its text, [cost] reports a price with the usage, `[computer <tool> {json}]` calls a computer tool (asking the approval Claude Code asks first, unless it is allowed without) and answers with its text.
  */
@@ -364,6 +364,13 @@ export class FakeRuntime implements Runtime {
       const answers = d.updatedInput?.answers;
       sink.tool({ type: 'tool_result', toolUseId, content: d.allow ? 'ok' : 'denied', ...(d.allow ? {} : { isError: true }) });
       await this.reply(input, sink, signal, answers ? `Answers: ${JSON.stringify(answers)}` : d.allow ? 'Approved.' : 'Declined.', delay);
+      return;
+    }
+
+    if (prompt.includes('[askrule]')) {
+      const d = await sink.approval({ tool: 'Bash', input: { command: 'echo rule' }, askRule: true });
+      if (signal.aborted) return;
+      await this.reply(input, sink, signal, d.allow ? 'Used.' : 'Refused.', delay);
       return;
     }
 

@@ -105,6 +105,33 @@ test('a denied approval keeps the tool from running', async () => {
   assert.equal((await c.raw('sessions.approve', { id: s.id, aid: 'nope', allow: true })).error?.code, 'not_found');
 });
 
+test('bypass allows what the engine still asks for, also after a switch during the session; a question stays a question', async () => {
+  const s = await create({ prompt: 'run [tool]', permissionMode: 'bypass' });
+  await idle(s.id);
+  assert.equal(c.eventsOf('session.approval', (e) => e.sid === s.id).length, 0);
+  assert.match(JSON.stringify((await c.request('sessions.get', { id: s.id })).messages.at(-1)), /Done\./);
+
+  await c.request('sessions.send', { id: s.id, prompt: '[ask]' });
+  const asked = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+  assert.equal(asked.tool, 'AskUserQuestion');
+  await c.request('sessions.approve', { id: s.id, aid: asked.aid, allow: true });
+  await idle(s.id);
+
+  await c.request('sessions.update', { id: s.id, permissionMode: 'ask' });
+  await c.request('sessions.send', { id: s.id, prompt: 'again [tool]' });
+  const again = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+  assert.equal(again.tool, 'Bash');
+  await c.request('sessions.approve', { id: s.id, aid: again.aid, allow: false });
+  await idle(s.id);
+
+  // a rule of the user's own that says to ask holds in bypass as well
+  await c.request('sessions.update', { id: s.id, permissionMode: 'bypass' });
+  await c.request('sessions.send', { id: s.id, prompt: 'by rule [askrule]' });
+  const ruled = await c.waitEvent('session.approval', (e) => e.sid === s.id);
+  await c.request('sessions.approve', { id: s.id, aid: ruled.aid, allow: true });
+  await idle(s.id);
+});
+
 test('an approval remembered for the session allows the same call next time without asking', async () => {
   const s = await create({ prompt: '[tool] one' });
   const ap = await c.waitEvent('session.approval', (e) => e.sid === s.id);

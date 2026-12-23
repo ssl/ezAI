@@ -34,6 +34,14 @@ export function computerVerdict(mode: PermissionMode | undefined, tool: string):
   return null;
 }
 
+/** Tools that put a question to the user: only the user can answer them, in every mode. */
+const QUESTIONS = ['AskUserQuestion', 'ExitPlanMode'];
+
+/** In bypass nothing is asked. Claude Code still asks there for what its own safety checks stop, so the mode is applied here too. */
+function bypassed(mode: PermissionMode | undefined, req: ApprovalRequest): boolean {
+  return mode === 'bypass' && !req.askRule && !QUESTIONS.includes(req.tool);
+}
+
 /** Whether a page of `origin` may stay loaded without asking: in bypass, or when the session allowed that origin. */
 export function pageAllowed(ctx: SessionsCtx, id: string, origin: string): boolean {
   const row = ctx.store.get(id);
@@ -59,6 +67,7 @@ export function requestApproval(
     // the mode is read per request, so a change during the turn holds for the next tool call
     const verdict = browserVerdict(row?.permissionMode, req.tool) ?? computerVerdict(row?.permissionMode, req.tool);
     if (verdict !== null) return resolveP({ allow: verdict });
+    if (bypassed(live.fixedMode ?? row?.permissionMode, req)) return resolveP({ allow: true });
     // file rules hold inside the working folder only
     const cwd = row?.cwd ?? null;
     const tool = ruleTool(req.tool);

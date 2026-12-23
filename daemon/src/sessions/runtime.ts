@@ -99,6 +99,8 @@ export interface ApprovalRequest {
   tool: string;
   input: unknown;
   suggestions?: unknown[];
+  /** A rule in the user's own Claude Code settings says to ask for this, whatever the mode. */
+  askRule?: boolean;
 }
 export interface ApprovalDecision {
   allow: boolean;
