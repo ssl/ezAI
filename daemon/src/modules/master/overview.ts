@@ -105,7 +105,7 @@ export function createOverview(app: App, sessions: SessionsService, changed: (s:
     };
   };
 
-  const shown = () => sessions.list().filter((s) => !s.archived);
+  const shown = () => sessions.list().filter((s) => !s.archived && !s.hidden);
   const of = (id: string): MasterSession | null => {
     const s = shown().find((x) => x.id === id);
     return s ? build(s) : null;

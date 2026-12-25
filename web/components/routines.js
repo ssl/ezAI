@@ -6,12 +6,14 @@ import { fmtDateTime, fmtRelative } from '../core/format.js';
 import { emptyState, iconAction, joinMeta, listRow, pageError, pageShell, primaryAction, rowList, rowSwitch } from '../core/page.js';
 import { controlIn, keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
-import { confirmRemove, editSheet, field, fieldRow } from '../core/sheet.js';
+import { confirmRemove, editSheet, field, fieldRow, openSheet } from '../core/sheet.js';
 import { h, t } from '../core/ui.js';
 import { runFields } from './run-fields.js';
 
 /** What a new routine starts with. */
 const DEFAULT_CRON = '0 8 * * *';
+/** How many runs the history of a routine shows. */
+const HISTORY = 200;
 const PRESETS = [
   { key: 'morning', cron: DEFAULT_CRON },
   { key: 'weekdays', cron: '0 9 * * 1-5' },
@@ -187,10 +189,65 @@ export function routinesView(_params, outlet, ctx) {
                 : null,
             ]),
           ),
-          actions: [runBtn, iconAction('routine-edit', 'edit', `${t('routines.edit')}: ${r.name}`, () => openForm(r))],
+          actions: [
+            runBtn,
+            iconAction('routine-history', 'clock', `${t('routines.runs')}: ${r.name}`, () => openHistory(r)),
+            iconAction('routine-edit', 'edit', `${t('routines.edit')}: ${r.name}`, () => openForm(r)),
+          ],
         });
       }),
     );
+  }
+
+  /**
+   * @param {TaskInfo} k
+   * @param {string | null} source what it belongs to; null where that is clear already
+   */
+  const taskRow = (k, source) =>
+    h(
+      'li',
+      { 'data-part': 'task-item', 'data-task': k.id, 'data-status': k.status },
+      h('span', { class: 'ez-badge', 'data-tone': TONE[k.status] }, t(`routines.status.${k.status}`)),
+      source === null ? null : h('span', { 'data-part': 'task-source' }, source),
+      h('span', { class: 'ez-faint', 'data-part': 'task-time' }, k.startedAt ? fmtAbs(k.startedAt) : ''),
+      k.summary ? h('span', { class: 'ez-muted', 'data-part': 'task-summary' }, k.summary) : null,
+      sessionLink(k, 'task-link'),
+    );
+
+  /** Draws the open history again; null while none is open. @type {(() => void) | null} */
+  let redrawHistory = null;
+  /** Every run of one routine: the way to its sessions, wherever they are kept. @param {Routine} r */
+  function openHistory(r) {
+    const box = h('div', { 'data-part': 'routine-runs' }, h('p', { class: 'ez-faint' }, t('common.loading')));
+    let loads = 0;
+    const load = async () => {
+      const mine = ++loads;
+      try {
+        const runs = await client.request('tasks.list', { routineId: r.id, limit: HISTORY });
+        if (mine !== loads) return;
+        box.replaceChildren(
+          runs.length
+            ? h(
+                'ul',
+                { 'data-part': 'task-items' },
+                runs.map((k) => taskRow(k, null)),
+              )
+            : h('p', { class: 'ez-faint' }, t('routines.noRuns')),
+        );
+      } catch (e) {
+        if (mine === loads) box.replaceChildren(h('p', { class: 'ez-error', role: 'alert' }, errText(e)));
+      }
+    };
+    openSheet({
+      title: r.name,
+      part: 'routine-runs',
+      body: [box],
+      onClose: () => {
+        if (redrawHistory === load) redrawHistory = null;
+      },
+    });
+    redrawHistory = load;
+    load();
   }
 
   // history
@@ -203,21 +260,7 @@ export function routinesView(_params, outlet, ctx) {
     /** @param {string} id */
     const nameOf = (id) => routines.find((r) => r.id === id)?.name ?? t('routines.manual');
     tasksBox.replaceChildren(
-      h(
-        'ul',
-        { 'data-part': 'task-items' },
-        ...tasks.map((k) =>
-          h(
-            'li',
-            { 'data-part': 'task-item', 'data-task': k.id, 'data-status': k.status },
-            h('span', { class: 'ez-badge', 'data-tone': TONE[k.status] }, t(`routines.status.${k.status}`)),
-            h('span', { 'data-part': 'task-source' }, k.routineId ? nameOf(k.routineId) : t('routines.manual')),
-            h('span', { class: 'ez-faint', 'data-part': 'task-time' }, k.startedAt ? fmtAbs(k.startedAt) : ''),
-            k.summary ? h('span', { class: 'ez-muted', 'data-part': 'task-summary' }, k.summary) : null,
-            sessionLink(k, 'task-link'),
-          ),
-        ),
-      ),
+      h('ul', { 'data-part': 'task-items' }, ...tasks.map((k) => taskRow(k, k.routineId ? nameOf(k.routineId) : t('routines.manual')))),
     );
   }
 
@@ -316,6 +359,12 @@ export function routinesView(_params, outlet, ctx) {
       options: ['skip', 'queue'].map((m) => ({ value: m, label: t(`routines.concurrency.${m}`) })),
     });
     conc.value = r?.concurrency ?? 'skip';
+    const place = selectField({
+      id: id('sessions'),
+      'data-part': 'routine-sessions-input',
+      options: ['list', 'archive', 'hidden'].map((m) => ({ value: m, label: t(`routines.places.${m}`) })),
+    });
+    place.value = r?.sessions ?? 'list';
     editSheet({
       part: 'routine',
       parts: { form: 'routine-form', save: 'routine-save', cancel: 'routine-cancel', remove: 'routine-delete' },
@@ -334,6 +383,7 @@ export function routinesView(_params, outlet, ctx) {
         ),
         fieldRow(field(t('routines.f.profile'), run.profile), field(t('routines.f.model'), run.model)),
         fieldRow(field(t('routines.f.permissionMode'), mode), field(t('routines.f.concurrency'), conc)),
+        field(t('routines.f.sessions'), place),
         field(t('routines.f.cwd'), cwd, { hint: t('routines.f.cwdHint') }),
       ],
       remove: r
@@ -361,6 +411,7 @@ export function routinesView(_params, outlet, ctx) {
           prompt: prompt.value,
           permissionMode: mode.value,
           concurrency: conc.value,
+          sessions: place.value,
         };
         return r ? client.request('routines.update', { id: r.id, ...body }) : client.request('routines.create', body);
       },
@@ -412,6 +463,7 @@ export function routinesView(_params, outlet, ctx) {
     tasksLoaded = true;
     renderTasks();
     renderList();
+    redrawHistory?.();
   };
   const offs = [
     client.on('task.updated', onTask),

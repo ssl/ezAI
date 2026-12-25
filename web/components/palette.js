@@ -16,14 +16,16 @@ export const paletteItems = (s) => [
   ...NAV.flat().map(
     /** @returns {PaletteItem} */ ([key, path]) => ({ label: t(`nav.${key}`), hint: t('palette.screen'), icon: 'chevronRight', path }),
   ),
-  ...s.sessions.map(
-    /** @returns {PaletteItem} */ (x) => ({
-      label: x.title || t('sidebar.untitled'),
-      hint: s.profiles.find((p) => p.id === x.profileId)?.label ?? '',
-      icon: 'chat',
-      path: `/s/${encodeURIComponent(x.id)}`,
-    }),
-  ),
+  ...s.sessions
+    .filter((x) => !x.hidden)
+    .map(
+      /** @returns {PaletteItem} */ (x) => ({
+        label: x.title || t('sidebar.untitled'),
+        hint: s.profiles.find((p) => p.id === x.profileId)?.label ?? '',
+        icon: 'chat',
+        path: `/s/${encodeURIComponent(x.id)}`,
+      }),
+    ),
 ];
 
 /** @type {HTMLDialogElement | null} the open palette */

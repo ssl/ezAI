@@ -175,11 +175,13 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       browser: S.optBool(),
       computer: S.optBool(),
       archived: S.optBool(),
+      hidden: S.optBool(),
       autoCompact: S.optBool(),
     }),
     handler: async (
       patch: IdP & {
         archived?: boolean;
+        hidden?: boolean;
         title?: string;
         permissionMode?: PermissionMode;
         model?: string;
@@ -204,6 +206,7 @@ export function registerSessionOps(ctx: SessionsCtx, service: SessionsService): 
       }
       if (patch.computer !== undefined) p.computer = patch.computer;
       if (patch.archived !== undefined) p.archived = patch.archived;
+      if (patch.hidden !== undefined) p.hidden = patch.hidden;
       if (patch.autoCompact !== undefined) p.autoCompact = patch.autoCompact;
       store.patch(id, p);
       // Claude and Google switch during the running turn; ChatGPT only at the next message, which the session info reports

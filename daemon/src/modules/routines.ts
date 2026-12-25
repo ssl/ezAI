@@ -1,4 +1,11 @@
-import { PERMISSION_MODES, type PermissionMode, type Routine, type TaskInfo } from '../../../protocol/index.ts';
+import {
+  PERMISSION_MODES,
+  type PermissionMode,
+  type Routine,
+  SESSION_PLACES,
+  type SessionPlace,
+  type TaskInfo,
+} from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
@@ -26,6 +33,7 @@ interface Row {
   prompt: string;
   permission_mode: PermissionMode;
   concurrency: 'skip' | 'queue';
+  sessions: SessionPlace;
   last_run_at: string | null;
   next_run_at: string | null;
   created_at: string;
@@ -41,6 +49,7 @@ interface RoutineParams {
   prompt: string;
   permissionMode?: PermissionMode;
   concurrency?: 'skip' | 'queue';
+  sessions?: SessionPlace;
 }
 
 const MAX_TIMER_MS = 3_600_000;
@@ -55,6 +64,7 @@ const toRoutine = (r: Row): Routine => ({
   prompt: r.prompt,
   permissionMode: r.permission_mode,
   concurrency: r.concurrency,
+  sessions: r.sessions,
   lastRunAt: r.last_run_at,
   nextRunAt: r.next_run_at,
 });
@@ -71,6 +81,7 @@ export const routinesModule: Module = {
         model TEXT, cwd TEXT, prompt TEXT NOT NULL, permission_mode TEXT NOT NULL DEFAULT 'plan', concurrency TEXT NOT NULL DEFAULT 'skip',
         last_run_at TEXT, next_run_at TEXT, created_at TEXT NOT NULL);`,
       },
+      { name: 'routines_002', sql: "ALTER TABLE routines ADD COLUMN sessions TEXT NOT NULL DEFAULT 'list';" },
     ]);
     const tasks = () => app.service('tasks');
     const profiles = () => app.service('profiles');
@@ -130,6 +141,8 @@ export const routinesModule: Module = {
         permissionMode: r.permission_mode,
         routineId: r.id,
         title: r.name,
+        // of a routine deleted while its run was queued
+        place: () => getRow(r.id)?.sessions ?? (r.sessions === 'hidden' ? 'archive' : r.sessions),
       };
     }
 
@@ -193,6 +206,7 @@ export const routinesModule: Module = {
       prompt: S.str({ minLength: 1, maxLength: 100_000 }),
       permissionMode: S.optStr({ enum: PERMISSION_MODES }),
       concurrency: S.optStr({ enum: ['skip', 'queue'] }),
+      sessions: S.optStr({ enum: SESSION_PLACES }),
     };
     const checkCron = (cron: string) => {
       const e = validateCron(cron);
@@ -219,8 +233,8 @@ export const routinesModule: Module = {
         const rid = app.newId();
         const enabled = p.enabled ?? true;
         app.db
-          .prepare(`INSERT INTO routines (id, name, cron, enabled, profile_id, model, cwd, prompt, permission_mode, concurrency, next_run_at, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .prepare(`INSERT INTO routines (id, name, cron, enabled, profile_id, model, cwd, prompt, permission_mode, concurrency, sessions, next_run_at, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(
             rid,
             p.name,
@@ -232,6 +246,7 @@ export const routinesModule: Module = {
             p.prompt,
             p.permissionMode ?? 'plan',
             p.concurrency ?? 'skip',
+            p.sessions ?? 'list',
             computeNext(p.cron, enabled, clock()),
             new Date().toISOString(),
           );
@@ -261,11 +276,12 @@ export const routinesModule: Module = {
           prompt: p.prompt ?? cur.prompt,
           permission_mode: p.permissionMode ?? cur.permission_mode,
           concurrency: p.concurrency ?? cur.concurrency,
+          sessions: p.sessions ?? cur.sessions,
         };
         const scheduleChanged = next.cron !== cur.cron || next.enabled !== !!cur.enabled;
         app.db
           .prepare(
-            `UPDATE routines SET name=?, cron=?, enabled=?, profile_id=?, model=?, cwd=?, prompt=?, permission_mode=?, concurrency=?, next_run_at=? WHERE id=?`,
+            `UPDATE routines SET name=?, cron=?, enabled=?, profile_id=?, model=?, cwd=?, prompt=?, permission_mode=?, concurrency=?, sessions=?, next_run_at=? WHERE id=?`,
           )
           .run(
             next.name,
@@ -277,9 +293,12 @@ export const routinesModule: Module = {
             next.prompt,
             next.permission_mode,
             next.concurrency,
+            next.sessions,
             scheduleChanged ? computeNext(next.cron, next.enabled, clock()) : cur.next_run_at,
             p.id,
           );
+        // its earlier sessions come along
+        if (next.sessions !== cur.sessions) app.service('sessions').move(tasks().sessionsOf(p.id), cur.sessions, next.sessions);
         schedule();
         emitUpdated(p.id);
         return toRoutine(must(p.id));
@@ -293,6 +312,8 @@ export const routinesModule: Module = {
       handler: ({ id }: { id: string }) => {
         must(id);
         app.db.prepare('DELETE FROM routines WHERE id = ?').run(id);
+        // with the routine gone nothing leads to its hidden sessions any more
+        app.service('sessions').move(tasks().sessionsOf(id), 'hidden', 'archive');
         schedule();
         app.emit('routine.deleted', { id }, 'sessions');
         return {};

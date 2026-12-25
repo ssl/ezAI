@@ -351,6 +351,7 @@
       "handover": "Handover to profile…",
       "archive": "Archive",
       "unarchive": "Restore",
+      "unhide": "Show in the session list",
       "delete": "Delete",
       "closeProcess": "Close process",
       "mcp": "MCP servers",

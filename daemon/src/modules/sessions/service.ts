@@ -1,6 +1,7 @@
 // app.services.sessions: what other modules use to start and follow sessions.
+import { placeOf } from '../../sessions/store.ts';
 import { decideApproval, pageAllowed } from './approvals.ts';
-import { messagePage, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { emitUpdated, messagePage, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
 import { createSession, sendMessage } from './lifecycle.ts';
 import { runOneOff } from './one-off.ts';
 import type { SessionsService } from './types.ts';
@@ -25,6 +26,14 @@ export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void
     bypass: (id) => store.get(id)?.permissionMode === 'bypass',
     list: () => store.list().map((r) => sessionInfo(ctx, r)),
     activity: (id) => ({ approvals: [...(lives.get(id)?.requests.values() ?? [])], tasks: [...(tasks.get(id)?.values() ?? [])] }),
+    move: (ids, from, to) => {
+      for (const id of ids) {
+        const r = store.get(id);
+        if (!r || placeOf(r) !== from) continue;
+        store.setPlace(id, to);
+        emitUpdated(ctx, id);
+      }
+    },
     interrupt: (id) => {
       mustGet(ctx, id);
       lives.get(id)?.ctl.abort();

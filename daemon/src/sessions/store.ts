@@ -6,6 +6,7 @@ import type {
   SessionInfo,
   SessionKind,
   SessionMessage,
+  SessionPlace,
   SessionStatus,
 } from '../../../protocol/index.ts';
 import type { DB } from '../core/db.ts';
@@ -16,7 +17,7 @@ export interface SessionRow extends SessionInfo {
 }
 
 const COLS =
-  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived, auto_compact, computer';
+  'id, kind, profile_id, model, cwd, title, status, permission_mode, created_at, updated_at, parent_id, transferred_from, background, sdk_session_id, effort, browser, context_used, context_window, archived, auto_compact, computer, hidden';
 
 interface DbRow {
   id: string;
@@ -40,6 +41,7 @@ interface DbRow {
   archived: number;
   auto_compact: number | null;
   computer: number;
+  hidden: number;
 }
 
 const KINDS: Record<SessionKind, true> = { code: true, chat: true };
@@ -82,9 +84,13 @@ function fromDb(r: DbRow): SessionRow {
     archived: !!r.archived,
     autoCompact: r.auto_compact == null ? null : !!r.auto_compact,
     computer: !!r.computer,
+    hidden: !!r.hidden,
     context: r.context_used != null && r.context_window != null ? { used: r.context_used, window: r.context_window } : null,
   };
 }
+
+export const placeOf = (r: Pick<SessionInfo, 'archived' | 'hidden'>): SessionPlace =>
+  r.hidden ? 'hidden' : r.archived ? 'archive' : 'list';
 
 export function toInfo(r: SessionRow): SessionInfo {
   const { sdkSessionId: _omit, ...info } = r;
@@ -152,6 +158,7 @@ export class SessionStore {
       // NULL: as the setting autoCompact says
       { name: 'sessions_005', sql: 'ALTER TABLE sessions ADD COLUMN auto_compact INTEGER;' },
       { name: 'sessions_006', sql: 'ALTER TABLE sessions ADD COLUMN computer INTEGER NOT NULL DEFAULT 0;' },
+      { name: 'sessions_007', sql: 'ALTER TABLE sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;' },
       {
         name: 'session_allow_rules_001',
         sql: `
@@ -214,7 +221,7 @@ export class SessionStore {
 
   insert(r: SessionRow): void {
     this.db
-      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .prepare(`INSERT INTO sessions (${COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         r.id,
         r.kind,
@@ -237,6 +244,7 @@ export class SessionStore {
         r.archived ? 1 : 0,
         r.autoCompact == null ? null : r.autoCompact ? 1 : 0,
         r.computer ? 1 : 0,
+        r.hidden ? 1 : 0,
       );
   }
 
@@ -285,10 +293,11 @@ export class SessionStore {
         | 'archived'
         | 'autoCompact'
         | 'computer'
+        | 'hidden'
       >
     >,
   ): void {
-    const { context, browser, archived, autoCompact, computer, ...rest } = p;
+    const { context, browser, archived, autoCompact, computer, hidden, ...rest } = p;
     const map: Record<string, string> = {
       title: 'title',
       status: 'status',
@@ -312,6 +321,10 @@ export class SessionStore {
       sets.push('archived = ?');
       vals.push(archived ? 1 : 0);
     }
+    if (hidden !== undefined) {
+      sets.push('hidden = ?');
+      vals.push(hidden ? 1 : 0);
+    }
     if (autoCompact !== undefined) {
       sets.push('auto_compact = ?');
       vals.push(autoCompact == null ? null : autoCompact ? 1 : 0);
@@ -327,6 +340,13 @@ export class SessionStore {
       }
     }
     this.db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+  }
+
+  /** Moves a session between the lists. Keeps updated_at: nothing happened in the conversation. */
+  setPlace(id: string, place: SessionPlace): void {
+    this.db
+      .prepare('UPDATE sessions SET archived = ?, hidden = ? WHERE id = ?')
+      .run(place === 'archive' ? 1 : 0, place === 'hidden' ? 1 : 0, id);
   }
 
   delete(id: string): void {

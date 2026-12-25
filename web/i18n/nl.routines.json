@@ -23,6 +23,7 @@
     "cwd": "Werkmap",
     "permissionMode": "Toestemmingsmodus",
     "concurrency": "Als de vorige nog loopt",
+    "sessions": "Sessies",
     "prompt": "Prompt",
     "namePlaceholder": "Ochtendoverzicht",
     "promptPlaceholder": "Wat moet er elke keer gebeuren?",
@@ -43,6 +44,13 @@
     "skip": "Deze run overslaan",
     "queue": "Volgende run in de wachtrij"
   },
+  "places": {
+    "list": "In de sessielijst",
+    "archive": "In het archief",
+    "hidden": "Alleen hier, bij de routine"
+  },
+  "runs": "Runs",
+  "noRuns": "Nog niet gedraaid.",
   "status": {
     "queued": "In wachtrij",
     "running": "Bezig",

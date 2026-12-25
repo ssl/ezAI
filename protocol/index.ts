@@ -278,6 +278,7 @@ export interface SessionInfo {
   background?: boolean;
   effort: Effort; // SDK option `effort` ('default' = not set)
   archived?: boolean; // hidden from the sidebar's main list
+  hidden?: boolean; // in no list of sessions: reached from the routine that started it
   browser: boolean; // side browser available to Claude: always true for code sessions
   computer?: boolean; // computer use switched on for this session; it acts only while computer use is on in settings
   autoCompact?: boolean | null; // compacts on its own near the end of the context window; null: as settings.autoCompact says
@@ -702,6 +703,9 @@ export interface McpTestResult {
 }
 
 // routines & tasks
+/** Where the sessions of a routine are kept: among the others, in the archive, or only with the routine (`SessionInfo.hidden`). */
+export type SessionPlace = 'list' | 'archive' | 'hidden';
+export const SESSION_PLACES: readonly SessionPlace[] = ['list', 'archive', 'hidden'];
 export interface Routine {
   id: string;
   name: string;
@@ -713,6 +717,7 @@ export interface Routine {
   prompt: string;
   permissionMode: PermissionMode;
   concurrency: 'skip' | 'queue';
+  sessions: SessionPlace;
   lastRunAt?: string | null;
   nextRunAt?: string | null;
 }

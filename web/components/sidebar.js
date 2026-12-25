@@ -133,8 +133,8 @@ export function mountSidebar(el, ctx, top, conn, account) {
     const { sessions, profiles } = ctx.state.get();
     const activeSid = /^\/s\/([^/]+)/.exec(currentPath())?.[1];
     const activeId = activeSid ? safeDecode(activeSid) : null;
-    const items = sessions.filter((s) => !s.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    const archived = sessions.filter((s) => s.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const items = sessions.filter((s) => !s.archived && !s.hidden).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const archived = sessions.filter((s) => s.archived && !s.hidden).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     if (!items.length && !archived.length) {
       list.replaceChildren(h('p', { class: 'ez-faint', 'data-part': 'sidebar-empty' }, t('sidebar.empty')));
       return;

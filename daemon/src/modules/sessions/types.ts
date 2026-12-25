@@ -7,6 +7,7 @@ import type {
   SessionDetail,
   SessionInfo,
   SessionKind,
+  SessionPlace,
 } from '../../../../protocol/index.ts';
 import type { OneOff, OneOffResult } from './one-off.ts';
 
@@ -25,6 +26,8 @@ export interface CreateParams {
   parentId?: string | null;
   effort?: Effort;
   browser?: boolean;
+  /** Which list the session starts in; default the ordinary one. */
+  place?: SessionPlace;
 }
 
 export interface MessageWindow {
@@ -49,6 +52,8 @@ export interface SessionsService {
   list(): SessionInfo[];
   /** What a session has going on now, without its messages: the approvals that wait and its subagents and background tasks. */
   activity(id: string): { approvals: PendingApproval[]; tasks: AgentTask[] };
+  /** Moves those of `ids` that are in `from` to `to`; one the user put elsewhere stays there. */
+  move(ids: string[], from: SessionPlace, to: SessionPlace): void;
   /** Stops the running turn, if any. */
   interrupt(id: string): void;
   /** Answers a pending approval; throws not_found when it is gone. */

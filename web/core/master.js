@@ -159,8 +159,8 @@ function createHub(client) {
     if (sessions.delete(e.id)) tell('sessions');
   });
   client.on('session.updated', (e) => {
-    // an archived session leaves the screen; the rest comes as master.session
-    if (e.session.archived && sessions.delete(e.session.id)) tell('sessions');
+    // an archived or hidden session leaves the screen; the rest comes as master.session
+    if ((e.session.archived || e.session.hidden) && sessions.delete(e.session.id)) tell('sessions');
   });
   client.on('master.entry', (e) => {
     const e0 = e.entry;

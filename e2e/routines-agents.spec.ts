@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { e2eInfo, login } from './helpers.ts';
+import { choose, e2eInfo, login } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -20,6 +20,35 @@ test('routines: create, run now, task links to session', async ({ page }) => {
   await link.click();
   await expect(page).toHaveURL(/#\/s\//);
   await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: routine hello');
+});
+
+test('routines: sessions kept with the routine are in no list, open from its runs, and can be put in the list', async ({ page }) => {
+  await page.goto('/#/routines');
+  await page.locator('[data-part="routine-new"]').click();
+  await page.locator('[data-part="routine-name-input"]').fill('quiet routine');
+  await page.locator('[data-part="routine-cwd-input"]').fill(e2eInfo().work);
+  await page.locator('[data-part="routine-prompt-input"]').fill('quiet hello');
+  await choose(page, 'routine-sessions-input', 'hidden');
+  await page.locator('[data-part="routine-form"] button[type="submit"]').click();
+  const item = page.locator('[data-part="routine-item"]', { hasText: 'quiet routine' });
+  await item.locator('[data-part="routine-history"]').click();
+  const sheet = page.locator('[data-part="sheet"][data-sheet="routine-runs"]');
+  await expect(sheet).toContainText('Not run yet.');
+  await sheet.locator('[data-part="sheet-close"]').click();
+  await item.locator('[data-part="routine-run"]').click();
+  await item.locator('[data-part="routine-history"]').click();
+  // the open history follows the run
+  await expect(sheet.locator('[data-part="task-item"]')).toHaveAttribute('data-status', 'done');
+  const tab = page.locator('[data-part="session-list"] [data-part="session-item"]', { hasText: 'quiet routine' });
+  await expect(tab).toHaveCount(0);
+  await sheet.locator('[data-part="task-link"]').click();
+  await expect(page).toHaveURL(/#\/s\//);
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('[data-part="message-assistant"]').last()).toContainText('Echo: quiet hello');
+  await expect(tab).toHaveCount(0);
+  await page.locator('[data-part="session-actions"]').click();
+  await page.getByText('Show in the session list').click();
+  await expect(tab).toHaveCount(1);
 });
 
 test('notifications: task.done shows a toast while on another page, and it opens the session', async ({ page }) => {

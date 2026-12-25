@@ -125,3 +125,63 @@ test('bad cwd at schedule time records an error task instead of throwing', async
   const t = started.find((x) => x.routineId === r.id);
   assert.equal(t?.status, 'error');
 });
+
+const placed = async (sid: string) => {
+  const s = must((await c.request('sessions.list')).find((x) => x.id === sid));
+  return s.hidden ? 'hidden' : s.archived ? 'archive' : 'list';
+};
+const ran = async (id: string) => {
+  const task = await run(id);
+  await c.waitEvent('task.done', (e) => e.task.id === task.id);
+  return task.sessionId;
+};
+
+test('sessions: a run goes in the list unless the routine says archive or hidden', async () => {
+  const plain = await mk();
+  assert.equal(plain.sessions, 'list');
+  assert.equal(await placed(await ran(plain.id)), 'list');
+  for (const place of ['archive', 'hidden'] as const) {
+    const r = await mk({ sessions: place });
+    assert.equal(r.sessions, place);
+    const sid = await ran(r.id);
+    assert.equal(await placed(sid), place);
+    assert.ok(!(await c.request('master.status')).sessions.some((x) => x.id === sid), 'nor on the Master screen');
+    assert.equal((await c.request('tasks.list', { routineId: r.id }))[0]?.sessionId, sid, 'the routine leads to it');
+  }
+  assert.equal(
+    (await c.raw('routines.create', { name: 'x', cron: '* * * * *', profileId: 'a', prompt: 'p', sessions: 'attic' })).error?.code,
+    'bad_request',
+  );
+});
+
+test('sessions: another choice takes the earlier runs along, but not one the user put elsewhere, and keeps their time', async () => {
+  const r = await mk();
+  const [moved, kept] = [await ran(r.id), await ran(r.id)];
+  await c.request('sessions.update', { id: kept, archived: true });
+  const before = (await c.request('sessions.list')).find((x) => x.id === moved)?.updatedAt;
+  await c.request('routines.update', { id: r.id, name: 'renamed' });
+  assert.equal(await placed(moved), 'list');
+  await c.request('routines.update', { id: r.id, sessions: 'hidden' });
+  assert.deepEqual([await placed(moved), await placed(kept)], ['hidden', 'archive']);
+  assert.equal((await c.request('sessions.list')).find((x) => x.id === moved)?.updatedAt, before);
+
+  // taken out by hand, it stays in the list; the rest goes to the archive with the routine
+  const second = await ran(r.id);
+  await c.request('sessions.update', { id: moved, hidden: false });
+  await c.request('routines.delete', { id: r.id });
+  assert.deepEqual([await placed(moved), await placed(second)], ['list', 'archive']);
+});
+
+test('sessions: a hidden run still asks for approval, and a queued run goes where the routine says when it starts', async () => {
+  const r = await mk({ sessions: 'hidden', permissionMode: 'ask', prompt: 'go [tool]', concurrency: 'queue' });
+  const first = await run(r.id);
+  const asked = await c.waitEvent('session.approval', (e) => e.sid === first.sessionId);
+  const queued = await run(r.id);
+  assert.equal(queued.status, 'queued');
+  await c.request('routines.update', { id: r.id, sessions: 'archive' });
+  await c.request('sessions.approve', { id: first.sessionId, aid: asked.aid, allow: true });
+  const next = await c.waitEvent('session.approval', (e) => e.sid !== first.sessionId);
+  assert.equal(await placed(next.sid), 'archive');
+  await c.request('sessions.approve', { id: next.sid, aid: next.aid, allow: false });
+  await c.waitEvent('task.done', (e) => e.task.id === queued.id);
+});

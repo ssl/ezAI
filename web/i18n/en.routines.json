@@ -23,6 +23,7 @@
     "cwd": "Working directory",
     "permissionMode": "Permission mode",
     "concurrency": "If still running",
+    "sessions": "Sessions",
     "prompt": "Prompt",
     "namePlaceholder": "Morning overview",
     "promptPlaceholder": "What should happen every time?",
@@ -43,6 +44,13 @@
     "skip": "Skip this run",
     "queue": "Queue the next run"
   },
+  "places": {
+    "list": "In the session list",
+    "archive": "In the archive",
+    "hidden": "Only here, with the routine"
+  },
+  "runs": "Runs",
+  "noRuns": "Not run yet.",
   "status": {
     "queued": "Queued",
     "running": "Running",

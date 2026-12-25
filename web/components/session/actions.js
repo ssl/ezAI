@@ -83,7 +83,8 @@ export function createSessionActions({
     // the title may have changed while the dialog was open
     if (title && title !== data.session?.title) await update({ title });
   }
-  const toggleArchive = () => update({ archived: !data.session?.archived });
+  /** A hidden session comes to the list first; from there it can be archived like any other. */
+  const toggleArchive = () => update(data.session?.hidden ? { hidden: false, archived: false } : { archived: !data.session?.archived });
   const autoCompactOn = () => data.session?.autoCompact ?? autoCompactDefault();
   const toggleAutoCompact = () => update({ autoCompact: !autoCompactOn() });
   const toggleComputer = () => update({ computer: !data.session?.computer });
@@ -173,7 +174,16 @@ export function createSessionActions({
         { label: t('session.actions.export'), onSelect: exportMarkdown },
         { label: t('session.actions.transfer'), onSelect: () => startSwitch('transfer') },
         { label: t('session.actions.handover'), onSelect: () => startSwitch('handover') },
-        { label: t(data.session?.archived ? 'session.actions.unarchive' : 'session.actions.archive'), onSelect: toggleArchive },
+        {
+          label: t(
+            data.session?.hidden
+              ? 'session.actions.unhide'
+              : data.session?.archived
+                ? 'session.actions.unarchive'
+                : 'session.actions.archive',
+          ),
+          onSelect: toggleArchive,
+        },
         { separator: true },
         { label: t('session.actions.delete'), danger: true, onSelect: remove },
       ];

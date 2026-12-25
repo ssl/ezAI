@@ -115,6 +115,7 @@ const DYNAMIC = [
   'routines.presets.',
   'routines.modes.', // PermissionMode
   'routines.concurrency.',
+  'routines.places.', // routines.js: SessionPlace
   'routines.status.', // the status of a run
   'agents.status.',
   'agents.modes.', // PermissionMode

@@ -225,6 +225,8 @@ export async function createSession(ctx: SessionsCtx, p: CreateParams): Promise<
     // code sessions have the browser unless asked otherwise; the UI only shows or hides its panel
     browser: p.kind === 'code' && p.browser !== false,
     context: null,
+    archived: p.place === 'archive',
+    hidden: p.place === 'hidden',
   };
   const { parts: files } = ctx.uploads.move(row.id, staged);
   store.insert(row);

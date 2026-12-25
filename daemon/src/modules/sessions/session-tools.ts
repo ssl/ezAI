@@ -117,10 +117,10 @@ export function registerSessionTools(ctx: SessionsCtx): void {
     if (row?.kind !== 'code') throw new ProtoErr('forbidden', 'the session of these tools is gone');
     return row;
   };
-  /** Another session of this home that is not archived. */
+  /** Another session of this home that is not archived or hidden. */
   const target = (sid: string): SessionRow => {
     const row = store.get(sid);
-    if (!row || row.archived) throw new ProtoErr('not_found', `no session ${sid}: list_sessions shows the ids`);
+    if (!row || row.archived || row.hidden) throw new ProtoErr('not_found', `no session ${sid}: list_sessions shows the ids`);
     return row;
   };
   const label = (profileId: string) => {
@@ -170,7 +170,7 @@ export function registerSessionTools(ctx: SessionsCtx): void {
       const me = caller(client);
       const sessions = store
         .list()
-        .filter((r) => !r.archived)
+        .filter((r) => !r.archived && !r.hidden)
         .map(
           (r): ToolSession => ({
             id: r.id,

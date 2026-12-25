@@ -1,4 +1,4 @@
-import { PERMISSION_MODES, type PermissionMode, type TaskInfo } from '../../../protocol/index.ts';
+import { PERMISSION_MODES, type PermissionMode, type SessionPlace, type TaskInfo } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
@@ -14,6 +14,8 @@ export interface TaskStartParams {
   routineId?: string | null;
   title?: string;
   agentId?: string;
+  /** Which list the session goes in, asked when it starts: a queued task may wait a while. */
+  place?: () => SessionPlace;
 }
 
 export interface TasksService {
@@ -26,6 +28,8 @@ export interface TasksService {
   get(id: string): TaskInfo | null;
   /** Task of a routine that is queued or running, if any. */
   active(routineId: string): TaskInfo | null;
+  /** The sessions the runs of a routine started, also deleted ones. */
+  sessionsOf(routineId: string): string[];
   /** Resolves with the final task once it is done/error. */
   finished(id: string): Promise<TaskInfo>;
 }
@@ -167,6 +171,7 @@ export const tasksModule: Module = {
         title: p.title,
         permissionMode: p.permissionMode ?? 'plan',
         background: true,
+        place: p.place?.(),
       });
       app.db.prepare("UPDATE tasks SET session_id = ?, status = 'running', started_at = ? WHERE id = ?").run(s.id, now(), taskId);
       publish(taskId);
@@ -230,6 +235,10 @@ export const tasksModule: Module = {
         );
         return r ? toTask(r) : null;
       },
+      sessionsOf: (routineId) =>
+        rows<{ session_id: string }>(app.db, 'SELECT session_id FROM tasks WHERE routine_id = ? AND session_id IS NOT NULL', routineId).map(
+          (r) => r.session_id,
+        ),
       async finished(id) {
         // queued tasks swap their waiter once launched; loop until terminal
         for (;;) {
