@@ -65,14 +65,18 @@ export function truncate(s: string, n = 300): string {
 /** The text of the last assistant message of a session that has any ('' when there is none, or the session is gone). */
 export function lastAssistantText(app: App, sid: string): string {
   try {
-    const { messages } = app.service('sessions').get(sid);
-    for (const message of messages.toReversed()) {
-      if (message.role !== 'assistant') continue;
-      const text = message.parts
-        .flatMap((p) => (p.type === 'text' ? [p.text] : []))
-        .join('\n')
-        .trim();
-      if (text) return text;
+    // it is nearly always among the newest: the whole history is only read when it is not
+    for (const limit of [10, undefined]) {
+      const { messages, hasMore } = app.service('sessions').get(sid, { limit });
+      for (const message of messages.toReversed()) {
+        if (message.role !== 'assistant') continue;
+        const text = message.parts
+          .flatMap((p) => (p.type === 'text' ? [p.text] : []))
+          .join('\n')
+          .trim();
+        if (text) return text;
+      }
+      if (!hasMore) break;
     }
   } catch {
     /* session gone */
@@ -107,7 +111,7 @@ export const tasksModule: Module = {
     // null for a session that was deleted meanwhile: a task without one must not keep the daemon from starting
     const statusOf = (sid: string) => {
       try {
-        return sessions().get(sid).session.status;
+        return sessions().info(sid)?.status ?? null;
       } catch {
         return null;
       }

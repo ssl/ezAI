@@ -2,12 +2,23 @@
 // desktop app once per login.
 
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { forgetDesktopOpened, openDesktopAtLogin, staleAppPids } from '../src/lib/desktop.ts';
 import { PACKAGE_ROOT } from '../src/lib/package.ts';
-import { LABEL, type Launchctl, plistPath, runningAs, setAtLogin, startupManager, startupState, unitPath } from '../src/lib/startup.ts';
+import {
+  LABEL,
+  type Launchctl,
+  launchdPlist,
+  plistPath,
+  refreshPlist,
+  runningAs,
+  setAtLogin,
+  startupManager,
+  startupState,
+  unitPath,
+} from '../src/lib/startup.ts';
 import { connect, startTestDaemon, type TestClient, type TestDaemon, tempDir } from './helpers.ts';
 
 const launchd = tempDir('launchd');
@@ -87,6 +98,23 @@ test('systemd: the unit runs the CLI from the package root, is enabled without s
   assert.ok(!calls().some((c) => /--now|stop/.test(c)));
   assert.ok(!existsSync(unitPath()));
   assert.equal((await startupState('systemd', {})).atLogin, false);
+});
+
+test('launchd: the plist of an older ezAI gets the priority of an app; one edited by hand stays as it is', () => {
+  const next = launchdPlist();
+  const line = / {2}<key>ProcessType<\/key>\n {2}<string>Interactive<\/string>\n/;
+  assert.match(next, line);
+  const old = next.replace(line, '');
+  writeFileSync(plistPath(), old);
+  assert.equal(refreshPlist(), true);
+  assert.equal(readFileSync(plistPath(), 'utf8'), next);
+  assert.equal(refreshPlist(), false);
+  const edited = old.replace('<integer>10</integer>', '<integer>30</integer>');
+  writeFileSync(plistPath(), edited);
+  assert.equal(refreshPlist(), false);
+  assert.equal(readFileSync(plistPath(), 'utf8'), edited);
+  rmSync(plistPath());
+  assert.equal(refreshPlist(), false);
 });
 
 test('launchd: on writes the plist without loading it; off as the service removes it and leaves the job running', async () => {

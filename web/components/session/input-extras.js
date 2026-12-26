@@ -23,6 +23,7 @@ import { h, icon, t } from '../../core/ui.js';
  * @typedef {object} InputExtras
  * @property {() => void} pickFiles opens the file dialog
  * @property {() => boolean} hasAttachments whether a message sent now would carry images or files
+ * @property {() => void} commandsCame the commands arrived, maybe after somebody typed a slash
  * @property {() => void} repaint call when the answer of `takesImages` or `kind` may have changed
  * @property {() => Attached} take empties the field and returns its images and files
  * @property {(list: Attached) => void} restore puts them back after a failed send, in front of the ones added meanwhile
@@ -328,6 +329,9 @@ export function attachInputExtras({
     pickFiles: () => fileInput.click(),
     hasAttachments: () => (images.length > 0 && takesImages()) || files.some((a) => takesFile(a, kind())),
     repaint: renderThumbs,
+    commandsCame: () => {
+      if (document.activeElement === ta && ta.value.startsWith('/')) refreshSuggest();
+    },
     take: () => {
       const x = { images, files };
       images = [];

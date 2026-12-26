@@ -6,8 +6,8 @@ const { el } = fakeDom();
 const { createOlderPages, nearTop, PAGE, windowParams } = await import('../../web/components/session/older-pages.js');
 
 test('the first load asks for the newest page; a reload after a reconnect for everything from the oldest message shown; images by reference', () => {
-  assert.deepEqual(windowParams('s1', null), { id: 's1', limit: PAGE, imageRefs: true });
-  assert.deepEqual(windowParams('s1', 'm7'), { id: 's1', from: 'm7', imageRefs: true });
+  assert.deepEqual(windowParams('s1', null), { id: 's1', limit: PAGE, imageRefs: true, trim: true });
+  assert.deepEqual(windowParams('s1', 'm7'), { id: 's1', from: 'm7', imageRefs: true, trim: true });
 });
 
 test('the next page is fetched within a screen of the top, at least 400 pixels', () => {

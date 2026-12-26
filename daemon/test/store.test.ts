@@ -245,6 +245,37 @@ test('messages added while paging back land after the window and do not shift th
   assert.deepEqual(pageIds(store.messagePage('a', { from: 'm4' })), ['m4', 'm5', 'm6']);
 });
 
+test('parts added later are kept in order behind the message, go with it, and leave its row alone', () => {
+  const store = paged(2);
+  const row = () => store.db.prepare('SELECT parts FROM session_messages WHERE id = ?').get('m1')?.parts;
+  const was = row();
+  const words = (id: string) => store.message('a', id)?.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []));
+  const first = words('m1') ?? [];
+  store.appendParts('m1', [{ type: 'text', text: 'one' }]);
+  store.appendParts('m1', [
+    { type: 'text', text: 'two' },
+    { type: 'text', text: 'three' },
+  ]);
+  store.appendParts('gone', [{ type: 'text', text: 'nowhere' }]);
+  assert.deepEqual(words('m1'), [...first, 'one', 'two', 'three']);
+  assert.equal(row(), was);
+  store.db.prepare('DELETE FROM session_messages WHERE id = ?').run('m1');
+  assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM session_parts').get()?.n, 0);
+});
+
+test('messageOfTool finds the message of a call, also one that came with later parts or before a restart, in its own session only', () => {
+  const store = paged(3);
+  const call = (toolUseId: string) => ({ type: 'tool_use' as const, toolUseId, name: 'Task', input: {} });
+  store.addMessage('a', { ...message('t', 'assistant'), parts: [call('t1')] });
+  store.appendParts('t', [call('t2')]);
+  for (const s of [store, new SessionStore(store.db, () => {})]) {
+    assert.equal(s.messageOfTool('a', 't1'), 't');
+    assert.equal(s.messageOfTool('a', 't2'), 't');
+    assert.equal(s.messageOfTool('a', 't'), null, 'part of an id is no match');
+    assert.equal(s.messageOfTool('elsewhere', 't1'), null);
+  }
+});
+
 test('a cursor that names no message of the session gives null', () => {
   const store = paged(3);
   assert.equal(store.messagePage('a', { before: 'nope' }), null);
@@ -277,7 +308,7 @@ test('every query of a page goes through an index, none scans or sorts the table
   for (const { sql, args } of seen) {
     const plan = (prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as never[])) as { detail: string }[]).map((r) => r.detail).join('; ');
     // by session (or message id) first: a search on rowid alone would walk the rows of every session
-    assert.match(plan, /USING (COVERING )?INDEX \S+ \((session_id|id)=\?/, `${sql}: ${plan}`);
+    assert.match(plan, /USING (COVERING )?INDEX \S+ \((session_id|message_id|id)=\?/, `${sql}: ${plan}`);
     assert.doesNotMatch(plan, /TEMP B-TREE|\bSCAN\b/, `${sql}: ${plan}`);
   }
 });

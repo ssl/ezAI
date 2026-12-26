@@ -43,6 +43,8 @@ export interface SessionsService {
   /** All messages, or the window `limit` and `from` pick (see `SessionStore.messagePage`). */
   get(id: string, window?: MessageWindow): SessionDetail;
   has(id: string): boolean;
+  /** The session without its messages; null when there is none. */
+  info(id: string): SessionInfo | null;
   /** A browser tool may keep a page of `origin` open without asking the user. */
   pageAllowed(id: string, origin: string): boolean;
   /** The session has computer use switched on. */

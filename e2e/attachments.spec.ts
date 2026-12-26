@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { E2E_DIR } from './env.ts';
-import { choose, dropSocket, e2eInfo, holdRequests, hookSockets, login, setFolder, startSession } from './helpers.ts';
+import { choose, dropSocket, e2eInfo, holdRequests, hookSockets, login, releaseRequests, setFolder, startSession } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -112,4 +112,19 @@ test('a send that fails puts the text and the files back in the field; the next 
   const path = join(attachmentsOf(sessionId(page)), 'retry.txt');
   await expect(page.locator('[data-part="md"]').last()).toHaveText(`Echo: with a file Attached files: ${path}`, { timeout: 10_000 });
   expect(readFileSync(path, 'utf8')).toBe('again');
+});
+
+test('Start pressed before the models of the account are in waits for them', async ({ page }) => {
+  await hookSockets(page);
+  await page.goto('/#/new');
+  await choose(page, 'ns-profile', 'personal');
+  await holdRequests(page, '"profiles.models"');
+  await choose(page, 'ns-profile', 'router');
+  await page.locator('[data-part="ns-kind-option"][data-kind="chat"]').click();
+  await page.locator('[data-part="ns-prompt"]').fill('early');
+  await page.locator('[data-part="ns-submit"]').click();
+  await expect(page.locator('[data-part="ns-submit"]')).toBeDisabled();
+  await releaseRequests(page);
+  await expect(page).toHaveURL(/#\/s\//);
+  await expect(page.locator('[data-part="md"]').last()).toHaveText('Echo: early', { timeout: 10_000 });
 });

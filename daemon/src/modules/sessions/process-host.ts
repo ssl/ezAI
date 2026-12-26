@@ -26,10 +26,8 @@ export function hostFor(ctx: SessionsCtx, id: string): SessionHost {
     part: (part) => {
       if (ctx.stopping || !store.get(id)) return;
       // the turn is over, so the part goes to the message that holds the parent tool_use
-      const msg =
-        [...store.messages(id)].reverse().find((m) => m.parts.some((x) => x.type === 'tool_use' && x.toolUseId === part.parentToolUseId)) ??
-        [...store.messages(id)].reverse().find((m) => m.role === 'assistant');
-      if (msg) store.appendParts(msg.id, [part]);
+      const mid = (part.parentToolUseId ? store.messageOfTool(id, part.parentToolUseId) : null) ?? store.lastAssistant(id);
+      if (mid) store.appendParts(mid, [part]);
       ctx.emit('session.tool', { sid: id, part }, 'sessions');
     },
     autoTurn: () => {

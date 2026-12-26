@@ -1,6 +1,6 @@
 // Starting ezAI at login: a launchd agent on macOS, a systemd user unit on Linux. `ezai service` and the startup ops share it.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -60,6 +60,23 @@ export function serviceProgram(): { node: string; script: string; path: string }
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Without it launchd holds the job, and the app it opens, below every other program: a busy Mac then starves ezAI first. */
+const INTERACTIVE = '  <key>ProcessType</key>\n  <string>Interactive</string>\n';
+
+/** Brings the plist of an older ezAI up to date; launchd reads it at the next login. One that was edited by hand stays as it is. */
+export function refreshPlist(): boolean {
+  let now: string;
+  try {
+    now = readFileSync(plistPath(), 'utf8');
+  } catch {
+    return false;
+  }
+  const next = launchdPlist();
+  if (now === next || now !== next.replace(INTERACTIVE, '')) return false;
+  writeFileSync(plistPath(), next, { mode: 0o644 });
+  return true;
+}
+
 export function launchdPlist(): string {
   const { node, script, path } = serviceProgram();
   const env: Record<string, string> = { PATH: path, HOME: homedir() };
@@ -92,7 +109,7 @@ ${Object.entries(env)
   </dict>
   <key>ThrottleInterval</key>
   <integer>10</integer>
-  <key>StandardOutPath</key>
+${INTERACTIVE}  <key>StandardOutPath</key>
   <string>${xml(join(logDir, 'daemon.log'))}</string>
   <key>StandardErrorPath</key>
   <string>${xml(join(logDir, 'daemon.err.log'))}</string>

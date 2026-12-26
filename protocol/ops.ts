@@ -209,6 +209,8 @@ export interface OpResults {
   'sessions.messages': MessagePage;
   'sessions.image': ImageData;
   'sessions.rewind': RewindResult;
+  /** The whole output of a tool call that came cut short (`OutputCut`). */
+  'sessions.output': { content: string };
   'sessions.send': Empty;
   'sessions.stopTask': Empty;
   'sessions.transfer': SessionInfo;

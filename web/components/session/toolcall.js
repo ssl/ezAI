@@ -251,8 +251,13 @@ function toolIcon(name) {
  * @typedef {ReturnType<typeof createToolCard>} ToolCard
  */
 
-/** @param {MessagePartOf<'tool_use'>} part */
-export function createToolCard(part) {
+/**
+ * @param {MessagePartOf<'tool_use'>} part
+ * @param {object} [o]
+ * @param {(ref: string) => Promise<string>} [o.output] the whole of an output that came cut short
+ * @param {() => void} [o.onSteps] the list of the subagent's steps is opened
+ */
+export function createToolCard(part, { output, onSteps } = {}) {
   const preview = toolPreview(part.name, part.input);
   const fields = fieldsOf(part.input);
   const filePath = fields.file_path ?? fields.path;
@@ -270,6 +275,8 @@ export function createToolCard(part) {
       : h('div', { 'data-part': 'tool-input' }, h('span', { 'data-part': 'tool-label' }, t('session.tool.input')), h('pre', {}, full));
   const slot = h('div', { 'data-part': 'tool-output-slot' });
   const body = h('div', { 'data-part': 'tool-body', hidden: !diff }, inputEl, slot);
+  /** Gets the rest of an output that came cut short, once somebody looks. @type {(() => void) | null} */
+  let fetchRest = null;
   const state = h('span', { 'data-part': 'tool-state' }, h('span', { class: 'ez-spin' }));
   const toggle = h(
     'button',
@@ -285,6 +292,7 @@ export function createToolCard(part) {
   );
   /** @param {boolean} v */
   const setOpen = (v) => {
+    if (v) fetchRest?.();
     body.hidden = !v;
     toggle.setAttribute('aria-expanded', String(v));
   };
@@ -334,32 +342,43 @@ export function createToolCard(part) {
         body,
       );
   sync();
-  /** Made on the first step. @type {{ list: HTMLDivElement, count: HTMLSpanElement } | null} */
+  /** Made on the first step. @type {{ list: HTMLDivElement, count: HTMLSpanElement, details: HTMLDetailsElement } | null} */
   let steps = null;
   let n = 0;
+  const countStep = () => {
+    if (!steps) {
+      const count = h('span', { class: 'ez-faint', 'data-part': 'subagent-count' });
+      const list = h('div', { 'data-part': 'subagent-list' });
+      const details = h(
+        'details',
+        {
+          'data-part': 'subagent-steps',
+          ontoggle: () => {
+            if (details.open) onSteps?.();
+          },
+        },
+        h('summary', {}, t('session.subagent.steps'), ' ', count),
+        list,
+      );
+      steps = { count, list, details };
+      el.insertBefore(details, todo ? slot : body);
+    }
+    n += 1;
+    steps.count.textContent = `(${n})`;
+    return steps;
+  };
   return {
     el,
+    stepsOpen: () => steps?.details.open ?? false,
+    /** A step that is not drawn while the list is closed. */
+    countStep: () => void countStep(),
     /**
      * A step of the subagent this tool started: a child tool card or a text line.
      * @param {Node} node
+     * @param {boolean} [counted] it was counted before
      */
-    addStep(node) {
-      if (!steps) {
-        steps = {
-          count: h('span', { class: 'ez-faint', 'data-part': 'subagent-count' }),
-          list: h('div', { 'data-part': 'subagent-list' }),
-        };
-        const details = h(
-          'details',
-          { 'data-part': 'subagent-steps' },
-          h('summary', {}, t('session.subagent.steps'), ' ', steps.count),
-          steps.list,
-        );
-        el.insertBefore(details, todo ? slot : body);
-      }
-      n += 1;
-      steps.count.textContent = `(${n})`;
-      steps.list.append(node);
+    addStep(node, counted = false) {
+      (counted && steps ? steps : countStep()).list.append(node);
     },
     /** @param {MessagePartOf<'tool_result'>} res */
     setResult(res) {
@@ -367,20 +386,38 @@ export function createToolCard(part) {
         el.dataset.state = 'done';
         return;
       } // the list is the result
-      const text = String(res.content ?? '');
-      const clipped = text.length > MAX_OUT ? `${text.slice(0, MAX_OUT)}\n…` : text;
+      const clip = (/** @type {string} */ x) => (x.length > MAX_OUT ? `${x.slice(0, MAX_OUT)}\n…` : x);
+      const { cut } = res;
+      const clipped = cut ? `${res.content}\n…` : clip(String(res.content ?? ''));
       const err = !!res.isError;
       el.dataset.state = err ? 'error' : 'done';
       state.replaceChildren(...(err ? [t('session.tool.error')] : []));
+      const pre = h('pre', {}, clipped || t('session.tool.empty'));
       const d = h(
         'div',
         { 'data-part': 'tool-output', 'data-error': err ? 'true' : null },
         h('span', { 'data-part': 'tool-label' }, err ? t('session.tool.error') : t('session.tool.output')),
-        h('pre', {}, clipped || t('session.tool.empty')),
+        pre,
       );
+      fetchRest =
+        cut && output
+          ? () => {
+              fetchRest = null;
+              output(cut.ref)
+                .then((all) => {
+                  pre.textContent = clip(all);
+                })
+                .catch(() => {
+                  // the start is on screen; opening it again asks again
+                  fetchRest = again;
+                });
+            }
+          : null;
+      const again = fetchRest;
       const imgs = res.images?.length ? h('div', { 'data-part': 'message-images' }, res.images.map(imageEl)) : null;
       slot.replaceChildren(...(imgs ? (clipped ? [imgs, d] : [imgs]) : [d]));
       sync();
+      if (!body.hidden) fetchRest?.();
       if (err || imgs) setOpen(true);
     },
   };

@@ -82,7 +82,11 @@ export function longMessages(n: number): SessionMessage[] {
 }
 
 /** Writes a session with `n` messages (see `longMessages`, their ids prefixed with the session's: `<id>-m<i>`) and returns its id; `drop` removes it again. */
-export async function seedLongSession(n: number, title = 'Long session'): Promise<{ id: string; drop: () => Promise<void> }> {
+export async function seedLongSession(
+  n: number,
+  title = 'Long session',
+  extra: SessionMessage[] = [],
+): Promise<{ id: string; drop: () => Promise<void> }> {
   const { openDb } = await import('../daemon/src/core/db.ts');
   const { SessionStore } = await import('../daemon/src/sessions/store.ts');
   const db = openDb(join(E2E_DIR, 'home', 'ezai.db'));
@@ -110,7 +114,7 @@ export async function seedLongSession(n: number, title = 'Long session'): Promis
       archived: false,
       context: null,
     });
-    for (const m of longMessages(n)) store.addMessage(id, { ...m, id: `${id}-${m.id}` });
+    for (const m of [...longMessages(n), ...extra]) store.addMessage(id, { ...m, id: `${id}-${m.id}` });
   });
   db.close();
   return { id, drop: async () => void (await daemonRequest('sessions.delete', { id })) };

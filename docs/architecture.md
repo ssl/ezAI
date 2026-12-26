@@ -30,6 +30,12 @@ Every code session's engine also starts ezAI's session tools (`daemon/src/sessio
 
 The Startup switch in Settings (or `ezai service install` on macOS) has the service manager run `ezai start`, the supervisor above. On macOS that is a launchd agent, `~/Library/LaunchAgents/nl.ezai.daemon.plist`, with `KeepAlive` for an exit other than 0. On Linux it is a systemd user unit, `~/.config/systemd/user/ezai.service`, with `WorkingDirectory` set to the ezAI folder, `ExecStart` the node and CLI the service code picks, `Environment=EZAI_SERVICE=systemd` (so the supervisor knows something starts it again and may exit with code 75 to get its own new code running; it exits 0 when it was stopped, which neither manager restarts), `Restart=on-failure`, and `KillMode=process`, which stops only the supervisor on a restart so session hosts live on; it is enabled with `systemctl --user enable` and not started at once. Switching it off only unregisters it, so a daemon running under it keeps running. With "Open the desktop app too" the supervisor opens the app after the first daemon of a login is ready, and not again after an update or a crash.
 
+## On a busy computer
+
+ezAI asks for little, so it has to keep answering when the agents' builds and tests take every core. A session host, and everything its engine starts, runs below the daemon and the app: on macOS in the utility class (`taskpolicy -c utility`), on Linux with a nice value of 5 (`lib/priority.ts`). The launchd agent has `ProcessType` `Interactive`, since launchd holds a job without it below every other program, and the desktop app it opens as well. `ezai start` adds it to the plist of an older version; launchd reads it at the next login, or at once with `ezai service install`.
+
+The web app keeps the newest page of the last 40 sessions and updates it from the events (`web/core/session-cache.js`). Opening one draws that copy, and the answer of `sessions.get` only when it differs.
+
 ## What survives what
 
 | What happens | A running turn of a code session | A waiting approval |

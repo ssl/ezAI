@@ -324,16 +324,16 @@ test('a session host of another protocol version is stopped; the turn it had ope
 
 test('without session hosts: turns that a restart cut off, of a code session and of a chat, are noted and run again', async () => {
   await boot({ hosts: false });
-  const coded = await code('[slow] code');
-  const chat = await client().request('sessions.create', { kind: 'chat', profileId: 'local', model: 'm', prompt: '[slow] chat' });
+  const coded = await code('[long] code');
+  const chat = await client().request('sessions.create', { kind: 'chat', profileId: 'local', model: 'm', prompt: '[long] chat' });
   await firstDelta(coded.id);
   await firstDelta(chat.id);
   const home = await detach();
 
   await boot({ home, hosts: false });
   for (const [sid, prompt] of [
-    [coded.id, '[slow] code'],
-    [chat.id, '[slow] chat'],
+    [coded.id, '[long] code'],
+    [chat.id, '[long] chat'],
   ] as const) {
     await until('the answer', async () => (await detail(sid)).messages.length === 3);
     await idle(sid);

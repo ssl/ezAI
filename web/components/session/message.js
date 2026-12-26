@@ -162,7 +162,7 @@ export function createLive(id) {
         // never cut a surrogate pair in half
         const c = text.charCodeAt(shown - 1);
         if (shown < text.length && c >= 0xd800 && c <= 0xdbff) shown++;
-        renderMarkdown(textEl, text.slice(0, shown));
+        renderMarkdown(textEl, text.slice(0, shown), false);
         notify?.();
       }
     }
@@ -203,7 +203,7 @@ export function createLive(id) {
         text += chunk;
         if (atOnce) {
           shown = text.length;
-          renderMarkdown(textEl, text);
+          renderMarkdown(textEl, text, false);
           onChange?.();
         }
       }

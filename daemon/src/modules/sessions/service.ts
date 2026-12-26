@@ -21,6 +21,10 @@ export function createSessionsService(ctx: SessionsCtx, reattached: Promise<void
       goal: goals.get(id) ?? null,
     }),
     has: (id) => store.get(id) !== null,
+    info: (id) => {
+      const r = store.get(id);
+      return r ? sessionInfo(ctx, r) : null;
+    },
     pageAllowed: (id, origin) => pageAllowed(ctx, id, origin),
     computer: (id) => store.get(id)?.computer === true,
     bypass: (id) => store.get(id)?.permissionMode === 'bypass',

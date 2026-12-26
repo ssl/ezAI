@@ -3,6 +3,7 @@ import { masterHub } from '../core/master.js';
 import { NAV } from '../core/nav.js';
 import { safeDecode } from '../core/paths.js';
 import { keepFocus } from '../core/refocus.js';
+import { sessionCache } from '../core/session-cache.js';
 import { dial, h, icon, navigate, profileColorVar, t } from '../core/ui.js';
 import { openPalette } from './palette.js';
 import { openUpdatePanel } from './update-panel.js';
@@ -17,9 +18,12 @@ const mac = /Mac/.test(navigator.platform);
  */
 function dayBucket(iso, now = new Date()) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const at = new Date(iso).getTime();
+  const at = Date.parse(iso);
   return at >= midnight ? 'today' : at >= midnight - 86_400_000 ? 'yesterday' : 'earlier';
 }
+
+/** ISO times sort as plain text; localeCompare is many times slower. @param {Session} a @param {Session} b */
+const newestFirst = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
 /**
  * What a session is doing, as one small mark: a spinner (busy), a pause (waits for the user), a bar (limit).
@@ -129,29 +133,51 @@ export function mountSidebar(el, ctx, top, conn, account) {
   let showArchive = false;
   // every change to any session redraws the list, so the focus is found again in the new one
   const renderList = () => keepFocus(list, 'data-session', drawList);
+  /** What the list shows now: every event of every session comes by, and most change nothing here. */
+  let shownList = '';
+  /** The rows by session, used again while nothing in them changed. @type {Map<string, { key: string, el: HTMLElement }>} */
+  let rows = new Map();
   function drawList() {
     const { sessions, profiles } = ctx.state.get();
     const activeSid = /^\/s\/([^/]+)/.exec(currentPath())?.[1];
     const activeId = activeSid ? safeDecode(activeSid) : null;
-    const items = sessions.filter((s) => !s.archived && !s.hidden).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    const archived = sessions.filter((s) => s.archived && !s.hidden).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const items = sessions.filter((s) => !s.archived && !s.hidden).sort(newestFirst);
+    const archived = sessions.filter((s) => s.archived && !s.hidden).sort(newestFirst);
+    /** @type {(s: Session) => string} */
+    const keyOf = (s) => {
+      const p = profiles.find((x) => x.id === s.profileId);
+      const free = p && usable(p) && metered(p) ? headroom(limits.limits.get(p.id)) : null;
+      return JSON.stringify([s.id, s.title, s.status, s.id === activeId, p?.label, p?.color, free]);
+    };
+    const keys = new Map([...items, ...(showArchive ? archived : [])].map((s) => [s.id, keyOf(s)]));
+    const now = new Date();
+    const buckets = new Map(items.map((s) => [s.id, dayBucket(s.updatedAt, now)]));
+    const next = `${items.map((s) => `${buckets.get(s.id)}${keys.get(s.id)}`).join()}|${showArchive}${archived.length}${showArchive ? archived.map((s) => keys.get(s.id)).join() : ''}`;
+    if (next === shownList) return;
+    shownList = next;
+    const before = rows;
+    rows = new Map();
+    /** @type {(s: Session) => HTMLElement} */
+    const rowOf = (s) => {
+      const key = keys.get(s.id) ?? '';
+      const had = before.get(s.id);
+      const el = had?.key === key ? had.el : sessionItem(s, profiles, activeId);
+      rows.set(s.id, { key, el });
+      return el;
+    };
     if (!items.length && !archived.length) {
       list.replaceChildren(h('p', { class: 'ez-faint', 'data-part': 'sidebar-empty' }, t('sidebar.empty')));
       return;
     }
     const groups = ['today', 'yesterday', 'earlier']
       .map((bucket) => {
-        const group = items.filter((s) => dayBucket(s.updatedAt) === bucket);
+        const group = items.filter((s) => buckets.get(s.id) === bucket);
         return group.length
           ? h(
               'section',
               { 'data-part': 'node-group' },
               h('h2', { 'data-part': 'node-heading' }, t(`sidebar.${bucket}`)),
-              h(
-                'div',
-                { 'data-part': 'node-sessions' },
-                group.map((s) => sessionItem(s, profiles, activeId)),
-              ),
+              h('div', { 'data-part': 'node-sessions' }, group.map(rowOf)),
             )
           : null;
       })
@@ -179,13 +205,7 @@ export function mountSidebar(el, ctx, top, conn, account) {
                 h('span', { class: 'ez-sr' }, t('sidebar.archive')),
                 h('span', { 'data-part': 'archive-count' }, String(archived.length)),
               ),
-              showArchive
-                ? h(
-                    'div',
-                    { 'data-part': 'node-sessions' },
-                    archived.map((s) => sessionItem(s, profiles, activeId)),
-                  )
-                : null,
+              showArchive ? h('div', { 'data-part': 'node-sessions' }, archived.map(rowOf)) : null,
             ),
           ]
         : []),
@@ -282,6 +302,16 @@ export function mountSidebar(el, ctx, top, conn, account) {
     },
     { passive: false },
   );
+  // the text is fetched while the pointer is still on its way to the click
+  for (const ev of ['pointerover', 'pointerdown', 'focusin'])
+    list.addEventListener(
+      ev,
+      (e) => {
+        const id = e.target instanceof Element ? e.target.closest('[data-session]')?.getAttribute('data-session') : null;
+        if (id) sessionCache(ctx.client).prefetch(id);
+      },
+      { passive: true },
+    );
   // tabs that run off the strip fade out at that edge instead of being cut mid-letter
   const fade = () => {
     const max = list.scrollWidth - list.clientWidth;

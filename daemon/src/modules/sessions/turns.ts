@@ -10,11 +10,16 @@ import { requestApproval } from './approvals.ts';
 import { emitUpdated, type LiveTurn, mustGet, nowIso, type SessionsCtx, setStatus } from './context.ts';
 import { text } from './texts.ts';
 
+/** How long streamed text is gathered before it goes out as one frame: shorter than the eye notices. */
+const DELTA_MS = 40;
+
 const hearsSessions = (c: Client): boolean => c.scopes.has('admin') || c.scopes.has('sessions');
 
 /** For a client that connected after the message began. */
 export function catchUpStream(ctx: SessionsCtx, id: string, client: Client): void {
-  const open = ctx.lives.get(id)?.open;
+  const live = ctx.lives.get(id);
+  live?.flush();
+  const open = live?.open;
   // also to a client that had the chunks: the view that showed them may be gone, and the one asking now starts empty
   if (!open || !hearsSessions(client)) return;
   open.seen.add(client);
@@ -49,6 +54,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
     requests: new Map(),
     curMsg: last?.role === 'assistant' ? last.id : null,
     open: null,
+    flush: () => flush(),
     done: Promise.resolve(),
     finish: (e) => finish(e),
     ...(takesModePerTurn(ctx, row.profileId, row.kind) ? { fixedMode: row.permissionMode } : {}),
@@ -74,13 +80,36 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
   };
   const ownSession = row.kind === 'code' || claudeChat();
 
-  const sink: TurnSink = {
+  /** Streamed text that is on its way out: the engine hands it over a word at a time, and a frame per word per session adds up. */
+  let held: { messageId: string; part: 'text' | 'thinking'; text: string } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const h = held;
+    held = null;
+    if (!h || !live.open) return;
+    for (const c of live.open.seen) {
+      if (!app.clients.has(c)) continue;
+      try {
+        app.emitTo(c, 'session.delta', { sid: id, ...h });
+      } catch (e) {
+        // on a timer nobody catches: one client whose connection breaks must not take the daemon down
+        app.log.warn('could not send streamed text', { session: id, error: errText(e) });
+      }
+    }
+  };
+
+  const direct: TurnSink = {
     delta: (messageId, part, text) => {
+      if (held && (held.messageId !== messageId || held.part !== part)) flush();
       // only clients there from the first chunk get the stream; a later one is sent what it missed with sessions.get, so nobody sees a text with a hole
       if (live.open?.id !== messageId)
         live.open = { id: messageId, text: '', thinking: '', seen: new Set([...app.clients].filter(hearsSessions)) };
       live.open[part] += text;
-      for (const c of live.open.seen) if (app.clients.has(c)) app.emitTo(c, 'session.delta', { sid: id, messageId, part, text });
+      if (held) held.text += text;
+      else held = { messageId, part, text };
+      timer ??= setTimeout(flush, DELTA_MS);
     },
     message: (parts, model, mid) => {
       const message: SessionMessage = {
@@ -178,6 +207,27 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
     },
   };
 
+  // whatever else happens in the turn comes after the text before it
+  const sink: TurnSink = {
+    ...direct,
+    message: (...a) => {
+      flush();
+      direct.message(...a);
+    },
+    tool: (...a) => {
+      flush();
+      direct.tool(...a);
+    },
+    approval: (...a) => {
+      flush();
+      return direct.approval(...a);
+    },
+    limit: (...a) => {
+      flush();
+      direct.limit(...a);
+    },
+  };
+
   /** Recording the outcome may fail (the store, a listener); the turn ends all the same, or its session stays busy for good. */
   const record = (step: () => void) => {
     try {
@@ -190,6 +240,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
   /** Never throws: callers settle a turn from a catch block, where nothing is left to catch it. */
   const finish = (e?: unknown) => {
     if (lives.get(id) !== live) return;
+    flush();
     if (ctx.stopping) {
       lives.delete(id);
       settle();
@@ -198,7 +249,7 @@ export function beginTurn(ctx: SessionsCtx, id: string, opts: { resume?: boolean
     record(() => {
       if (!e || live.ctl.signal.aborted || !store.get(id)) return;
       const message = errText(e);
-      if (looksLikeLimit(message)) sink.limit(message);
+      if (looksLikeLimit(message)) direct.limit(message);
       else {
         failed = true;
         setStatus(ctx, id, 'error');

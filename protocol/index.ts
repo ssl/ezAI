@@ -289,12 +289,26 @@ export interface ContextFill {
   window: number;
 }
 
+/** `content` is only the start of a tool's output of `length` characters: `sessions.output` has all of it. */
+export interface OutputCut {
+  ref: string;
+  length: number;
+}
+
 /** parentToolUseId: set on parts produced inside a subagent (the Task/Agent tool_use that started it). */
 export type MessagePart =
   | { type: 'text'; text: string; parentToolUseId?: string }
   | { type: 'thinking'; text: string; parentToolUseId?: string }
   | { type: 'tool_use'; toolUseId: string; name: string; input: unknown; parentToolUseId?: string }
-  | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean; images?: ImageData[]; parentToolUseId?: string }
+  | {
+      type: 'tool_result';
+      toolUseId: string;
+      content: string;
+      isError?: boolean;
+      images?: ImageData[];
+      parentToolUseId?: string;
+      cut?: OutputCut;
+    }
   | ({ type: 'image'; parentToolUseId?: string } & ImageData)
   /** A file the user sent along (`sessions.upload`), kept by the daemon at `path`, outside the session's folder. */
   | { type: 'file'; name: string; path: string; size: number; mediaType: string; parentToolUseId?: string }

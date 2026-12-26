@@ -1,7 +1,8 @@
 // Lookups for the composer: slash commands, skills and @file search.
 
 import type { Stats } from 'node:fs';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { parseFrontmatter } from '../lib/frontmatter.ts';
 
@@ -59,29 +60,20 @@ const MAX_FILES = 8000;
 // directory symlinks are followed, so loops of them could otherwise keep the walk going without ever finding a file
 const MAX_DIRS = 4000;
 
-/** Bounded in files, folders and depth; build output and hidden folders are skipped. */
-function walk(root: string): string[] {
+/** Bounded in files, folders and depth; build output and hidden folders are skipped. Asynchronous: a large tree must not hold up the daemon. */
+async function walk(root: string): Promise<string[]> {
   const files: string[] = [];
   const stack = [root];
   let dirs = 0;
   while (stack.length && files.length < MAX_FILES && dirs++ < MAX_DIRS) {
     const dir = stack.pop();
     if (dir === undefined) break;
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      continue;
-    }
-    for (const n of names) {
-      if (SKIP.has(n) || (n.startsWith('.') && n !== '.claude')) continue;
-      const full = join(dir, n);
-      let st: Stats;
-      try {
-        st = statSync(full);
-      } catch {
-        continue;
-      }
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (SKIP.has(e.name) || (e.name.startsWith('.') && e.name !== '.claude')) continue;
+      const full = join(dir, e.name);
+      const st = e.isSymbolicLink() ? await stat(full).catch(() => null) : e;
+      if (!st) continue;
       if (st.isDirectory()) {
         if (relative(root, full).split('/').length <= 8) stack.push(full);
       } else files.push(relative(root, full));
@@ -91,14 +83,14 @@ function walk(root: string): string[] {
 }
 
 /** Files under cwd whose path contains every word of q (case-insensitive), best (shortest, name-match) first. */
-export type FileSearch = (cwd: string, q: string, limit?: number) => string[];
+export type FileSearch = (cwd: string, q: string, limit?: number) => Promise<string[]>;
 
 /** Keeps a short-lived listing per folder, so typing after @ does not walk the tree on every key. */
 export function createFileSearch(opts: { ttlMs?: number; maxRoots?: number } = {}): FileSearch {
   const { ttlMs = 15_000, maxRoots = 8 } = opts;
-  const cache = new Map<string, { at: number; files: string[] }>(); // insertion order = age
+  const cache = new Map<string, { at: number; files: Promise<string[]> }>(); // insertion order = age
 
-  function list(root: string): string[] {
+  function list(root: string): Promise<string[]> {
     const now = Date.now();
     const hit = cache.get(root);
     if (hit && now - hit.at < ttlMs) return hit.files;
@@ -112,14 +104,14 @@ export function createFileSearch(opts: { ttlMs?: number; maxRoots?: number } = {
     return files;
   }
 
-  return (cwd, q, limit = 12) => {
+  return async (cwd, q, limit = 12) => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const rank = (f: string) => {
       const l = f.toLowerCase();
       const base = l.slice(l.lastIndexOf('/') + 1);
       return (words.every((w) => base.includes(w)) ? 0 : 1000) + f.length;
     };
-    return list(cwd)
+    return (await list(cwd))
       .filter((f) => {
         const l = f.toLowerCase();
         return words.every((w) => l.includes(w));
@@ -171,36 +163,34 @@ export function syncGlobalSkills(skillsDir: string, configDir: string, wanted: (
 }
 
 /** A relative path named in a chat rarely sits under the session's folder: try it, then search the roots outward, shallowest first. Of several hits the most recently changed wins. */
-export function locateRelative(rel: string, roots: string[], cwd?: string | null, maxDepth = 4, maxDirs = 4000): string | null {
+export async function locateRelative(
+  rel: string,
+  roots: string[],
+  cwd?: string | null,
+  maxDepth = 4,
+  maxDirs = 4000,
+): Promise<string | null> {
   const clean = rel.replace(/^\.\//, '');
   if (!clean || isAbsolute(clean) || clean.split('/').includes('..')) return null;
-  const isFile = (p: string) => {
-    try {
-      return statSync(p).isFile();
-    } catch {
-      return false;
-    }
+  const fileAt = async (path: string) => {
+    const st = await stat(path).catch(() => null);
+    return st?.isFile() ? { path, at: st.mtimeMs } : null;
   };
-  if (cwd && isFile(join(cwd, clean))) return join(cwd, clean);
-  let level = roots.map((r) => r);
+  if (cwd && (await fileAt(join(cwd, clean)))) return join(cwd, clean);
+  let level = [...roots];
   let seen = 0;
   for (let depth = 0; depth <= maxDepth && level.length && seen < maxDirs; depth++) {
-    const hits: string[] = [];
+    const hits: { path: string; at: number }[] = [];
     const next: string[] = [];
     for (const dir of level) {
       if (++seen > maxDirs) break;
-      const cand = join(dir, clean);
-      if (isFile(cand)) hits.push(cand);
-      let names: import('node:fs').Dirent[] = [];
-      try {
-        names = readdirSync(dir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const n of names) if (n.isDirectory() && !SKIP.has(n.name) && !n.name.startsWith('.')) next.push(join(dir, n.name));
+      const hit = await fileAt(join(dir, clean));
+      if (hit) hits.push(hit);
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const n of entries) if (n.isDirectory() && !SKIP.has(n.name) && !n.name.startsWith('.')) next.push(join(dir, n.name));
     }
-    const newest = hits.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-    if (newest) return newest;
+    const newest = hits.sort((a, b) => b.at - a.at)[0];
+    if (newest) return newest.path;
     level = next;
   }
   return null;

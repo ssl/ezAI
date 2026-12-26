@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import type { SessionMessage } from '../../protocol/index.ts';
 import { MAX_INPUT } from '../src/host/protocol.ts';
 import { withImageRefs } from '../src/modules/sessions/context.ts';
+import { SessionStore } from '../src/sessions/store.ts';
 import { connect, must, partText, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines, within } from './helpers.ts';
 
 useFakeEngines({ chat: true });
@@ -43,7 +44,7 @@ test('create streams deltas, the message and usage, and get returns the history'
   assert.equal(s.title, 'hello world');
   await idle(s.id);
   const deltas = c.eventsOf('session.delta', (e) => e.sid === s.id);
-  assert.ok(deltas.length >= 3);
+  assert.ok(deltas.length);
   assert.equal(deltas.map((d) => d.text).join(''), 'Echo: hello world');
   const msg = must(c.eventsOf('session.message', (e) => e.sid === s.id && e.message.role === 'assistant')[0], 'assistant message event');
   assert.equal(msg.message.id, deltas[0]?.messageId);
@@ -551,6 +552,44 @@ test('with imageRefs history sends large images as a reference that sessions.ima
   await idle(other.id);
   for (const bad of [`${s.id}/nope/0`, 'nope', `${s.id}/${ref?.ref?.split('/')[1]}/9`, `${other.id}/${ref?.ref?.split('/')[1]}/0`])
     assert.equal((await c.raw('sessions.image', { ref: bad })).error?.code, 'not_found', bad);
+});
+
+test('with trim long tool output comes as its start, a subagent step shorter still; sessions.output gives the whole', async () => {
+  const s = await create({ prompt: 'trim' });
+  await idle(s.id);
+  const store = new SessionStore(td.app.db);
+  const long = 'x'.repeat(20_000);
+  store.addMessage(s.id, {
+    id: 'trim-m',
+    role: 'assistant',
+    createdAt: new Date().toISOString(),
+    parts: [
+      { type: 'tool_use', toolUseId: 'trim-t', name: 'Task', input: {} },
+      { type: 'tool_result', toolUseId: 'trim-t', content: long },
+      { type: 'tool_result', toolUseId: 'trim-u', content: long, parentToolUseId: 'trim-t' },
+      { type: 'tool_result', toolUseId: 'trim-v', content: 'short' },
+    ],
+  });
+  const outputs = (m: SessionMessage[]) => m.flatMap((x) => x.parts).flatMap((p) => (p.type === 'tool_result' ? [p] : []));
+  const whole = outputs((await c.request('sessions.get', { id: s.id })).messages);
+  assert.deepEqual(
+    whole.map((p) => [p.content.length, p.cut]),
+    [
+      [20_000, undefined],
+      [20_000, undefined],
+      [5, undefined],
+    ],
+  );
+  for (const op of ['sessions.get', 'sessions.messages'] as const) {
+    const [out, step, short] = outputs((await c.request(op, { id: s.id, trim: true })).messages);
+    assert.equal(out?.content.length, 4000);
+    assert.equal(out?.cut?.length, 20_000);
+    assert.equal(step?.content.length, 400);
+    assert.equal(short?.cut, undefined);
+    assert.equal((await c.request('sessions.output', { ref: step?.cut?.ref ?? '' })).content, long);
+  }
+  for (const bad of ['nope', `${s.id}/trim-m/0`, `${s.id}/trim-m/9`, 'other/trim-m/1'])
+    assert.equal((await c.raw('sessions.output', { ref: bad })).error?.code, 'not_found', bad);
 });
 
 test('withImageRefs also slims the screenshots of a tool result, each by its own reference', () => {

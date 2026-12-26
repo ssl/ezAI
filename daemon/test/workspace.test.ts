@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { Worker } from 'node:worker_threads';
 import { createFileSearch, listCommands } from '../src/sessions/workspace.ts';
 import { tempDir, within } from './helpers.ts';
 
-test('searchFiles matches path words, skips node_modules and puts name matches first', () => {
+test('searchFiles matches path words, skips node_modules and puts name matches first', async () => {
   const d = tempDir('ws');
   mkdirSync(join(d, 'src/deep'), { recursive: true });
   mkdirSync(join(d, 'node_modules/x'), { recursive: true });
@@ -15,28 +13,17 @@ test('searchFiles matches path words, skips node_modules and puts name matches f
   writeFileSync(join(d, 'src/deep/readme-app.md'), '');
   writeFileSync(join(d, 'node_modules/x/app.js'), '');
   const searchFiles = createFileSearch();
-  assert.deepEqual(searchFiles(d, 'app'), ['src/app.ts', 'src/deep/readme-app.md']);
-  assert.deepEqual(searchFiles(d, 'deep readme'), ['src/deep/readme-app.md']);
+  assert.deepEqual(await searchFiles(d, 'app'), ['src/app.ts', 'src/deep/readme-app.md']);
+  assert.deepEqual(await searchFiles(d, 'deep readme'), ['src/deep/readme-app.md']);
 });
 
 test('file search stops in a tree of directory symlink loops that holds no files', async () => {
   const d = tempDir('ws-loops');
   for (let n = 0; n < 6; n++) symlinkSync(d, join(d, `loop${n}`));
-  // the walk is synchronous, so it runs in a worker that can be stopped when it does not end
-  const module = new URL('../src/sessions/workspace.ts', import.meta.url).href;
-  const worker = new Worker(
-    `import(${JSON.stringify(module)}).then((m) => require('node:worker_threads').parentPort.postMessage(m.createFileSearch()(${JSON.stringify(d)}, 'note')))`,
-    { eval: true },
-  );
-  try {
-    const found = await within(once(worker, 'message'), 10_000, 'the walk');
-    assert.deepEqual(found, [[]]);
-  } finally {
-    await worker.terminate();
-  }
+  assert.deepEqual(await within(createFileSearch()(d, 'note'), 10_000, 'the walk'), []);
 });
 
-test('file search: keeps the listings of a bounded number of folders, and each search has its own', () => {
+test('file search: keeps the listings of a bounded number of folders, and each search has its own', async () => {
   const dirs = [1, 2, 3].map((n) => {
     const d = tempDir(`ws${n}`);
     writeFileSync(join(d, 'note.md'), '');
@@ -45,14 +32,14 @@ test('file search: keeps the listings of a bounded number of folders, and each s
   const [first, second, third] = dirs;
   assert.ok(first && second && third);
   const search = createFileSearch({ maxRoots: 2 });
-  for (const d of dirs) assert.deepEqual(search(d, 'note'), ['note.md']);
+  for (const d of dirs) assert.deepEqual(await search(d, 'note'), ['note.md']);
   for (const d of dirs) writeFileSync(join(d, 'note-2.md'), '');
   // the two newest listings are still held (and so a little stale); the oldest was dropped to make room and is read again
-  assert.deepEqual(search(third, 'note'), ['note.md']);
-  assert.deepEqual(search(second, 'note'), ['note.md']);
-  assert.deepEqual(search(first, 'note'), ['note.md', 'note-2.md']);
+  assert.deepEqual(await search(third, 'note'), ['note.md']);
+  assert.deepEqual(await search(second, 'note'), ['note.md']);
+  assert.deepEqual(await search(first, 'note'), ['note.md', 'note-2.md']);
   // another search (another daemon in the same process) shares nothing with the first
-  assert.deepEqual(createFileSearch()(third, 'note'), ['note.md', 'note-2.md']);
+  assert.deepEqual(await createFileSearch()(third, 'note'), ['note.md', 'note-2.md']);
 });
 
 test('listCommands: project commands and skills with descriptions; project overrides config dir', () => {
@@ -124,8 +111,8 @@ test('locateRelative: session folder first, then around the roots; newest wins; 
   writeFileSync(join(root, 'other/docs/redesign/a.html'), 'y');
   writeFileSync(join(root, 'node_modules/x/docs/z.html'), 'n');
   utimesSync(join(root, 'other/docs/redesign/a.html'), new Date(2020, 1, 1), new Date(2020, 1, 1));
-  assert.equal(locateRelative('docs/redesign/a.html', [root], root), join(root, 'ezAI/docs/redesign/a.html')); // newest
-  assert.equal(locateRelative('docs/redesign/a.html', [root], join(root, 'other')), join(root, 'other/docs/redesign/a.html')); // session folder first
-  assert.equal(locateRelative('docs/z.html', [root], root), null); // node_modules is skipped
-  assert.equal(locateRelative('../etc/passwd', [root], root), null);
+  assert.equal(await locateRelative('docs/redesign/a.html', [root], root), join(root, 'ezAI/docs/redesign/a.html')); // newest
+  assert.equal(await locateRelative('docs/redesign/a.html', [root], join(root, 'other')), join(root, 'other/docs/redesign/a.html')); // session folder first
+  assert.equal(await locateRelative('docs/z.html', [root], root), null); // node_modules is skipped
+  assert.equal(await locateRelative('../etc/passwd', [root], root), null);
 });

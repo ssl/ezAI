@@ -274,6 +274,7 @@ export function createComposer({
   return {
     el,
     focus: () => ta.focus(),
+    commandsCame: () => extras.commandsCame(),
     putBack,
     /**
      * A message taken back from the conversation, in front of what is typed.

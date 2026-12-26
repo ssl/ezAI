@@ -171,11 +171,19 @@ export const COMMANDS: Record<string, Command> = {
     if (holder) throw new AlreadyRunningError(ezaiHome(), holder.pid);
     const { supervise } = await import('./supervisor.ts');
     const { execRun } = await import('./lib/run.ts');
-    const { runningAs } = await import('./lib/startup.ts');
+    const { refreshPlist, runningAs } = await import('./lib/startup.ts');
     const desktop = await import('./lib/desktop.ts');
     const home = ezaiHome();
     // launchd (our own service) and a systemd unit that says so both start ezAI at login, and a new supervisor after this one exits
     const atLogin = runningAs() !== null;
+    try {
+      if (runningAs() === 'launchd' && refreshPlist())
+        console.log(
+          '[ezai] updated the login item: ezAI gets the priority of an app from the next login, or now with `ezai service install`',
+        );
+    } catch (e) {
+      console.error(`[ezai] could not update the login item: ${errText(e)}`);
+    }
     const sup = supervise({
       home,
       root: PACKAGE_ROOT,

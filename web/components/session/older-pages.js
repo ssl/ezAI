@@ -1,6 +1,12 @@
 // A long history arrives a page at a time: the newest with the session, older ones as the reader scrolls up.
 import { h, t } from '../../core/ui.js';
 
+/** Messages drawn at once when a session opens: a screen full. The rest of the page follows right after the first paint. */
+export const FIRST = 8;
+const STEP = 14;
+/** Between those steps: somebody clicking through sessions gets the next one first. */
+const REST_MS = 80;
+
 /** Messages per page: enough to fill a screen many times over, few enough to draw in a frame. */
 export const PAGE = 50;
 
@@ -10,7 +16,12 @@ export const PAGE = 50;
  * @param {string} id
  * @param {string | null} oldest
  */
-export const windowParams = (id, oldest) => (oldest ? { id, from: oldest, imageRefs: true } : { id, limit: PAGE, imageRefs: true });
+export const windowParams = (id, oldest) => ({
+  id,
+  ...(oldest ? { from: oldest } : { limit: PAGE }),
+  imageRefs: true,
+  trim: true,
+});
 
 /**
  * Starts fetching when the top is less than a screen away, so the reader rarely has to wait for it.
@@ -32,12 +43,17 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
   /** The oldest message shown. @type {string | null} */
   let oldest = null;
   let more = false;
+  let fetched = false;
   let failed = false;
   /** Counts the (re)loads of the history, so a page that arrives after one is dropped. */
   let generation = 0;
   /** @type {Promise<void> | null} */
   let busy = null;
   let disposed = false;
+  /** Messages that are here but not drawn yet, oldest first. @type {SessionMessage[]} */
+  let rest = [];
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let drawing = null;
 
   const row = h('div', { 'data-part': 'history-more', role: 'status' });
   function paint() {
@@ -60,6 +76,28 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     else row.replaceChildren(h('span', { class: 'ez-spin', 'aria-hidden': 'true' }), h('span', {}, t('session.older.loading')));
   }
 
+  /** Draws the newest `n` of what is here above what is shown. @param {number} n */
+  function drawRest(n) {
+    const page = rest.splice(-n);
+    if (!page.length) return;
+    keep(() => {
+      const rows = transcript.older(page);
+      row.after(...rows, ...(more || rest.length ? [] : transcript.unpark()));
+      row.hidden = rest.length > 0;
+      if (!more && !rest.length) row.remove();
+    }, row);
+  }
+  /** A few at a time with the browser free to paint and take a click in between. */
+  function drawOn() {
+    drawing = setTimeout(() => {
+      drawing = null;
+      if (disposed) return;
+      drawRest(STEP);
+      if (rest.length) drawOn();
+      else fill();
+    }, REST_MS);
+  }
+
   /** @param {boolean} all */
   async function fetchPage(all) {
     const at = generation;
@@ -70,7 +108,7 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     /** @type {MessagePage} */
     let page;
     try {
-      page = await client.request('sessions.messages', { id, before, imageRefs: true, ...(all ? {} : { limit: PAGE }) });
+      page = await client.request('sessions.messages', { id, before, imageRefs: true, trim: true, ...(all ? {} : { limit: PAGE }) });
     } catch {
       if (at !== generation || disposed) return;
       failed = true;
@@ -80,6 +118,7 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     if (at !== generation || disposed) return;
     messages.setAttribute('aria-busy', 'true'); // a screen reader need not read out a page of history
     keep(() => {
+      fetched = true;
       const rows = transcript.older(page.messages);
       oldest = page.messages[0]?.id ?? oldest;
       more = page.hasMore && page.messages.length > 0;
@@ -96,6 +135,7 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
    * @returns {Promise<void>}
    */
   function older(all = false) {
+    if (rest.length) drawRest(all ? rest.length : STEP);
     if (!more || disposed) return Promise.resolve();
     if (busy) return all ? busy.then(() => older(true)) : busy;
     const p = fetchPage(all).finally(() => {
@@ -107,7 +147,7 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
 
   /** A history shorter than the screen cannot be scrolled up, so it fills itself. */
   function fill() {
-    if (more && !failed && nearTop(messages)) older();
+    if (more && !rest.length && !failed && nearTop(messages)) older();
   }
 
   messages.addEventListener('scroll', () => {
@@ -118,28 +158,37 @@ export function createOlderPages({ client, id, messages, transcript, keep }) {
     /**
      * After the history was drawn anew: where it starts and whether there is more before that.
      * @param {MessagePage} page
+     * @param {SessionMessage[]} [undrawn] the start of the page, still to be drawn
      */
-    reset(page) {
+    reset(page, undrawn = []) {
       generation += 1;
+      if (drawing) clearTimeout(drawing);
+      drawing = null;
+      rest = [...undrawn];
       busy = null;
       failed = false;
       oldest = page.messages[0]?.id ?? null;
       more = page.hasMore && !!oldest;
-      if (more) {
+      row.hidden = rest.length > 0;
+      if (more || rest.length) {
         paint();
         messages.prepend(row);
+        if (rest.length) drawOn();
       } else {
         row.remove();
         messages.prepend(...transcript.unpark());
       }
     },
     oldest: () => oldest,
+    /** The reader went further back than the first page. */
+    drew: () => fetched,
     fill,
     older,
     /** Everything that is not shown yet, for what needs the whole conversation on screen (find in page). */
     all: () => older(true),
     dispose() {
       disposed = true;
+      if (drawing) clearTimeout(drawing);
     },
   };
 }

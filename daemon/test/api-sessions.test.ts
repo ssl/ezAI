@@ -103,7 +103,7 @@ describe('sessions on API accounts', () => {
     const g = await settled(s.id);
     assert.equal(g.session.status, 'idle');
     assert.equal(lastText(g), 'Echo: hello there');
-    assert.ok(c.eventsOf('session.delta', (e) => e.sid === s.id).length >= 3);
+    assert.ok(c.eventsOf('session.delta', (e) => e.sid === s.id).length);
     const usage = must(c.eventsOf('session.usage', (e) => e.sid === s.id)[0], 'usage event');
     assert.deepEqual(
       [usage.profileId, usage.model, usage.inputTokens, usage.cacheReadTokens, usage.outputTokens, usage.costUsd],

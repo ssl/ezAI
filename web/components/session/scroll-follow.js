@@ -90,8 +90,9 @@ export function createScrollFollow(messages) {
    * @param {Element | null} [above] a row that stays above the added ones, so it cannot be the one to hold still
    */
   function keep(change, above = null) {
-    const top = messages.getBoundingClientRect().top;
-    const anchor = [...messages.children].find((row) => row !== above && row.getBoundingClientRect().bottom > top) ?? null;
+    // at the bottom nothing has to be measured: it stays there
+    const top = stick ? 0 : messages.getBoundingClientRect().top;
+    const anchor = stick ? null : ([...messages.children].find((row) => row !== above && row.getBoundingClientRect().bottom > top) ?? null);
     const was = anchor?.getBoundingClientRect().top ?? 0;
     redrawing = true;
     try {
@@ -138,6 +139,7 @@ export function createScrollFollow(messages) {
 
   return {
     jump,
+    atBottom: () => stick,
     toBottom,
     redraw,
     keep,

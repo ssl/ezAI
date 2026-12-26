@@ -40,9 +40,9 @@ export function registerClaudeCodeOps(ctx: SessionsCtx): void {
   app.op('sessions.files', {
     scope: 'sessions',
     params: S.obj({ ...idProps, cwd: S.optStr({ maxLength: 4096 }), q: S.str({ maxLength: 200 }) }),
-    handler: (p: IdP & { cwd?: string; q: string }) => {
+    handler: async (p: IdP & { cwd?: string; q: string }) => {
       const cwd = p.id ? mustGet(ctx, refId(p)).cwd : p.cwd ? resolveCwd(app, p.cwd, false) : null;
-      return { files: cwd ? searchFiles(cwd, p.q) : [] };
+      return { files: cwd ? await searchFiles(cwd, p.q) : [] };
     },
   });
 

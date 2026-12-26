@@ -97,6 +97,9 @@ export function toInfo(r: SessionRow): SessionInfo {
   return info;
 }
 
+/** How many tool calls are remembered with their message. */
+const TOOLS_KEPT = 5000;
+
 const MSG_COLS = 'id, role, parts, model, created_at, meta';
 type MsgRow = {
   seq?: number;
@@ -179,6 +182,15 @@ export class SessionStore {
         ALTER TABLE sessions ADD COLUMN recovery INTEGER NOT NULL DEFAULT 0;`,
       },
       { name: 'session_messages_002', sql: 'ALTER TABLE session_messages ADD COLUMN meta TEXT;' },
+      {
+        // parts that came after their message was stored, a row each: rewriting the whole message for every step of a subagent made each step slower than the last
+        name: 'session_parts_001',
+        sql: `
+        CREATE TABLE session_parts (
+          seq INTEGER PRIMARY KEY, message_id TEXT NOT NULL REFERENCES session_messages(id) ON DELETE CASCADE, parts TEXT NOT NULL
+        );
+        CREATE INDEX session_parts_mid ON session_parts(message_id, seq);`,
+      },
       {
         // a conversation taken back to an earlier message: where the engine resumes next, and what was taken out of the history
         name: 'session_forks_001',
@@ -365,6 +377,7 @@ export class SessionStore {
         m.createdAt,
         m.switch || m.from ? JSON.stringify({ ...(m.switch ? { switch: m.switch } : {}), ...(m.from ? { from: m.from } : {}) }) : null,
       );
+    this.noteTools(m.id, m.parts);
   }
 
   /** Message `mid` and every later one of the session, oldest first; null when `mid` is no message of it. */
@@ -375,12 +388,9 @@ export class SessionStore {
   /** The messages after `mid` (all of them when null), oldest first. */
   private messagesAfter(sid: string, mid: string | null): SessionMessage[] {
     const seq = mid ? row<{ seq: number }>(this.db, 'SELECT rowid AS seq FROM session_messages WHERE id = ?', mid)?.seq : 0;
-    return rows<MsgRow>(
-      this.db,
-      `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? AND rowid > ? ORDER BY rowid`,
-      sid,
-      seq ?? 0,
-    ).map((r) => this.fromMsgRow(r));
+    return this.assemble(
+      rows<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? AND rowid > ? ORDER BY rowid`, sid, seq ?? 0),
+    );
   }
 
   /** Removes message `mid` and every later one of the session. */
@@ -431,11 +441,50 @@ export class SessionStore {
   }
 
   appendParts(messageId: string, parts: MessagePart[]): void {
-    const found = row<{ parts: string }>(this.db, 'SELECT parts FROM session_messages WHERE id = ?', messageId);
-    if (!found) return;
-    this.db
-      .prepare('UPDATE session_messages SET parts = ? WHERE id = ?')
-      .run(JSON.stringify([...this.parseParts(messageId, found.parts), ...parts]), messageId);
+    if (!this.hasMessage(messageId)) return;
+    this.db.prepare('INSERT INTO session_parts (message_id, parts) VALUES (?, ?)').run(messageId, JSON.stringify(parts));
+    this.noteTools(messageId, parts);
+  }
+
+  /** Tool call id → its message, for the newest calls: a subagent's steps look for the call that started it, over and over. */
+  private toolMessages = new Map<string, string>();
+  private noteTools(messageId: string, parts: MessagePart[]): void {
+    for (const p of parts) if (p.type === 'tool_use') this.toolMessages.set(p.toolUseId, messageId);
+    if (this.toolMessages.size > TOOLS_KEPT)
+      for (const k of [...this.toolMessages.keys()].slice(0, TOOLS_KEPT / 2)) this.toolMessages.delete(k);
+  }
+
+  /** The message of the session that holds tool call `toolUseId`, or null. */
+  messageOfTool(sid: string, toolUseId: string): string | null {
+    const known = this.toolMessages.get(toolUseId);
+    if (known !== undefined && rows(this.db, 'SELECT 1 FROM session_messages WHERE id = ? AND session_id = ?', known, sid).length)
+      return known;
+    const has = (parts: MessagePart[]) => parts.some((p) => p.type === 'tool_use' && p.toolUseId === toolUseId);
+    const found = rows<{ id: string }>(
+      this.db,
+      `SELECT id FROM session_messages WHERE session_id = ?1 AND (instr(parts, ?2) > 0
+         OR EXISTS (SELECT 1 FROM session_parts WHERE message_id = session_messages.id AND instr(parts, ?2) > 0))
+       ORDER BY rowid DESC`,
+      sid,
+      toolUseId,
+    );
+    for (const { id } of found)
+      if (has(this.message(sid, id)?.parts ?? [])) {
+        this.toolMessages.set(toolUseId, id);
+        return id;
+      }
+    return null;
+  }
+
+  /** The newest message of the agent, or null. */
+  lastAssistant(sid: string): string | null {
+    return (
+      row<{ id: string }>(
+        this.db,
+        "SELECT id FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY rowid DESC LIMIT 1",
+        sid,
+      )?.id ?? null
+    );
   }
 
   /** One corrupt row must not make its whole session unloadable: it becomes a placeholder part, with a warning in the log. */
@@ -451,9 +500,7 @@ export class SessionStore {
   }
 
   messages(sid: string): SessionMessage[] {
-    return rows<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? ORDER BY rowid`, sid).map((r) =>
-      this.fromMsgRow(r),
-    );
+    return this.assemble(rows<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE session_id = ? ORDER BY rowid`, sid));
   }
 
   /**
@@ -488,13 +535,36 @@ export class SessionStore {
     const hasMore =
       oldest !== undefined &&
       !!this.db.prepare('SELECT 1 FROM session_messages WHERE session_id = ? AND rowid < ? LIMIT 1').get(sid, oldest);
-    return { messages: found.map((r) => this.fromMsgRow(r)), hasMore };
+    return { messages: this.assemble(found), hasMore };
   }
 
   /** One message of the session, or null. */
   message(sid: string, mid: string): SessionMessage | null {
     const r = row<MsgRow>(this.db, `SELECT ${MSG_COLS} FROM session_messages WHERE id = ? AND session_id = ?`, mid, sid);
-    return r ? this.fromMsgRow(r) : null;
+    return r ? (this.assemble([r])[0] ?? null) : null;
+  }
+
+  /** The messages of these rows, each with the parts that came after it was stored. */
+  private assemble(found: MsgRow[]): SessionMessage[] {
+    const later = new Map<string, MessagePart[]>();
+    for (let i = 0; i < found.length; i += 500) {
+      const ids = found.slice(i, i + 500).map((r) => r.id);
+      const extra = rows<{ message_id: string; parts: string }>(
+        this.db,
+        `SELECT message_id, parts FROM session_parts WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY message_id, seq`,
+        ...ids,
+      );
+      for (const e of extra) {
+        const list = later.get(e.message_id) ?? [];
+        list.push(...this.parseParts(e.message_id, e.parts));
+        later.set(e.message_id, list);
+      }
+    }
+    return found.map((r) => {
+      const m = this.fromMsgRow(r);
+      const extra = later.get(r.id);
+      return extra ? { ...m, parts: [...m.parts, ...extra] } : m;
+    });
   }
 
   private fromMsgRow(r: MsgRow): SessionMessage {

@@ -253,7 +253,7 @@ export const filesModule: Module = {
         let path = p.path;
         if (!isAbsolute(expandHome(path))) {
           // relative, as Claude writes it
-          const found = locateRelative(path, await guard.roots(), p.cwd ? expandHome(p.cwd) : null);
+          const found = await locateRelative(path, await guard.roots(), p.cwd ? expandHome(p.cwd) : null);
           if (!found) throw new ProtoErr('not_found', `${p.path}: not found`);
           path = found;
         }

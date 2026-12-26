@@ -340,8 +340,9 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
   // the feed: what every session says, as it says it, one short line each
   const feeds = new Map<string, { timer: NodeJS.Timeout; next: string | null }>();
   const feed = (sid: string, text: string) => {
-    const title = sessions.list().find((x) => x.id === sid && !x.archived && !x.hidden)?.title;
-    if (title === undefined || stopped) return;
+    const session = stopped ? null : sessions.info(sid);
+    if (!session || session.archived || session.hidden) return;
+    const { title } = session;
     const held = feeds.get(sid);
     // a session that talks fast gets a line at most every other second: the newest one
     if (held) {

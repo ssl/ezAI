@@ -36,6 +36,8 @@ export interface LiveTurn {
   curMsg: string | null;
   /** The assistant message that is streaming now: what was said so far, and the clients that have been sent all of it. */
   open: { id: string; text: string; thinking: string; seen: Set<Client> } | null;
+  /** Sends the streamed text that is held back for a moment. */
+  flush(): void;
   done: Promise<void>;
   finish(err?: unknown): void;
   /** The mode a turn keeps to its end because its engine takes the mode only with a new turn (Codex). */
@@ -168,6 +170,34 @@ export function messagePage(ctx: SessionsCtx, id: string, window: MessageWindow)
 
 /** Images longer than this in base64 go out as a reference to a client that asks for `imageRefs`. */
 const INLINE_IMAGE = 8_192;
+
+/** With `trim` a tool's output longer than this goes out as its start; the card shows it closed. A subagent's step is closed twice over. */
+const OUTPUT_SHOWN = 4_000;
+const STEP_OUTPUT_SHOWN = 400;
+
+/** The messages with long tool output cut short, each with a reference that `outputByRef` resolves: `sessionId/messageId/part`. */
+export function withShortOutput(sid: string, messages: SessionMessage[]): SessionMessage[] {
+  return messages.map((m) => {
+    if (!m.parts.some((p) => p.type === 'tool_result')) return m;
+    return {
+      ...m,
+      parts: m.parts.map((p, i) => {
+        if (p.type !== 'tool_result') return p;
+        const max = p.parentToolUseId ? STEP_OUTPUT_SHOWN : OUTPUT_SHOWN;
+        const { length } = p.content;
+        // a cut that saves little costs a second request for nothing
+        return length > max * 1.5 ? { ...p, content: p.content.slice(0, max), cut: { ref: `${sid}/${m.id}/${i}`, length } } : p;
+      }),
+    };
+  });
+}
+
+export function outputByRef(ctx: SessionsCtx, ref: string): string {
+  const [sid = '', mid = '', part = ''] = ref.split('/');
+  const p = ctx.store.message(sid, mid)?.parts[Number(part)];
+  if (p?.type !== 'tool_result') throw new ProtoErr('not_found', 'unknown tool output');
+  return p.content;
+}
 
 /** The messages with their larger images replaced by a reference that `imageByRef` resolves: `sessionId/messageId/part[/image]`. */
 export function withImageRefs(sid: string, messages: SessionMessage[]): SessionMessage[] {

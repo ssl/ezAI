@@ -9,7 +9,8 @@ export function openDb(file = join(ezaiHome(), 'ezai.db')): DB {
   const db = new DatabaseSync(file);
   // before the first write: sqlite gives its -wal and -shm files the mode of the database
   for (const f of [file, `${file}-wal`, `${file}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+  // NORMAL: a commit no longer waits for the disk, which on a busy one held up everything. A crash of ezAI loses nothing; a power cut may lose the last moments
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
   db.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   return db;
 }

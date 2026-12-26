@@ -25,6 +25,7 @@ import {
   spillPathFor,
 } from '../../host/protocol.ts';
 import { errText } from '../../lib/errors.ts';
+import { yielding, yieldPid } from '../../lib/priority.ts';
 import { type Engine, engineOf } from '../../lib/providers.ts';
 import { type HostLinks, RemoteRuntime } from '../../sessions/remote-runtime.ts';
 import { mustGet, type SessionsCtx } from './context.ts';
@@ -395,7 +396,8 @@ function createHostRegistry(ctx: SessionsCtx, handler: HostHandler, enabled: boo
     let pid: number | undefined;
     try {
       // detached, and with nothing of the daemon's left open: it has to outlive this process
-      const child = spawn(process.execPath, [entry, '--sid', sid, '--engine', engine, '--socket', socket, '--rev', rev], {
+      const run = yielding(process.execPath, [entry, '--sid', sid, '--engine', engine, '--socket', socket, '--rev', rev]);
+      const child = spawn(run.cmd, run.args, {
         detached: true,
         stdio: ['ignore', out, out],
       });
@@ -407,6 +409,7 @@ function createHostRegistry(ctx: SessionsCtx, handler: HostHandler, enabled: boo
       });
       child.unref();
       pid = child.pid;
+      yieldPid(pid);
     } finally {
       closeSync(out);
     }

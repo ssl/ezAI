@@ -31,9 +31,10 @@ const textOf = (msg, joiner) =>
  * @param {(messageId: string, anchor: HTMLElement) => void} deps.onRewind
  * @param {(noteId: string) => void} deps.onUndoNote takes back the turn of a model switch note
  * @param {(input: unknown, older: boolean) => void} deps.onToolInput `older` while an older page is drawn
+ * @param {(ref: string) => Promise<string>} [deps.output] the whole of a tool's output that came cut short
  * @param {(aid: string, kind: ApprovalKind, extra?: ApprovalExtra) => Promise<void>} deps.onAnswer
  */
-export function createTranscript({ append, scroll, canRewind, canUndo, onRewind, onUndoNote, onToolInput, onAnswer }) {
+export function createTranscript({ append, scroll, canRewind, canUndo, onRewind, onUndoNote, onToolInput, onAnswer, output }) {
   /** Ids of the messages on screen. @type {Set<string>} */
   const seen = new Set();
   /** Tool call id → card. @type {Map<string, import('./toolcall.js').ToolCard>} */
@@ -42,6 +43,13 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
   const orphans = new Map();
   /** Subagent steps whose Task/Agent card is on an older page not loaded yet. @type {Map<string, HTMLElement[]>} */
   const parked = new Map();
+  /** Steps of subagents whose list is closed, as data: drawn when it opens. Tool call id of the subagent's card → its steps. @type {Map<string, MessagePart[]>} */
+  const folded = new Map();
+  /** A tool call that waits in there → the card it waits under. @type {Map<string, string>} */
+  const under = new Map();
+  let unfolded = false;
+  /** Messages that are here but not drawn yet (older-pages.js). @type {Set<string>} */
+  const coming = new Set();
   /** Message id → the bubble that is being streamed. @type {Map<string, LiveBubble>} */
   const lives = new Map();
   /** Approval id → card. @type {Map<string, import('./toolcall.js').ApprovalCard>} */
@@ -63,7 +71,7 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
   function ensureCard(part) {
     onToolInput(part.input, drawingOlder);
     if (cards.has(part.toolUseId)) return null;
-    const card = createToolCard(part);
+    const card = createToolCard(part, { output, onSteps: () => unfold(part.toolUseId) });
     cards.set(part.toolUseId, card);
     const early = orphans.get(part.toolUseId);
     if (early) {
@@ -81,10 +89,41 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
     else orphans.set(part.toolUseId, part);
   }
   /**
-   * Parts produced inside a subagent go into the card of the Task/Agent tool that started it.
+   * Keeps a step as data while nobody looks at it: a subagent makes hundreds. False when it has to be drawn now.
    * @param {MessagePart} part
    */
-  function subPart(part) {
+  function fold(part) {
+    const parent = part.parentToolUseId;
+    if (unfolded || !parent) return false;
+    const card = cards.get(parent);
+    const root = under.get(parent) ?? (card && !card.stepsOpen() ? parent : null);
+    if (!root || (part.type === 'tool_result' && cards.has(part.toolUseId))) return false;
+    if (part.type === 'tool_use') {
+      if (cards.has(part.toolUseId) || under.has(part.toolUseId)) return true;
+      onToolInput(part.input, drawingOlder);
+      under.set(part.toolUseId, root);
+    } else if (part.type === 'text' ? !part.text?.trim() : part.type !== 'tool_result') return true;
+    const list = folded.get(root) ?? [];
+    list.push(part);
+    folded.set(root, list);
+    if (root === parent && part.type !== 'tool_result') card?.countStep();
+    return true;
+  }
+  /** @param {string} root */
+  function unfold(root) {
+    const steps = folded.get(root);
+    if (!steps) return;
+    folded.delete(root);
+    for (const [id, r] of under) if (r === root) under.delete(id);
+    for (const step of steps) subPart(step, step.parentToolUseId === root);
+  }
+  /**
+   * Parts produced inside a subagent go into the card of the Task/Agent tool that started it.
+   * @param {MessagePart} part
+   * @param {boolean} [counted] a step that was folded until now
+   */
+  function subPart(part, counted = false) {
+    if (!counted && fold(part)) return;
     if (part.type === 'tool_result') {
       attachResult(part);
       return;
@@ -96,11 +135,11 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
     if (!node) return;
     const parentId = part.parentToolUseId;
     const parent = parentId ? cards.get(parentId) : null;
-    if (parent) parent.addStep(node);
+    if (parent) parent.addStep(node, counted);
     else if (parentId) parked.set(parentId, [...(parked.get(parentId) ?? []), node]);
     else put(node);
   }
-  const handlers = { toolUse: ensureCard, toolResult: attachResult, subPart };
+  const handlers = { toolUse: ensureCard, toolResult: attachResult, subPart: (/** @type {MessagePart} */ part) => subPart(part) };
 
   /**
    * @param {HTMLElement} wrap
@@ -224,6 +263,16 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
       show(msg, null);
     },
 
+    /** These come later through `older`: an event about one of them adds nothing. @param {SessionMessage[]} msgs */
+    expect(msgs) {
+      for (const m of msgs) coming.add(m.id);
+    },
+    /** Draws every folded step, for what needs the whole conversation on screen. */
+    unfoldAll() {
+      unfolded = true;
+      while (folded.size) for (const root of [...folded.keys()]) unfold(root);
+    },
+
     /**
      * Draws messages that come before everything shown and returns their rows, for the caller to put on top.
      * @param {SessionMessage[]} msgs oldest first
@@ -239,6 +288,7 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
       drawingOlder = true;
       try {
         for (const msg of msgs) {
+          coming.delete(msg.id);
           if (seen.has(msg.id)) continue;
           seen.add(msg.id);
           show(msg, null);
@@ -262,7 +312,7 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
 
     /** @param {SessionMessage} msg */
     message(msg) {
-      if (seen.has(msg.id)) return;
+      if (seen.has(msg.id) || coming.has(msg.id)) return;
       seen.add(msg.id);
       if (msg.role === 'user' && confirmPending(msg)) return;
       if (msg.role === 'assistant') {
@@ -284,7 +334,7 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
     /** @param {ClientEvents['session.delta']} e */
     delta(e) {
       // a delta held back while the history loaded can belong to a message the history already shows
-      if (seen.has(e.messageId)) return;
+      if (seen.has(e.messageId) || coming.has(e.messageId)) return;
       let live = lives.get(e.messageId);
       if (!live) {
         live = createLive(e.messageId);
@@ -369,6 +419,9 @@ export function createTranscript({ append, scroll, canRewind, canUndo, onRewind,
       cards.clear();
       orphans.clear();
       parked.clear();
+      folded.clear();
+      under.clear();
+      coming.clear();
       lives.clear();
       approvals.clear();
     },

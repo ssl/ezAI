@@ -149,7 +149,8 @@ function startTurn(
         effort: effortFor(profile, cur.effort),
         browser: cur.browser,
         additionalDirectories: profile.additionalDirectories ?? [],
-        history: filesAsText(store.messages(id), cur.kind),
+        // Claude Code keeps the conversation itself: reading all of it here for every message held up the daemon
+        history: keepsProcess ? [] : filesAsText(store.messages(id), cur.kind),
         compact: compactPolicy(ctx, cur),
         env: () => profiles.envFor(cur.profileId, { model: cur.model }),
         ...(cur.kind === 'code' || keepsProcess ? { host: hostFor(ctx, id) } : {}),

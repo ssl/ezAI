@@ -26,6 +26,7 @@ export function newSessionView(_params, outlet, ctx) {
   let wanted = 'code';
   let busy = false;
   let modelsSeq = 0;
+  let modelsLoading = Promise.resolve();
   /** @type {LastChoices} */
   let last = { models: {} };
   /** @type {(() => void) | null} */
@@ -218,7 +219,9 @@ export function newSessionView(_params, outlet, ctx) {
     }
     try {
       const r = await client.request('sessions.commands', { cwd: cwd.value, profileId });
-      if (key === customKey) custom = r.commands;
+      if (key !== customKey) return;
+      custom = r.commands;
+      extras.commandsCame();
     } catch {
       custom = [];
     }
@@ -275,7 +278,7 @@ export function newSessionView(_params, outlet, ctx) {
     if (id === profileId) return;
     profileId = id;
     remember({ profileId: id });
-    loadModels();
+    modelsLoading = loadModels();
   }
 
   async function loadModels() {
@@ -314,8 +317,16 @@ export function newSessionView(_params, outlet, ctx) {
       (id) => id && profiles.some((p) => p.id === id && usable(p)),
     );
     if (pick) profileId = pick;
-    if (initial || force || profileId !== prev) loadModels();
+    if (initial || force || profileId !== prev) modelsLoading = loadModels();
     else paintProfile();
+  }
+
+  /** The kind and the model of the account are settled once its list is in. */
+  async function modelsReady() {
+    for (let seen = null; seen !== modelsLoading; ) {
+      seen = modelsLoading;
+      await seen;
+    }
   }
 
   /** @param {Event} [e] */
@@ -323,6 +334,11 @@ export function newSessionView(_params, outlet, ctx) {
     e?.preventDefault();
     if (busy) return;
     err.textContent = '';
+    busy = true;
+    syncSubmit();
+    await modelsReady();
+    busy = false;
+    syncSubmit();
     const p = profile();
     if (!p || !usable(p)) {
       err.textContent = t('newSession.noToken');

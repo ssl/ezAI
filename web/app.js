@@ -20,6 +20,7 @@ import { skillsView } from './components/skills.js';
 import { usageView } from './components/usage.js';
 import { forgetSession } from './core/drafts.js';
 import { setImageFetcher } from './core/images.js';
+import { sessionCache } from './core/session-cache.js';
 import { createSettingsSync } from './core/settings-sync.js';
 import { createStore, splitToken, tokenStore } from './core/store.js';
 import { applyTheme, createState, h, icon, loadI18n, route, startRouter, t } from './core/ui.js';
@@ -210,6 +211,8 @@ async function boot() {
   refreshMemory();
   refreshPrompts();
   refreshComputer();
+
+  sessionCache(client).warm(state.get().sessions);
 
   let routesSet = false;
   /** @type {(() => void)[]} listeners of the shell on screen, removed before it is drawn again */

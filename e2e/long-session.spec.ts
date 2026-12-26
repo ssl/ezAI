@@ -1,6 +1,7 @@
 // A long session opens on its newest page, at the bottom, and pages back as the reader scrolls up.
 import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
+import type { SessionMessage } from '../protocol/index.ts';
 import { dropSocket, holdRequests, hookSockets, login, releaseRequests, sentCount } from './helpers.ts';
 import { seedLongSession } from './long-session.ts';
 
@@ -295,4 +296,63 @@ test('a file named in the chat is looked for in the folders of newer tool calls 
     return paths;
   });
   expect(tried).toEqual(['x.ts', '/new/p/x.ts', '/old/q/x.ts']);
+});
+
+const STEPS = 40;
+/** A subagent's call with its steps, and a command with an output longer than a page of history carries. */
+const agentMessage: SessionMessage = {
+  id: 'agent',
+  role: 'assistant',
+  createdAt: '2026-01-02T00:00:00.000Z',
+  parts: [
+    { type: 'tool_use', toolUseId: 'agent-call', name: 'Task', input: { description: 'Look around' } },
+    ...Array.from({ length: STEPS }, (_, i): SessionMessage['parts'] => [
+      { type: 'tool_use', toolUseId: `step${i}`, name: 'Bash', input: { command: `ls dir${i}` }, parentToolUseId: 'agent-call' },
+      { type: 'tool_result', toolUseId: `step${i}`, content: `found ${i}`, parentToolUseId: 'agent-call' },
+    ]).flat(),
+    { type: 'tool_use', toolUseId: 'big-call', name: 'Bash', input: { command: 'cat big.log' } },
+    { type: 'tool_result', toolUseId: 'big-call', content: `${'line\n'.repeat(3000)}the very end` },
+  ],
+};
+
+test('a session seen before shows its text without waiting for the daemon', async ({ page }) => {
+  const a = await seedLongSession(60, 'Seen before');
+  const b = await seedLongSession(8, 'The other');
+  try {
+    await hookSockets(page);
+    await page.goto(`/#/s/${a.id}`);
+    await expect.poll(() => shownIds(page)).toHaveLength(PAGE);
+    await page.goto(`/#/s/${b.id}`);
+    await expect.poll(() => shownIds(page)).toHaveLength(8);
+    await holdRequests(page, '"sessions.get"');
+    await page.goto(`/#/s/${a.id}`);
+    await expect.poll(async () => (await shownIds(page)).at(-1)).toBe('m59');
+    await expect(page.locator('[data-part="composer"] textarea')).toBeVisible();
+    await releaseRequests(page);
+    await expect.poll(() => shownIds(page)).toHaveLength(PAGE);
+  } finally {
+    await a.drop();
+    await b.drop();
+  }
+});
+
+test("a subagent's steps are counted and drawn once opened; an output that came short is completed", async ({ page }) => {
+  const s = await seedLongSession(4, 'Subagent', [agentMessage]);
+  try {
+    await page.goto(`/#/s/${s.id}`);
+    const steps = page.locator('[data-part="subagent-steps"]');
+    await expect(steps.locator('[data-part="subagent-count"]')).toHaveText(`(${STEPS})`);
+    const cards = steps.locator('[data-part="subagent-list"] > *');
+    await expect(cards).toHaveCount(0);
+    await steps.locator('summary').click();
+    await expect(cards).toHaveCount(STEPS);
+    await expect(steps.locator('[data-part="subagent-count"]')).toHaveText(`(${STEPS})`);
+
+    const big = page.locator('[data-part="tool-call"]', { hasText: 'cat big.log' }).last();
+    await expect(big.locator('[data-part="tool-output"] pre')).not.toContainText('the very end');
+    await big.locator('[data-part="tool-toggle"]').click();
+    await expect(big.locator('[data-part="tool-output"] pre')).toContainText('the very end');
+  } finally {
+    await s.drop();
+  }
 });

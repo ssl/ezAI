@@ -129,26 +129,53 @@ function enhance(root) {
   }
 }
 
-/**
- * @template {HTMLElement} El
- * @param {El} el
- * @param {string | null | undefined} text
- * @returns {El}
- */
-export function renderMarkdown(el, text) {
+/** @param {string} text */
+function cleanHtml(text) {
   let html = '';
   try {
-    html = md.parse(text ?? '', { async: false });
+    html = md.parse(text, { async: false });
   } catch {
     html = '';
   }
-  const clean = DOMPurify.sanitize(html, {
+  return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
     // a reply may not restyle the app, take an app element's id, or carry the data attributes the app acts on
     FORBID_ATTR: ['style', 'id'],
     ALLOW_DATA_ATTR: false,
   });
+}
+
+/** Parsing and sanitizing is most of the work of drawing a conversation, and a message never changes: its HTML is kept for the next time. */
+const HTML_CACHE_CHARS = 4_000_000;
+/** Text → sanitized HTML, least recently used first. @type {Map<string, string>} */
+const htmlOf = new Map();
+let htmlChars = 0;
+/** @param {string} text */
+function kept(text) {
+  let html = htmlOf.get(text);
+  if (html === undefined) {
+    html = cleanHtml(text);
+    htmlChars += text.length + html.length;
+  } else htmlOf.delete(text);
+  htmlOf.set(text, html);
+  for (const [t, x] of htmlOf) {
+    if (htmlChars <= HTML_CACHE_CHARS) break;
+    htmlOf.delete(t);
+    htmlChars -= t.length + x.length;
+  }
+  return html;
+}
+
+/**
+ * @template {HTMLElement} El
+ * @param {El} el
+ * @param {string | null | undefined} text
+ * @param {boolean} [keep] false for text that is still being written
+ * @returns {El}
+ */
+export function renderMarkdown(el, text, keep = true) {
+  const clean = keep ? kept(text ?? '') : cleanHtml(text ?? '');
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
   if (!clean && text) tpl.content.append(document.createTextNode(text));

@@ -2,6 +2,7 @@
 
 import { closeAllDialogs, openMenu } from '../core/dialogs.js';
 import { blocksFor } from '../core/memory.js';
+import { sameHistory, sessionCache } from '../core/session-cache.js';
 import { h, t } from '../core/ui.js';
 import { takeUndone } from '../core/undone.js';
 import { accountChip, paintAccountChip } from './account-chip.js';
@@ -15,7 +16,7 @@ import { createFileLinks } from './session/file-links.js';
 import { headerNodes, usageText } from './session/header.js';
 import { limitBanner } from './session/limit-banner.js';
 import { noteRow } from './session/message.js';
-import { createOlderPages, windowParams } from './session/older-pages.js';
+import { createOlderPages, FIRST, windowParams } from './session/older-pages.js';
 import { createRunSettings } from './session/run-settings.js';
 import { createScrollFollow } from './session/scroll-follow.js';
 import { createSendQueue } from './session/send-queue.js';
@@ -124,6 +125,7 @@ export function sessionView(params, outlet, ctx) {
     onRewind: (messageId, anchor) => actions.rewind(messageId, anchor),
     onUndoNote: (noteId) => actions.undo(noteId),
     onToolInput: files.noteDirs,
+    output: (ref) => client.request('sessions.output', { ref }).then((r) => r.content),
     onAnswer: async (aid, kind, extra) => {
       await client.request('sessions.approve', {
         id,
@@ -322,9 +324,13 @@ export function sessionView(params, outlet, ctx) {
       renderBanner();
     }
   }
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let commandsTimer;
   async function loadCommands() {
+    if (disposed) return;
     try {
       data.setCustomCommands((await client.request('sessions.commands', { id })).commands);
+      composer.commandsCame();
     } catch {
       data.setCustomCommands([]);
     }
@@ -351,48 +357,84 @@ export function sessionView(params, outlet, ctx) {
       ),
     );
   }
+  const cache = sessionCache(client);
+  /** What is on screen, as it came. @type {SessionDetail | null} */
+  let drawn = null;
+  /** @param {SessionDetail} res */
+  function draw(res) {
+    const first = !loaded;
+    loaded = true;
+    drawn = res;
+    // a screen full now, the rest of the page right after it is painted
+    const later = first || (scroll.atBottom() && !olderPages.drew()) ? res.messages.slice(0, -FIRST) : [];
+    // a reload after a lost connection redraws the list; the reader stays where they were
+    scroll.redraw(first, () => {
+      transcript.reset();
+      messages.replaceChildren();
+      data.resetUsage();
+      data.setGoal(res.goal);
+      applySession(res.session);
+      transcript.expect(later);
+      for (const message of res.messages.slice(later.length)) transcript.history(message);
+      olderPages.reset(res, later);
+      for (const approval of res.pendingApprovals ?? []) transcript.approval(approval);
+      transcript.showPending();
+      tasks.reset(res.tasks ?? [], !!res.process);
+    });
+  }
   async function load() {
     loadSeq += 1;
     const seq = loadSeq;
     const stale = () => disposed || seq !== loadSeq;
     feed.hold();
-    messages.setAttribute('aria-busy', 'true');
+    const opening = !loaded;
+    const known = opening ? cache.get(id) : null;
+    if (known) {
+      const now = state.get().sessions.find((s) => s.id === id);
+      draw(now ? { ...known, session: now } : known);
+      composer.focus();
+    } else messages.setAttribute('aria-busy', 'true');
     /** @type {SessionDetail} */
     let res;
     try {
-      res = await client.request('sessions.get', windowParams(id, olderPages.oldest()));
+      res = await client
+        .request('sessions.get', windowParams(id, olderPages.oldest()))
+        // the oldest message shown was taken out meanwhile
+        .catch((e) =>
+          olderPages.oldest() && e?.code === 'not_found' ? client.request('sessions.get', windowParams(id, null)) : Promise.reject(e),
+        );
     } catch (e) {
       if (stale()) return;
       messages.removeAttribute('aria-busy');
+      const code = /** @type {RequestError | null | undefined} */ (e)?.code;
+      // what is known stays readable while the daemon is away; the reconnect loads it again
+      if (known && code !== 'not_found') {
+        feed.release();
+        return;
+      }
+      cache.drop(id);
       showLoadError(e);
       return;
     }
     if (stale()) return;
-    const first = !loaded;
-    loaded = true;
+    cache.put(id, res);
     try {
-      // a reload after a lost connection redraws the list; the reader stays where they were
-      scroll.redraw(first, () => {
-        transcript.reset();
-        messages.replaceChildren();
-        data.resetUsage();
+      if (known && drawn && sameHistory(drawn, res)) {
         data.setGoal(res.goal);
         applySession(res.session);
-        for (const message of res.messages) transcript.history(message);
-        olderPages.reset(res);
-        for (const approval of res.pendingApprovals ?? []) transcript.approval(approval);
-        transcript.showPending();
         tasks.reset(res.tasks ?? [], !!res.process);
-      });
+      } else draw(res);
     } finally {
       messages.removeAttribute('aria-busy');
       feed.release();
     }
     olderPages.fill();
-    if (first) composer.focus();
+    if (opening && !known) composer.focus();
     loadModels();
     loadLimits();
-    loadCommands();
+    // the daemon reads the commands and skills from disk: not for a session that is only clicked past
+    clearTimeout(commandsTimer);
+    commandsTimer = setTimeout(loadCommands, 150);
   }
 
   /**
@@ -400,7 +442,10 @@ export function sessionView(params, outlet, ctx) {
    * @param {KeyboardEvent} e
    */
   const findAll = (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') olderPages.all();
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      transcript.unfoldAll();
+      olderPages.all();
+    }
   };
   document.addEventListener('keydown', findAll);
   const offs = [
@@ -424,12 +469,23 @@ export function sessionView(params, outlet, ctx) {
       window.addEventListener('ez:undone', onUndone);
       return () => window.removeEventListener('ez:undone', onUndone);
     })(),
-    state.subscribe(() => {
-      if (data.session && !disposed) {
-        renderHeader();
-        renderComposer();
-      }
-    }),
+    (() => {
+      // every change of every session comes by here, and hardly any of it shows in this view
+      const shown = () => {
+        const s = state.get();
+        return [s.profiles, s.memory, s.prompts, s.computer, s.settings, s.updating];
+      };
+      let last = shown();
+      return state.subscribe(() => {
+        const next = shown();
+        if (next.every((v, i) => v === last[i])) return;
+        last = next;
+        if (data.session && !disposed) {
+          renderHeader();
+          renderComposer();
+        }
+      });
+    })(),
   ];
   composer.focus();
   takeBack();
