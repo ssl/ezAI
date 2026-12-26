@@ -10,8 +10,13 @@ export const VIEWS = ['lanes', 'metro', 'office', 'base', 'mountain'];
 /** The size of a plate on the scene, and of one with buttons. */
 export const PLATE = { w: 212, h: 48, ask: 92 };
 const MAX_ACTORS = 24;
+/** The others at rest are only counted: they would make everybody who works smaller. */
+const MAX_IDLE = 6;
 const COLORS = [5, 2, 7, 8, 6, 3, 1];
 const MOVE_MS = 700;
+/** A large screen shows the same scene larger, not smaller with emptiness around it. */
+const ZOOMS = [1.75, 1.6, 1.45, 1.3, 1.15];
+const ZOOM_FROM = 900;
 
 /** @typedef {import('./lane-state.js').LaneState} LaneState */
 /**
@@ -19,8 +24,8 @@ const MOVE_MS = 700;
  * @typedef {{ id: string, state: LaneState, color: number, done: number, total: number, share: number, workers: Array<'run' | 'done' | 'failed'> }} Actor
  */
 /** Where a plate goes: `x` is its middle, or the edge that `align` names. @typedef {{ x: number, y: number, align?: 'start' | 'end' }} Spot */
-/** `loose` plates are moved apart when they overlap. @typedef {{ height: number, svg: string, spots: Spot[], loose?: boolean }} Drawing */
-/** @typedef {{ draw: (actors: Actor[], w: number, h: number) => Drawing, idle?: number }} Scene */
+/** `need` is the height it cannot do without; `loose` plates are moved apart when they overlap. @typedef {{ height: number, need: number, svg: string, spots: Spot[], loose?: boolean }} Drawing */
+/** @typedef {{ draw: (actors: Actor[], w: number, h: number) => Drawing }} Scene */
 
 /** @type {Record<Exclude<MasterView, 'lanes'>, () => Promise<Scene>>} */
 const SCENES = {
@@ -56,7 +61,8 @@ export function createScene(name, { profiles, answer }) {
   const rest = h('p', { 'data-part': 'scene-rest', hidden: true });
   const empty = h('p', { class: 'ez-faint', 'data-part': 'master-empty', hidden: true }, t('master.empty'));
   const stage = h('div', { 'data-part': 'scene-stage' }, world, plates);
-  const el = h('section', { 'data-part': 'master-scene', 'data-scene': name }, stage, rest, empty);
+  const frame = h('div', { 'data-part': 'scene-frame' }, stage);
+  const el = h('section', { 'data-part': 'master-scene', 'data-scene': name }, frame, rest, empty);
 
   /** @type {Scene | null} */
   let scene = null;
@@ -65,6 +71,9 @@ export function createScene(name, { profiles, answer }) {
   let loaded = false;
   let gone = false;
   let drawnWorld = '';
+  /** @type {Drawing} */
+  let drawing = { height: 0, need: 0, svg: '', spots: [] };
+  let zoom = 1;
   let drawnPlates = '';
   /** The colour of a session, kept while this scene is on screen. @type {Map<string, number>} */
   const colors = new Map();
@@ -180,6 +189,16 @@ export function createScene(name, { profiles, answer }) {
     }
   }
 
+  /** The largest at which everybody fits. @param {Scene} s @param {Actor[]} actors @param {number} width @param {number} height */
+  function fit(s, actors, width, height) {
+    for (const z of ZOOMS) {
+      if (width / z < ZOOM_FROM) continue;
+      const d = s.draw(actors, width / z, height / z);
+      if (d.need <= height / z) return { zoom: z, drawing: d };
+    }
+    return { zoom: 1, drawing: s.draw(actors, width, height) };
+  }
+
   function paint() {
     if (!scene || gone) return;
     const width = el.clientWidth;
@@ -188,10 +207,7 @@ export function createScene(name, { profiles, answer }) {
     if (!width) return;
     const order = laneOrder(sessions);
     const awake = order.filter((s) => laneState(s) !== 'idle').slice(0, MAX_ACTORS);
-    const shown = [
-      ...awake,
-      ...order.filter((s) => laneState(s) === 'idle').slice(0, Math.min(scene.idle ?? 12, MAX_ACTORS - awake.length)),
-    ];
+    const shown = [...awake, ...order.filter((s) => laneState(s) === 'idle').slice(0, Math.min(MAX_IDLE, MAX_ACTORS - awake.length))];
     const actors = shown.map(actor);
     for (const id of colors.keys()) if (!sessions.some((s) => s.id === id)) colors.delete(id);
     empty.hidden = !loaded || sessions.length > 0;
@@ -206,10 +222,13 @@ export function createScene(name, { profiles, answer }) {
     ]);
     if (words === drawnPlates) return;
     drawnPlates = words;
-    const drawing = scene.draw(actors, width, height);
     if (key !== drawnWorld) {
       drawnWorld = key;
-      stage.style.height = `${Math.max(drawing.height, height)}px`;
+      ({ zoom, drawing } = fit(scene, actors, width, height));
+      frame.style.height = `${drawing.height * zoom}px`;
+      stage.style.width = `${width / zoom}px`;
+      stage.style.height = `${drawing.height}px`;
+      stage.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
       world.innerHTML = drawing.svg;
       move();
     }
@@ -225,13 +244,13 @@ export function createScene(name, { profiles, answer }) {
         }),
       ),
     );
-    if (drawing.loose) spread(width, Math.max(drawing.height, height));
+    if (drawing.loose) spread(width / zoom, drawing.height);
   }
 
-  let frame = 0;
+  let next = 0;
   const later = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(paint);
+    cancelAnimationFrame(next);
+    next = requestAnimationFrame(paint);
   };
   const size = new ResizeObserver(later);
   size.observe(el);
@@ -252,7 +271,7 @@ export function createScene(name, { profiles, answer }) {
     dispose() {
       gone = true;
       size.disconnect();
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(next);
     },
   };
 }

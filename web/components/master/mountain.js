@@ -2,9 +2,6 @@
 // that hit its limit, a flare one that broke; subagents climb along on the same rope.
 import { chance, hue, micMark, mix, PLATE } from './scene.js';
 
-/** Sessions at rest camp at the foot, a few of them. */
-export const idle = 6;
-
 const CAMP = 64;
 
 /** @param {Array<[number, number]>} p @param {string} fill @param {string} [more] */
@@ -25,7 +22,8 @@ export function draw(actors, w, h) {
   const top = actors.filter((a) => a.state === 'done');
   const perRow = Math.max(1, Math.floor((w - 90) / 280));
   const camps = Math.max(1, Math.ceil(resting.length / perRow));
-  const height = Math.max(h, 520 + camps * CAMP, climbing.length * (w < 720 ? 96 : 60) + 200 + camps * CAMP);
+  const need = Math.max(520 + camps * CAMP, climbing.length * (w < 720 ? 96 : 60) + 200 + camps * CAMP);
+  const height = Math.max(h, need);
   const foot = height - 34 - camps * CAMP;
   const peak = { x: w * 0.55, y: 104 };
   /** A point of the mountain, from its foot (0) to the peak (1). @param {number} x @param {number} up @returns {[number, number]} */
@@ -196,6 +194,7 @@ export function draw(actors, w, h) {
   const hut = `<g transform="translate(46 ${foot + 62})"><path d="M-22 0-12-38h24L22 0z" fill="var(--ez-surface)" stroke="var(--ez-border-strong)"/><g transform="translate(0 -50)"><circle r="20" fill="var(--ez-accent-solid)"/>${micMark(24)}</g></g>`;
   return {
     height,
+    need,
     svg: `<svg width="${w}" height="${height}">${out}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${paths}</g>${hut}${cast}</svg>`,
     spots: actors.map((a) => spots.get(a.id) ?? { x: 0, y: 0 }),
     loose: true,

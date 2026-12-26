@@ -34,7 +34,10 @@ export function draw(actors, w, h) {
   // the lines are dealt over the two sides, so what comes first is near the top of either
   const sides = two ? [actors.filter((_, i) => i % 2 === 0), actors.filter((_, i) => i % 2)] : [actors];
   const tall = sides.map((list) => list.reduce((sum, a) => sum + rowHeight(a), 0));
-  const height = Math.max(h, Math.max(...tall) + 40 + (two ? 0 : 90));
+  const need = Math.max(...tall) + 40 + (two ? 0 : 90);
+  const height = Math.max(h, need);
+  // the rows use the height there is
+  const air = sides.map((list, i) => (two ? Math.min(90, Math.max(0, height * 0.86 - (tall[i] ?? 0)) / Math.max(1, list.length)) : 0));
   const hub = { x: two ? w / 2 : 52, y: two ? height / 2 : 48 };
   let lines = '';
   let stops = '';
@@ -44,10 +47,11 @@ export function draw(actors, w, h) {
 
   sides.forEach((list, side) => {
     const dir = two && side === 0 ? -1 : 1;
-    let y = two ? (height - (tall[side] ?? 0)) / 2 : 100;
+    const more = air[side] ?? 0;
+    let y = two ? (height - (tall[side] ?? 0) - more * list.length) / 2 + more / 2 : 100;
     const rows = list.map((a) => {
       const line = y + plateHeight(a) + 20;
-      y += rowHeight(a);
+      y += rowHeight(a) + more;
       return { a, line };
     });
     const up = rows.filter((r) => r.line < hub.y - BEND);
@@ -119,6 +123,7 @@ export function draw(actors, w, h) {
   const water = `<path d="M0 ${height - 120}C${w * 0.2} ${height - 150} ${w * 0.3} ${height - 60} ${w * 0.55} ${height - 70}S${w * 0.85} ${height - 130} ${w} ${height - 90}V${height}H0z" fill="${hue(5)}" opacity=".08"/><path d="M${w * 0.7} 0C${w * 0.7} 90 ${w * 0.8} 100 ${w * 0.88} 70S${w * 0.97} 30 ${w} 40V0z" fill="${hue(1)}" opacity=".08"/>`;
   return {
     height,
+    need,
     svg: `<svg width="${w}" height="${height}">${water}<g fill="none" stroke-linecap="round" stroke-linejoin="round">${lines}</g>${stops}${trains}${station}</svg>`,
     spots: actors.map((a) => spots.get(a.id) ?? { x: 0, y: PLATE.h }),
   };

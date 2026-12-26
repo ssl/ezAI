@@ -84,9 +84,12 @@
   border-radius: var(--ez-radius-window);
   overflow: hidden auto;
 }
+[data-part="scene-frame"] {
+  overflow: clip;
+}
 [data-part="scene-stage"] {
   position: relative;
-  overflow: clip;
+  transform-origin: 0 0;
 }
 [data-part="scene-world"] svg {
   display: block;

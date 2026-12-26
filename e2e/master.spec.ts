@@ -326,3 +326,24 @@ test('on a phone the lanes stack and the microphone stays within reach', async (
   await expect(mic).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('on a large screen Master uses all of it, and a scene grows with it', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 2400 });
+  await login(page);
+  await make('large one', 'hello');
+  await page.goto('/#/master');
+  await expect(page.locator('[data-part="master-lane"]').first()).toBeVisible();
+  const right = async (part: string) =>
+    page.locator(`[data-part="${part}"]`).evaluate((el) => window.innerWidth - el.getBoundingClientRect().right);
+  expect(await right('master')).toBeLessThan(20);
+  await daemonRequest('master.set', { view: 'metro' });
+  const frame = page.locator('[data-part="scene-frame"]');
+  await expect(page.locator('[data-part="scene-stage"]')).toHaveCSS('transform', /^matrix\(1\.[1-9]/);
+  const sizes = await frame.evaluate((el) =>
+    [el.getBoundingClientRect(), el.firstElementChild?.getBoundingClientRect()].map((r) => [
+      Math.round(r?.width ?? 0),
+      Math.round(r?.height ?? 0),
+    ]),
+  );
+  expect(sizes[1]).toEqual(sizes[0]);
+});

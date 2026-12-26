@@ -100,30 +100,35 @@ function building(a, x, y) {
 
 /** @type {import('./scene.js').Scene['draw']} */
 export function draw(actors, w, h) {
-  const cols = Math.max(1, Math.round(w / 344));
+  // few plots stay together around the tower instead of one long street
+  const cols = Math.max(1, Math.min(Math.round(w / 344), Math.max(3, Math.ceil(Math.sqrt(actors.length + 1)) + 1)));
   const one = cols === 1;
-  const U = w / cols / 2;
+  const U = Math.min(w / cols / 2, 190);
+  const left = w / 2 - U * cols;
   const V = one ? 226 : 134;
   // the ground is a grid of diamonds: every other row lies half a plot further and is one shorter
   /** @type {Array<{ x: number, y: number, r: number, c: number }>} */
   const slots = [];
   for (let r = 0; slots.length < actors.length + 1; r++)
     for (let c = 0; c < (r % 2 && !one ? cols - 1 : cols); c++)
-      slots.push({ x: U * (1 + 2 * c + (r % 2 && !one ? 1 : 0)), y: r * V, r, c });
+      slots.push({ x: left + U * (1 + 2 * c + (r % 2 && !one ? 1 : 0)), y: r * V, r, c });
   const center = Math.floor((cols - 1) / 2);
   const [tower] = slots.splice(center, 1);
+  // the first in line stand next to the tower
+  if (tower) slots.sort((a, b) => a.r - b.r || Math.abs(a.x - tower.x) - Math.abs(b.x - tower.x));
   const rows = slots[actors.length - 1]?.r ?? 0;
   const need = 170 + rows * V + 70 + PLATE.ask + 16;
   const height = Math.max(h, need);
   const top = 170 + (height - need) / 2;
-  if (!tower) return { height, svg: '', spots: [] };
+  if (!tower) return { height, need, svg: '', spots: [] };
   const master = { x: tower.x, y: top };
 
   let ground = '';
-  for (let r = -3; r * V < height; r++)
-    for (let c = -1; c <= cols; c++)
+  const beside = Math.ceil(left / (2 * U)) + 1;
+  for (let r = -Math.ceil(top / V); (r - 1) * V + top < height; r++)
+    for (let c = -beside; c < cols + beside; c++)
       ground += poly(
-        diamond(U * (1 + 2 * c + (Math.abs(r) % 2 && !one ? 1 : 0)), top + r * V, Math.min(U, 200) - 22),
+        diamond(left + U * (1 + 2 * c + (Math.abs(r) % 2 && !one ? 1 : 0)), top + r * V, Math.min(U, 200) - 22),
         'none',
         'stroke="var(--ez-border)"',
       );
@@ -153,6 +158,7 @@ export function draw(actors, w, h) {
   const mast = `${rings.join('')}${block(master.x, master.y, 36, 24, 'var(--ez-text-faint)')}${block(master.x, master.y - 24, 22, 42, 'var(--ez-accent-solid)')}<g transform="translate(${master.x} ${master.y - 92})"><circle r="23" fill="var(--ez-accent-solid)" stroke="var(--ez-surface)" stroke-width="3"/>${micMark(26)}</g>`;
   return {
     height,
+    need,
     svg: `<svg width="${w}" height="${height}">${ground}<g fill="none" stroke-linecap="round" stroke-linejoin="round">${roads}</g>${mast}${front}</svg>`,
     spots,
   };

@@ -203,6 +203,7 @@ export function draw(actors, w, h) {
   if (H - y > 30) for (const x of [6, W - 20]) room += plant(x, H - 28);
   return {
     height: H * PX,
+    need: (y + 4) * PX,
     svg: `<svg width="${W * PX}" height="${H * PX}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">${room}${cast}</svg>`,
     spots,
   };
