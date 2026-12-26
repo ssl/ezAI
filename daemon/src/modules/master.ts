@@ -11,9 +11,11 @@ import type {
   MasterSession,
   MasterSettings,
   MasterStatus,
+  MasterView,
   ProfileType,
   SessionKind,
 } from '../../../protocol/index.ts';
+import { MASTER_VIEWS } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import { type App, type Client, type Module, ProtoErr } from '../core/app.ts';
 import { resolvedRoots } from '../core/config.ts';
@@ -73,6 +75,7 @@ const DEFAULT_SETTINGS: MasterSettings = {
   report: true,
   feed: false,
   confirm: 'risky',
+  view: 'lanes',
 };
 const AUTO_ORDER: readonly ProfileType[] = ['claude', 'api', 'chatgpt', 'google', 'ollama'];
 const WAKE_WORD = /^[\p{L}\p{N}]{2,30}$/u;
@@ -125,6 +128,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
     if (typeof stored.report === 'boolean') s.report = stored.report;
     if (typeof stored.feed === 'boolean') s.feed = stored.feed;
     if (CONFIRMS.includes(stored.confirm as MasterConfirm)) s.confirm = stored.confirm as MasterConfirm;
+    if (MASTER_VIEWS.includes(stored.view as MasterView)) s.view = stored.view as MasterView;
     return s;
   };
 
@@ -562,6 +566,7 @@ function setup(app: App, sessions: SessionsService, profiles: ProfilesService): 
       report: S.optBool(),
       feed: S.optBool(),
       confirm: S.optStr({ enum: CONFIRMS }),
+      view: S.optStr({ enum: MASTER_VIEWS }),
     }),
     audit: (p: Partial<MasterSettings>) => `master settings: ${Object.keys(p).join(', ')}`,
     handler: (p: Partial<MasterSettings>) => {

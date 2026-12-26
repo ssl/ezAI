@@ -31,7 +31,7 @@
 * **MCP servers.** Add a server once and give it to the accounts you pick.
 * **Sessions talk to each other.** A code session can read another, send it a message or ask it and wait for the answer, with your approval.
 * **Saved prompts.** Call your own text with `/name` in any session.
-* **Master.** One screen with every session as a lane on a timeline, its subagents and background tasks under it, and what waits for you in front. A microphone that stays on and a dispatcher that does what you say: "tell zaax to run the tests", "stop the scan", "approve that".
+* **Master.** One screen with every session as a lane on a timeline, its subagents and background tasks under it, and what waits for you in front. Or see them as a metro map, an office, a building site or a mountain. A microphone that stays on and a dispatcher that does what you say: "tell zaax to run the tests", "stop the scan", "approve that".
 * **Dictation.** Speak into the message field: live dictation on a host with macOS 26, macOS dictation in the desktop app, the browser's own speech recognition, or Whisper on your computer or an API account in Firefox.
 * **Background work.** Agents, scheduled routines and one-off tasks that notify you when they are done.
 * **Files, browser, usage.** Edit files in the folders you allow, watch the agent's browser next to the chat, see tokens per account, model and day.

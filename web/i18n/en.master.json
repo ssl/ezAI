@@ -13,6 +13,7 @@
   "allow": "Allow",
   "deny": "Deny",
   "steps": "{done} of {total} steps",
+  "more": "{n} more at rest",
   "mic": {
     "on": "Turn the microphone on",
     "off": "Turn the microphone off",
@@ -57,6 +58,14 @@
   "settings": {
     "open": "Master settings",
     "title": "Master",
+    "view": "View",
+    "views": {
+      "lanes": "Timeline",
+      "metro": "Metro",
+      "office": "Office",
+      "base": "Base",
+      "mountain": "Mountain"
+    },
     "account": "Account",
     "auto": "Automatic",
     "model": "Model",

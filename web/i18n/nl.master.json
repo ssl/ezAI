@@ -13,6 +13,7 @@
   "allow": "Sta toe",
   "deny": "Weiger",
   "steps": "{done} van {total} stappen",
+  "more": "Nog {n} in rust",
   "mic": {
     "on": "Zet de microfoon aan",
     "off": "Zet de microfoon uit",
@@ -57,6 +58,14 @@
   "settings": {
     "open": "Instellingen van Master",
     "title": "Master",
+    "view": "Weergave",
+    "views": {
+      "lanes": "Tijdlijn",
+      "metro": "Metro",
+      "office": "Kantoor",
+      "base": "Basis",
+      "mountain": "Berg"
+    },
     "account": "Account",
     "auto": "Automatisch",
     "model": "Model",

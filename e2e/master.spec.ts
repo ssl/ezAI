@@ -48,6 +48,7 @@ test.afterEach(async () => {
     report: true,
     feed: false,
     confirm: 'risky',
+    view: 'lanes',
     profileId: null,
   });
 });
@@ -80,6 +81,40 @@ test('Master is the first screen of the menu: a lane per session, what waits for
   await page.locator('[data-part="nav-link"]').first().click();
   await expect(lane(page, busy.id)).toBeVisible();
   await daemonRequest('sessions.interrupt', { id: busy.id });
+});
+
+test('another view, chosen in the settings: every scene shows the sessions and answers from the plate', async ({ page }) => {
+  await login(page);
+  const steps = await make('with steps', 'plan [todo]');
+  await page.goto('/#/master');
+  await expect(lane(page, steps.id)).toBeVisible();
+  const views = { metro: 'Metro', office: 'Office', base: 'Base', mountain: 'Mountain' };
+  for (const [view, label] of Object.entries(views)) {
+    await page.locator('[data-part="master-settings"]').click();
+    await page.locator('[data-part="sheet"] [data-part="master-set-view"]').click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-part="sheet"]')).toHaveCount(0);
+    await expect(page.locator(`[data-part="master-scene"][data-scene="${view}"] [data-part="scene-world"] svg`)).toBeVisible();
+    await expect(page.locator('[data-part="master-lanes"]')).toHaveCount(0);
+
+    const asks = await make(`asks in ${view}`, 'run [use Bash {"command":"git status"}]');
+    const plate = page.locator(`[data-part="scene-plate"][data-session="${asks.id}"]`);
+    await expect(plate).toHaveAttribute('data-status', 'wait');
+    await expect(plate.locator('[data-part="plate-doing"]')).toHaveText('Bashgit status');
+    await plate.locator('[data-part="plate-allow"]').click();
+    await expect(plate).toHaveAttribute('data-status', 'done');
+    await expect(plate.locator('[data-part="plate-ask"]')).toHaveCount(0);
+    await expect(page.locator(`[data-part="scene-plate"][data-session="${steps.id}"] [data-part="plate-steps"]`)).toHaveText('1/3');
+  }
+  // the choice outlives a reload, and a plate opens its session
+  await page.reload();
+  await expect(page.locator('[data-part="master-scene"]')).toHaveAttribute('data-scene', 'mountain');
+  await page.locator(`[data-part="scene-plate"][data-session="${steps.id}"] [data-part="plate-title"]`).click();
+  await expect(page).toHaveURL(new RegExp(`#/s/${steps.id}$`));
+  await page.goto('/#/master');
+  await daemonRequest('master.set', { view: 'lanes' });
+  await expect(lane(page, steps.id)).toBeVisible();
 });
 
 test('workers show under their session, and a task list as steps', async ({ page }) => {

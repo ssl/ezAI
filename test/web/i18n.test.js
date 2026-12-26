@@ -145,6 +145,7 @@ const DYNAMIC = [
   'master.mic.state.', // master.js: MicState
   'master.actions.', // master.js: MasterActionKind
   'master.settings.confirms.', // master.js: MasterConfirm
+  'master.settings.views.', // master.js: MasterView
   ...['computer.screen', 'computer.accessibility'], // computer-use.js: t(`computer.${pane}`), ComputerPane
   'computer.tools.', // toolcall.js: the action of a computer tool
 ];

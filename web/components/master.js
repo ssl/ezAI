@@ -8,59 +8,18 @@ import { keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
+import { laneOrder, laneState, mark, toolName, WINDOW_MS } from './master/lane-state.js';
+import { createScene, VIEWS } from './master/scene.js';
 
-/** The time the lanes show, ending now. */
-const WINDOW_MS = 15 * 60_000;
 const TICK_MS = 2000;
 const LEVELS = 12;
 
 /** The time of day, as the page language writes it. @param {string | number} when */
 const clock = (when) => fmtDateTime(when, { hour: '2-digit', minute: '2-digit' });
 
-/** @typedef {'wait' | 'error' | 'run' | 'limit' | 'done' | 'idle'} LaneState */
-/** @type {LaneState[]} what needs you comes first */
-const ORDER = ['wait', 'error', 'run', 'limit', 'done', 'idle'];
-/** @type {Partial<Record<LaneState, IconName>>} */
-const MARK = { wait: 'pauseCircle', done: 'check', error: 'alert', limit: 'minusCircle', idle: 'moon' };
-
-/**
- * @param {MasterSession} s
- * @param {number} now
- * @returns {LaneState}
- */
-export function laneState(s, now = Date.now()) {
-  if (s.status === 'waiting_approval') return 'wait';
-  if (s.status === 'error') return 'error';
-  if (s.status === 'limit_reached') return 'limit';
-  if (s.status === 'running') return 'run';
-  return s.turnEndedAt && now - Date.parse(s.turnEndedAt) < WINDOW_MS ? 'done' : 'idle';
-}
-
-/**
- * The lanes in the order they are shown.
- * @param {MasterSession[]} sessions
- * @param {number} [now]
- */
-export function laneOrder(sessions, now = Date.now()) {
-  return [...sessions].sort(
-    (a, b) => ORDER.indexOf(laneState(a, now)) - ORDER.indexOf(laneState(b, now)) || b.updatedAt.localeCompare(a.updatedAt),
-  );
-}
-
 /** Where a time lies in the window, in percent of its width. @param {string | number} at @param {number} now */
 const place = (at, now) =>
   Math.max(0, Math.min(100, ((Number(typeof at === 'string' ? Date.parse(at) : at) - (now - WINDOW_MS)) / WINDOW_MS) * 100));
-
-/** 'mcp__browser__navigate' reads as 'browser navigate'. @param {string} tool */
-const toolName = (tool) => tool.replace(/^mcp__/, '').replace(/__/g, ' ');
-
-/** @param {LaneState | AgentTaskStatus} state */
-const mark = (state) => {
-  if (state === 'run' || state === 'running') return h('span', { class: 'ez-spin' });
-  const name =
-    state === 'completed' ? 'check' : state === 'failed' ? 'alert' : state === 'stopped' ? 'stop' : MARK[/** @type {LaneState} */ (state)];
-  return name ? icon(name) : null;
-};
 
 /**
  * One line of the log for something the master did.
@@ -201,6 +160,12 @@ export function masterView(_params, outlet, ctx) {
   }
 
   function drawLanes() {
+    const view = hub.settings()?.view ?? 'lanes';
+    showView(view);
+    if (scene) {
+      scene.draw(hub.sessions(), hub.loaded() && !hub.error());
+      return;
+    }
     const now = Date.now();
     const list = laneOrder(hub.sessions(), now);
     empty.hidden = !hub.loaded() || list.length > 0 || !!hub.error();
@@ -221,6 +186,24 @@ export function masterView(_params, outlet, ctx) {
         if (rows.children[i] !== lane) rows.insertBefore(lane, rows.children[i] ?? null);
       });
     });
+  }
+
+  const lanesBox = h(
+    'section',
+    { 'data-part': 'master-lanes' },
+    h('div', { 'data-part': 'master-axis' }, h('span', {}), ticks),
+    rows,
+    empty,
+  );
+  /** The scene in place of the lanes, when one is chosen. @type {ReturnType<typeof createScene> | null} */
+  let scene = null;
+  /** @param {MasterView} view */
+  function showView(view) {
+    if ((scene?.name ?? 'lanes') === view) return;
+    const was = scene?.el ?? lanesBox;
+    scene?.dispose();
+    scene = view === 'lanes' ? null : createScene(view, { profiles, answer: (id, ok) => void hub.answer(id, ok).catch(() => {}) });
+    was.replaceWith(scene?.el ?? lanesBox);
   }
 
   // console
@@ -503,10 +486,18 @@ export function masterView(_params, outlet, ctx) {
       value: s.confirm,
       onchange: () => set({ confirm: /** @type {MasterSettings['confirm']} */ (confirm.value) }),
     });
+    const view = selectField({
+      id: 'master-set-view',
+      'data-part': 'master-set-view',
+      options: VIEWS.map((v) => ({ value: v, label: t(`master.settings.views.${v}`) })),
+      value: s.view,
+      onchange: () => set({ view: /** @type {MasterView} */ (view.value) }),
+    });
     openSheet({
       title: t('master.settings.title'),
       part: 'master',
       body: [
+        field(t('master.settings.view'), view),
         field(t('master.settings.account'), accountSel),
         field(t('master.settings.model'), model),
         field(
@@ -554,7 +545,7 @@ export function masterView(_params, outlet, ctx) {
       'div',
       { 'data-part': 'master' },
       h('h1', { class: 'ez-sr' }, t('nav.master')),
-      h('section', { 'data-part': 'master-lanes' }, h('div', { 'data-part': 'master-axis' }, h('span', {}), ticks), rows, empty),
+      lanesBox,
       h(
         'aside',
         { 'data-part': 'master-console' },
@@ -589,8 +580,10 @@ export function masterView(_params, outlet, ctx) {
   let minute = Math.floor(Date.now() / 60_000);
   const timer = setInterval(() => {
     const now = Date.now();
-    position(rows, now);
-    drawTicks(now);
+    if (!scene) {
+      position(rows, now);
+      drawTicks(now);
+    }
     // a lane that was done a quarter of an hour ago goes to rest
     if (Math.floor(now / 60_000) !== minute) {
       minute = Math.floor(now / 60_000);
@@ -601,5 +594,6 @@ export function masterView(_params, outlet, ctx) {
     off();
     offProfiles();
     clearInterval(timer);
+    scene?.dispose();
   };
 }

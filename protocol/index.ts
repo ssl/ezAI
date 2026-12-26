@@ -959,6 +959,9 @@ export interface MasterTool {
 }
 /** `risky`: the master asks before it approves something that deletes, pushes, publishes or pays. */
 export type MasterConfirm = 'risky' | 'always' | 'never';
+/** What the Master screen draws: lanes on a timeline, or one of the scenes. */
+export type MasterView = 'lanes' | 'metro' | 'office' | 'base' | 'mountain';
+export const MASTER_VIEWS: readonly MasterView[] = ['lanes', 'metro', 'office', 'base', 'mountain'];
 export interface MasterSettings {
   /** The account and model the master thinks with; null picks the first account that can, and a fast model of it. */
   profileId: string | null;
@@ -976,6 +979,7 @@ export interface MasterSettings {
   /** Every session's words come by in the master's log as they are said, cut down to a line. */
   feed: boolean;
   confirm: MasterConfirm;
+  view: MasterView;
 }
 /** `waits` and `says` are not something the master did, but what it tells of its own accord: a session it sent to waits for an answer, or a session said something (`feed`). */
 export type MasterActionKind = 'send' | 'stop' | 'approve' | 'deny' | 'start' | 'report' | 'open' | 'waits' | 'says';

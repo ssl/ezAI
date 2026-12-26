@@ -49,6 +49,7 @@ type ComputerPane = import('../../protocol/index.ts').ComputerPane;
 type TailscaleStatus = import('../../protocol/index.ts').TailscaleStatus;
 type VoiceStatus = import('../../protocol/index.ts').VoiceStatus;
 type MasterSession = import('../../protocol/index.ts').MasterSession;
+type MasterView = import('../../protocol/index.ts').MasterView;
 type MasterSettings = import('../../protocol/index.ts').MasterSettings;
 type MasterEntry = import('../../protocol/index.ts').MasterEntry;
 type MasterAction = import('../../protocol/index.ts').MasterAction;

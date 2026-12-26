@@ -93,6 +93,7 @@ test('the status has the settings, the account in use and every session with wha
     report: true,
     feed: false,
     confirm: 'risky',
+    view: 'lanes',
   });
   // the tests below look at one line at a time: what a session answers is told in a test of its own
   await c.request('master.set', { report: false });
@@ -358,6 +359,13 @@ test('the master tells of its own accord that a session it sent to waits, and wh
   } finally {
     await c.request('master.set', { report: false });
   }
+});
+
+test('the view of the screen is kept, and only one that exists', async () => {
+  assert.equal((await c.request('master.set', { view: 'office' })).view, 'office');
+  assert.equal((await c.request('master.status')).settings.view, 'office');
+  assert.equal((await c.raw('master.set', { view: 'casino' })).error?.code, 'bad_request');
+  await c.request('master.set', { view: 'lanes' });
 });
 
 test('with the feed on, what a session says comes by as one short line, and never reaches a later plan', async () => {

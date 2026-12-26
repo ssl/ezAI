@@ -1,0 +1,329 @@
+:root {
+  --sc-light: oklch(95% 0.05 95);
+  --mt-snow: oklch(96% 0.006 265);
+  --mt-moon: oklch(94% 0.02 95);
+  --mt-skin: oklch(84% 0.07 65);
+  --mt-boots: oklch(20% 0.012 265);
+  --px-shirt-1: oklch(74% 0.13 150);
+  --px-shirt-2: oklch(72% 0.13 300);
+  --px-shirt-3: oklch(82% 0.13 85);
+  --px-shirt-5: oklch(72% 0.12 245);
+  --px-shirt-6: oklch(74% 0.13 335);
+  --px-shirt-7: oklch(82% 0.13 115);
+  --px-shirt-8: oklch(74% 0.11 195);
+  --px-skin-0: #f0c39c;
+  --px-skin-1: #c98f66;
+  --px-skin-2: #8d5b3f;
+  --px-skin-3: #e6b088;
+  --px-hair-0: #2b1d1a;
+  --px-hair-1: #7a4526;
+  --px-hair-2: #d9a94e;
+  --px-hair-3: #14131a;
+  --px-hair-4: #a13f2d;
+  --px-hair-5: #6b6f86;
+  --px-wall: #23263a;
+  --px-wall-top: #1c1f30;
+  --px-trim: #3a3f5c;
+  --px-floor: #33344a;
+  --px-tile: #2e2f44;
+  --px-shade: #00000040;
+  --px-sky: #0e1530;
+  --px-sky-top: #1a2550;
+  --px-city: #090d1f;
+  --px-city-light: #ffd98a;
+  --px-desk: #a8744a;
+  --px-desk-edge: #c98f5e;
+  --px-desk-front: #7d5334;
+  --px-desk-leg: #4c3322;
+  --px-chair: #2a2d42;
+  --px-chair-top: #363a55;
+  --px-trousers: #454c70;
+  --px-couch: #4f6fa3;
+  --px-couch-back: #3f5a86;
+  --px-couch-seat: #5a7db6;
+  --px-blanket: #c0566b;
+  --px-blanket-edge: #d97489;
+  --px-counter: #59607a;
+  --px-machine: #d0304f;
+  --px-leaf: #4f9d5d;
+  --px-leaf-dark: #37754a;
+  --px-pot: #b3603c;
+  --px-pot-edge: #c9744d;
+  --px-metal: #8d94ab;
+  --px-smoke: #c9c9d4;
+  --px-paper: #eceef4;
+  --px-blank: #cfd2dc;
+  --px-white: #f4f4f6;
+  --px-dark: #14151f;
+  --px-lamp: #ffd98a;
+  --px-ask: #ffc561;
+  --px-ok: #5fbf7a;
+  --px-bad: #ff5b3e;
+}
+:root[data-mode="light"] {
+  --mt-moon: oklch(86% 0.13 85);
+  --px-wall: #dfe3ee;
+  --px-wall-top: #cdd3e2;
+  --px-trim: #aab2c8;
+  --px-floor: #d9cbb8;
+  --px-tile: #d1c1ab;
+  --px-shade: #00000022;
+  --px-sky: #a9d4f5;
+  --px-sky-top: #cfe8fb;
+  --px-city: #7f9dbd;
+  --px-city-light: #dcebf8;
+  --px-smoke: #8b8fa0;
+}
+
+[data-part="master-scene"] {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ez-surface);
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-radius-window);
+  overflow: hidden auto;
+}
+[data-part="scene-stage"] {
+  position: relative;
+  overflow: clip;
+}
+[data-part="scene-world"] svg {
+  display: block;
+}
+[data-part="scene-world"] text {
+  font-size: var(--ez-fs-xs);
+}
+[data-part="scene-plates"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-part="scene-plate"] {
+  position: absolute;
+  max-width: 212px;
+  padding: 5px 11px 6px;
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-radius);
+  background: color-mix(in oklab, var(--ez-surface) 90%, transparent);
+  transform: translateX(-50%);
+  --tone: var(--ez-text-muted);
+}
+[data-part="scene-plate"][data-align="start"] {
+  transform: none;
+}
+[data-part="scene-plate"][data-align="end"] {
+  transform: translateX(-100%);
+}
+[data-part="scene-plate"][data-status="wait"] {
+  --tone: var(--ez-warning);
+  border-color: var(--ez-warning);
+}
+[data-part="scene-plate"][data-status="done"] {
+  --tone: var(--ez-success);
+}
+[data-part="scene-plate"][data-status="error"],
+[data-part="scene-plate"][data-status="limit"] {
+  --tone: var(--ez-danger);
+}
+[data-part="scene-plate"] p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+[data-part="plate-title"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ez-text);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--ez-radius-xs);
+}
+[data-part="plate-title"]:hover {
+  text-decoration: underline;
+}
+[data-part="plate-status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  color: var(--tone);
+  font-size: var(--ez-fs-xs);
+}
+[data-part="plate-status"] svg {
+  width: 13px;
+  height: 13px;
+}
+[data-part="plate-doing"] {
+  color: var(--ez-text-muted);
+  font-size: var(--ez-fs-xs);
+}
+[data-part="plate-doing"] b {
+  color: var(--ez-text);
+  font-weight: 600;
+}
+[data-part="plate-doing"] .ez-mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-part="plate-steps"] {
+  margin-left: auto;
+  color: var(--ez-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+[data-part="plate-steps"]:first-child {
+  margin-left: 0;
+}
+[data-part="scene-plate"] [data-part="plate-ask"] {
+  margin-top: 6px;
+}
+[data-part="plate-allow"] {
+  background: var(--ez-warning);
+  color: var(--ez-well);
+  font-weight: 600;
+}
+[data-part="plate-allow"]:hover {
+  background: var(--ez-focus);
+}
+[data-part="scene-rest"] {
+  position: sticky;
+  bottom: 10px;
+  width: max-content;
+  margin: -34px 12px 10px auto;
+  padding: 2px 10px;
+  border-radius: var(--ez-radius);
+  background: color-mix(in oklab, var(--ez-surface) 90%, transparent);
+  color: var(--ez-text-faint);
+  font-size: var(--ez-fs-xs);
+}
+[data-part="master-scene"] > [data-part="master-empty"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+:root[data-mode="light"] .mt-stars,
+:root[data-mode="light"] .mt-bite {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* in a few steps: a scene that repaints sixty times a second is the last thing a busy computer needs */
+  [data-part="scene-world"]
+    :is(.sc-hop, .sc-pulse, .sc-blink, .sc-smoke, .sc-wave, .mt-ride, .mt-climb, .bs-lift, .px-type, .px-hand, .px-look) {
+    transform-box: fill-box;
+    animation: 1.2s steps(2, jump-none) infinite alternate;
+  }
+  [data-part="scene-world"] .sc-hop {
+    animation-name: sc-hop;
+    animation-duration: 0.6s;
+  }
+  [data-part="scene-world"] .sc-pulse {
+    animation-name: sc-pulse;
+    animation-timing-function: steps(5, jump-none);
+  }
+  [data-part="scene-world"] .sc-blink {
+    animation-name: sc-blink;
+  }
+  [data-part="scene-world"] .sc-smoke {
+    animation-name: sc-smoke;
+    animation-timing-function: steps(4, jump-none);
+  }
+  [data-part="scene-world"] .sc-wave {
+    animation-name: sc-wave;
+  }
+  [data-part="scene-world"] .mt-ride {
+    animation-name: mt-ride;
+    animation-timing-function: steps(5, jump-none);
+  }
+  [data-part="scene-world"] .mt-climb {
+    transform-origin: 50% 100%;
+    animation-name: mt-climb;
+  }
+  [data-part="scene-world"] .bs-lift {
+    animation-name: bs-lift;
+    animation-duration: 2.4s;
+    animation-timing-function: steps(6, jump-none);
+  }
+  [data-part="scene-world"] .px-type {
+    transform-origin: 0 50%;
+    animation-name: px-type;
+  }
+  [data-part="scene-world"] .px-hand {
+    transform-origin: 50% 100%;
+    animation-name: px-hand;
+  }
+  [data-part="scene-world"] .px-look {
+    animation-name: px-look;
+    animation-duration: 3s;
+  }
+}
+@keyframes sc-hop {
+  to {
+    transform: translateY(-2px);
+  }
+}
+@keyframes sc-pulse {
+  from {
+    opacity: 0.14;
+  }
+  to {
+    opacity: 0.42;
+  }
+}
+@keyframes sc-blink {
+  to {
+    opacity: 0.4;
+  }
+}
+@keyframes sc-smoke {
+  to {
+    transform: translateY(-3px);
+  }
+}
+@keyframes sc-wave {
+  to {
+    transform: skewY(6deg);
+  }
+}
+@keyframes mt-ride {
+  to {
+    transform: translateX(5px);
+  }
+}
+@keyframes mt-climb {
+  to {
+    transform: rotate(4deg) translateY(-1.5px);
+  }
+}
+@keyframes bs-lift {
+  to {
+    transform: translateY(-7px);
+  }
+}
+@keyframes px-type {
+  to {
+    transform: scaleX(0.5);
+  }
+}
+@keyframes px-hand {
+  to {
+    transform: rotate(10deg);
+  }
+}
+@keyframes px-look {
+  to {
+    transform: translateX(1px);
+  }
+}
+
+@media (max-width: 900px) {
+  [data-part="master-scene"] {
+    min-height: 480px;
+    overflow: hidden;
+  }
+}
