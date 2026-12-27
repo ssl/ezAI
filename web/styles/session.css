@@ -1847,7 +1847,8 @@ a[data-file] {
 [data-part="browser-error"]:empty {
   display: none;
 }
-[data-part="browser-link"] {
+[data-part="browser-link"],
+[data-part="browser-login-bar"] {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1857,6 +1858,15 @@ a[data-file] {
 }
 [data-part="browser-error"]:empty + [data-part="browser-link"] {
   padding-top: 8px;
+}
+[data-part="browser-login-bar"] {
+  padding-top: 8px;
+}
+[data-part="browser-login-bar"] span {
+  flex: 1;
+}
+[data-part="browser-login-error"]:empty {
+  display: none;
 }
 [data-part="browser-stage"] {
   flex: 1;

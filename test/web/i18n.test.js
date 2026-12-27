@@ -141,6 +141,7 @@ const DYNAMIC = [
   'settings.voice.routes.', // voice-settings.js: auto or a VoiceRoute // voice-settings.js: the name and note of each whisper.cpp model
   'settings.voice.state.', // voice-settings.js: ready, notReady or off
   'voice.errors.', // voice-button.js: why the microphone stopped
+  'browser.loginErrors.', // browser-pane.js: EzaiLoginResult
   'master.status.', // master.js: LaneState
   'master.mic.state.', // master.js: MicState
   'master.actions.', // master.js: MasterActionKind

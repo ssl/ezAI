@@ -104,6 +104,26 @@ function desktopPane(d, client, sid, close) {
     t('common.retry'),
   );
   const link = h('div', { 'data-part': 'browser-link', role: 'status', hidden: true }, linkState, retry);
+  // a passkey does not work in this app: the page opens in Chrome, and the login comes back when that window is done with
+  const loginBtn = btn('browser-login', 'key', t('browser.login'), () => void signIn());
+  /** @param {string} part @param {string} label @param {boolean} ok */
+  const endBtn = (part, label, ok) =>
+    h('button', { type: 'button', class: 'ez-btn', 'data-part': part, onclick: () => d.endLogin?.(ok).catch(() => {}) }, label);
+  const loginBar = h(
+    'div',
+    { 'data-part': 'browser-login-bar', role: 'status', hidden: true },
+    h('span', {}, t('browser.loginOpen')),
+    endBtn('browser-login-done', t('browser.loginDone'), true),
+    endBtn('browser-login-cancel', t('common.cancel'), false),
+  );
+  const loginError = h('p', { class: 'ez-error', role: 'alert', 'data-part': 'browser-login-error' });
+  async function signIn() {
+    loginError.textContent = '';
+    loginBar.hidden = false;
+    const result = await (d.login?.(sid) ?? Promise.resolve('failed')).catch(() => 'failed');
+    loginBar.hidden = true;
+    if (result === 'missing' || result === 'failed') loginError.textContent = t(`browser.loginErrors.${result}`);
+  }
   const stage = h('div', { 'data-part': 'browser-stage', 'data-mode': 'native' });
   const strip = h('div', { 'data-part': 'browser-tabs', role: 'tablist', 'aria-label': t('browser.tabs') });
   const el = h(
@@ -128,10 +148,13 @@ function desktopPane(d, client, sid, close) {
         },
         url,
       ),
+      d.login ? loginBtn : null,
       close,
     ),
     err,
     link,
+    loginError,
+    loginBar,
     stage,
   );
 
@@ -438,6 +461,7 @@ function desktopPane(d, client, sid, close) {
     if (switched || document.activeElement !== url) url.value = s.url && s.url !== 'about:blank' ? s.url : ''; // a tab switch always replaces the address, even while typing
     back.disabled = !s.canGoBack;
     fwd.disabled = !s.canGoForward;
+    loginBtn.disabled = !/^https?:/.test(s.url);
     el.dataset.loading = s.loading ? 'true' : 'false';
   });
 

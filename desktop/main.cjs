@@ -7,6 +7,7 @@ const { homedir } = require('node:os');
 const { createDialogs } = require('./dialogs.cjs');
 const { allowPermission, cdpSwitches, isAppFrame, isAppUrl, isExternalUrl, isPreload, loadApp, tokenFor } = require('./guards.cjs');
 const { registerIpc } = require('./ipc.cjs');
+const { chromePath, createLogin } = require('./login.cjs');
 const { tokenRefusal } = require('./listener.cjs');
 const { appAddress, readOrEmpty, restoreSessionCookies, routeOf, saveSessionCookies, writePrivate } = require('./restore.cjs');
 const { createTabs } = require('./tabs.cjs');
@@ -96,10 +97,33 @@ function relaunch() {
     app.exit(0);
   });
 }
+/** Tests run the app with no window on screen, no Dock icon and no focus taken. */
+const HIDDEN = process.env.EZAI_DESKTOP_HIDDEN === '1';
+const chrome = createLogin({
+  chrome: () => process.env.EZAI_DESKTOP_CHROME || chromePath(process.platform, homedir()),
+  profile: join(app.getPath('userData'), 'login-chrome'),
+  ...(MAC ? { hosts: join(homedir(), 'Library/Application Support/Google/Chrome/NativeMessagingHosts') } : {}),
+  args: HIDDEN ? ['--headless=new', '--use-mock-keychain'] : [],
+});
+/** Signs in to the page of the session's active tab in Chrome, and goes on there with the login. @param {string} sid */
+async function signIn(sid) {
+  const tabId = tabs.metas.get(sid)?.active;
+  const from = tabId ? tabs.view(sid, tabId) : undefined;
+  if (!tabId || !from) return 'failed';
+  const got = await chrome.start(from.webContents.getURL());
+  if (got.result !== 'done') return got.result;
+  const { cookies } = session.fromPartition(BROWSER_PARTITION);
+  for (const c of got.cookies) await cookies.set(c).catch(() => {});
+  const view = tabs.view(sid, tabId);
+  if (view) await view.webContents.loadURL(got.url).catch(() => {});
+  if (!HIDDEN) win?.focus();
+  return got.result;
+}
 registerIpc({
   fromApp,
   tabs,
   dialogs,
+  login: { start: signIn, end: chrome.end },
   cdpPort: CDP_PORT,
   relaunch,
   // dictation types into the field the web app focused; macOS refuses with a beep until that focus has reached the window
@@ -126,9 +150,6 @@ registerIpc({
 function openExternal(url) {
   if (isExternalUrl(url)) shell.openExternal(url).catch(() => {});
 }
-
-/** Tests run the app with no window on screen, no Dock icon and no focus taken. */
-const HIDDEN = process.env.EZAI_DESKTOP_HIDDEN === '1';
 
 function createWindow() {
   win = new BrowserWindow({
@@ -251,6 +272,7 @@ app.whenReady().then(async () => {
   createWindow();
 });
 let readyToQuit = false;
+app.on('will-quit', () => chrome.end(false));
 app.on('will-quit', (e) => {
   if (readyToQuit || !FIRST) return;
   e.preventDefault();

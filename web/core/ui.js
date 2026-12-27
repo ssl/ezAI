@@ -48,6 +48,7 @@ export function icon(name) {
 }
 
 export const ICONS = {
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   dot: '<circle cx="12" cy="12" r="2"/>',
   columns: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>',

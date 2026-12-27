@@ -20,6 +20,7 @@ function setUp(platform) {
     fromApp: (e) => isAppFrame(/** @type {{ senderFrame: import('../desktop/guards.cjs').SenderFrame }} */ (e).senderFrame, DAEMON),
     tabs: /** @type {never} */ ({}),
     dialogs: /** @type {never} */ ({}),
+    login: /** @type {never} */ ({}),
     cdpPort: 1,
     relaunch: () => {},
     windowAction: () => {},

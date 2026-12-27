@@ -595,7 +595,14 @@
     "newTab": "New tab",
     "closeTab": "Close tab",
     "resize": "Drag to resize, double-click to reset",
-    "dialogOk": "OK"
+    "dialogOk": "OK",
+    "login": "Sign in with Chrome",
+    "loginOpen": "Sign in in the Chrome window",
+    "loginDone": "Done",
+    "loginErrors": {
+      "missing": "Google Chrome is not installed",
+      "failed": "Chrome could not be opened"
+    }
   },
   "pane": {
     "tabs": "Browser and open files",

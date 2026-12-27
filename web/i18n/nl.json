@@ -595,7 +595,14 @@
     "newTab": "Nieuw tabblad",
     "closeTab": "Tabblad sluiten",
     "resize": "Sleep om de breedte te veranderen, dubbelklik om te herstellen",
-    "dialogOk": "OK"
+    "dialogOk": "OK",
+    "login": "Inloggen met Chrome",
+    "loginOpen": "Log in in het Chrome-venster",
+    "loginDone": "Klaar",
+    "loginErrors": {
+      "missing": "Google Chrome is niet geïnstalleerd",
+      "failed": "Chrome kon niet worden geopend"
+    }
   },
   "pane": {
     "tabs": "Browser en open bestanden",

@@ -521,3 +521,75 @@ test('desktop app: a view held in a dialog or on a slow page does not keep the d
     site.close();
   }
 });
+
+test('desktop app: signing in through Chrome brings the login of that site back, and nothing else', async () => {
+  test.setTimeout(90_000);
+  const site = createServer((req, res) => {
+    // only a browser that is not this app gets in, as with a passkey
+    const chrome = !String(req.headers['user-agent']).includes('Electron');
+    if (req.url === '/' && chrome)
+      res.setHeader('set-cookie', ['login=yes; Path=/; HttpOnly; SameSite=Lax', 'keep=1; Path=/; Max-Age=3600']);
+    if (req.url === '/pixel') res.setHeader('set-cookie', 'tracker=1; Path=/');
+    res.setHeader('content-type', 'text/html');
+    const other = `http://localhost:${req.socket.localPort}/pixel`;
+    res.end(`<title>site</title><p>cookie: ${req.headers.cookie ?? 'none'}</p>${req.url === '/' ? `<img src="${other}">` : ''}`);
+  });
+  await new Promise<void>((resolve) => site.listen(0, resolve));
+  const address = site.address();
+  const origin = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  process.env.EZAI_DESKTOP_CHROME = chromium.executablePath();
+  const app = await launch(userData);
+  const text = () =>
+    app.evaluate(async ({ webContents }, u) => {
+      const w = webContents.getAllWebContents().find((x) => x.getURL().startsWith(u));
+      return w ? String(await w.executeJavaScript('document.body.innerText')) : null;
+    }, origin);
+  const names = () =>
+    app.evaluate(async ({ session }) => (await session.fromPartition('persist:ezai-browser').cookies.get({})).map((c) => c.name).sort());
+  try {
+    const win = await app.firstWindow();
+    await expect(win.locator('[data-part="sidebar"]')).toBeVisible({ timeout: 20_000 });
+    await win.evaluate(() => {
+      location.hash = '#/new';
+    });
+    await win.locator('[data-part="ns-profile"]').click();
+    await win.locator('[data-part="choice-row"][data-value="personal"]').click();
+    await setFolder(win, e2eInfo().work);
+    await win.locator('[data-part="ns-prompt"]').fill('sign in');
+    await win.locator('[data-part="ns-submit"]').click();
+    await expect(win.locator('[data-part="message-assistant"]').last()).toContainText('Echo: sign in');
+    await win.locator('[data-part="browser-toggle"]').click();
+    const pane = win.locator('[data-part="browser-pane"][data-mode="desktop"]');
+    await expect(pane.locator('[data-part="browser-login"]')).toBeDisabled();
+    await pane.locator('[data-part="browser-url"]').fill(origin);
+    await pane.locator('[data-part="browser-url"]').press('Enter');
+    await expect.poll(text, { timeout: 15_000 }).toBe('cookie: none');
+    const bar = pane.locator('[data-part="browser-login-bar"]');
+    const visits = () => new Promise<void>((resolve) => site.once('request', () => resolve()));
+
+    // dropped: the app is as it was
+    let seen = visits();
+    await pane.locator('[data-part="browser-login"]').click();
+    await expect(bar).toBeVisible();
+    await seen;
+    await bar.locator('[data-part="browser-login-cancel"]').click();
+    await expect(bar).toBeHidden({ timeout: 15_000 });
+    expect(await names()).not.toContain('login');
+
+    seen = visits();
+    await pane.locator('[data-part="browser-login"]').click();
+    await seen;
+    await win.waitForTimeout(500);
+    await bar.locator('[data-part="browser-login-done"]').click();
+    await expect(bar).toBeHidden({ timeout: 15_000 });
+    await expect.poll(text, { timeout: 15_000 }).toContain('login=yes');
+    expect((await names()).filter((n) => n !== 'tracker')).toEqual(['keep', 'login']);
+    await expect(pane.locator('[data-part="browser-login-error"]')).toHaveText('');
+    // the pixel of the other site was loaded again by the view itself, not taken from Chrome: gone from there as well
+    expect(existsSync(join(userData, 'login-chrome'))).toBe(true);
+  } finally {
+    delete process.env.EZAI_DESKTOP_CHROME;
+    await app.close();
+    await new Promise((resolve) => site.close(resolve));
+  }
+});

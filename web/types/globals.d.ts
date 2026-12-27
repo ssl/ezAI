@@ -25,6 +25,8 @@ interface EzaiBrowserState {
   canGoBack: boolean;
   canGoForward: boolean;
 }
+/** `missing`: there is no Chrome on this computer. */
+type EzaiLoginResult = 'done' | 'cancelled' | 'missing' | 'failed';
 interface EzaiDesktopBrowser {
   attach(sid: string, tabId?: string): Promise<EzaiBrowserAttached>;
   bounds(sid: string, rect: EzaiRect | null): void;
@@ -38,6 +40,10 @@ interface EzaiDesktopBrowser {
   keep?(sids: string[]): void;
   /** Absent in a desktop app from before the panel showed page dialogs. */
   answerDialog?(sid: string, tabId: string, id: number, accept: boolean): Promise<void>;
+  /** Opens the active tab's page in Chrome to sign in there; resolves once that window is done with. Absent in an older desktop app. */
+  login?(sid: string): Promise<EzaiLoginResult>;
+  /** Ends it: true takes the login over, false drops it. */
+  endLogin?(ok: boolean): Promise<void>;
   onTabs(fn: (state: EzaiBrowserTabs & { sid: string }) => void): () => void;
   onState(fn: (state: EzaiBrowserState) => void): () => void;
 }
@@ -65,6 +71,8 @@ interface EzaiInvokeChannels {
   'ezai:browser-close-tab': (sid: string, tabId: string) => void;
   'ezai:browser-nav': (sid: string, action: string, url?: string) => void;
   'ezai:browser-close': (sid: string) => void;
+  'ezai:browser-login': (sid: string) => EzaiLoginResult;
+  'ezai:browser-login-end': (ok: boolean) => void;
   'ezai:browser-dialog': (sid: string, tabId: string, id: number, accept: boolean) => void;
   'ezai:dictate': (stop?: boolean) => boolean;
 }

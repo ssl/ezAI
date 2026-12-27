@@ -6,11 +6,23 @@ const { activateTab, dropTab, normUrl, stageRect, startDictation } = require('./
 /**
  * `ipc`, `platform` and `sendAction` are Electron's own unless a test passes stand-ins.
  * @param {{ fromApp: (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => boolean, tabs: ReturnType<typeof import('./tabs.cjs').createTabs>,
- *   dialogs: ReturnType<typeof import('./dialogs.cjs').createDialogs>, cdpPort: number, relaunch: () => void,
+ *   dialogs: ReturnType<typeof import('./dialogs.cjs').createDialogs>, cdpPort: number,
+ *   login: { start: (sid: string) => Promise<EzaiLoginResult>, end: (ok: boolean) => void }, relaunch: () => void,
  *   windowAction: (action: unknown) => void, sendAction: (action: string) => void,
  *   ipc?: Pick<Electron.IpcMain, 'handle' | 'on'>, platform?: string }} o
  */
-function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction, sendAction, ipc = ipcMain, platform = process.platform }) {
+function registerIpc({
+  fromApp,
+  tabs,
+  dialogs,
+  login,
+  cdpPort,
+  relaunch,
+  windowAction,
+  sendAction,
+  ipc = ipcMain,
+  platform = process.platform,
+}) {
   /**
    * Registers a handler that only answers the app.
    * @template {keyof EzaiInvokeChannels} C
@@ -99,6 +111,8 @@ function registerIpc({ fromApp, tabs, dialogs, cdpPort, relaunch, windowAction, 
     else if (action === 'forward' && h.canGoForward()) h.goForward();
     else if (action === 'reload') wc.reload();
   });
+  handle('ezai:browser-login', (sid) => login.start(String(sid)));
+  handle('ezai:browser-login-end', (ok) => login.end(ok === true));
   handle('ezai:browser-close', (sid) => tabs.closeSession(String(sid)));
   // the web app names the sessions that exist; the saved tabs of the others go
   on('ezai:browser-keep', (ids) => {

@@ -54,6 +54,8 @@ const bridge = {
       invoke('ezai:browser-new-tab', String(sid), url == null ? undefined : String(url), tabId == null ? undefined : String(tabId)),
     activate: (sid, tabId) => invoke('ezai:browser-activate', String(sid), String(tabId)),
     closeTab: (sid, tabId) => invoke('ezai:browser-close-tab', String(sid), String(tabId)),
+    login: (sid) => invoke('ezai:browser-login', String(sid)),
+    endLogin: (ok) => invoke('ezai:browser-login-end', ok === true),
     close: (sid) => invoke('ezai:browser-close', String(sid)),
     keep: (sids) => send('ezai:browser-keep', Array.from(sids, String)),
     answerDialog: (sid, tabId, id, accept) => invoke('ezai:browser-dialog', String(sid), String(tabId), Number(id), accept === true),

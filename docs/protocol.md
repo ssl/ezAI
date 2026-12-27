@@ -639,6 +639,7 @@ Environment variables the tests set, next to `EZAI_HOME` (a temp dir):
 | `EZAI_WHISPER_BIN`, `EZAI_FFMPEG_BIN` | daemon | the `whisper-cli` and `ffmpeg` to run (Settings › Voice); `startTestDaemon()` sets them to paths where none is, `fakeEngines()` to the stand-ins |
 | `EZAI_SYSTEMD_DIR` | daemon | where the systemd user unit is written (default `~/.config/systemd/user`) |
 | `EZAI_URL`, `EZAI_TOKEN`, `EZAI_DESKTOP_USER_DATA`, `EZAI_DESKTOP_CDP_PORT` | desktop app | the daemon to show and its token, the profile folder, the CDP port |
+| `EZAI_DESKTOP_CHROME` | desktop app | the Chrome that opens to sign in with a passkey, instead of the installed one |
 
 `EZAI_FAKE_*` and `EZAI_TEST_HOST_*` are read by the stand-ins in `daemon/test/fakes/` only.
 
