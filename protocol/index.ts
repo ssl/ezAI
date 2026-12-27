@@ -960,8 +960,8 @@ export interface MasterTool {
 /** `risky`: the master asks before it approves something that deletes, pushes, publishes or pays. */
 export type MasterConfirm = 'risky' | 'always' | 'never';
 /** What the Master screen draws: lanes on a timeline, or one of the scenes. */
-export type MasterView = 'lanes' | 'metro' | 'office' | 'base' | 'mountain';
-export const MASTER_VIEWS: readonly MasterView[] = ['lanes', 'metro', 'office', 'base', 'mountain'];
+export type MasterView = 'lanes' | 'metro' | 'office' | 'base' | 'mountain' | 'space' | 'garden' | 'radar';
+export const MASTER_VIEWS: readonly MasterView[] = ['lanes', 'metro', 'office', 'base', 'mountain', 'space', 'garden', 'radar'];
 export interface MasterSettings {
   /** The account and model the master thinks with; null picks the first account that can, and a fast model of it. */
   profileId: string | null;

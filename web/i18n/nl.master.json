@@ -64,7 +64,10 @@
       "metro": "Metro",
       "office": "Kantoor",
       "base": "Basis",
-      "mountain": "Berg"
+      "mountain": "Berg",
+      "space": "Ruimte",
+      "garden": "Kas",
+      "radar": "Radar"
     },
     "account": "Account",
     "auto": "Automatisch",

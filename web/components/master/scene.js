@@ -5,7 +5,7 @@ import { h, t } from '../../core/ui.js';
 import { laneOrder, laneState, mark, toolName } from './lane-state.js';
 
 /** @type {MasterView[]} */
-export const VIEWS = ['lanes', 'metro', 'office', 'base', 'mountain'];
+export const VIEWS = ['lanes', 'metro', 'office', 'base', 'mountain', 'space', 'garden', 'radar'];
 
 /** The size of a plate on the scene, and of one with buttons. */
 export const PLATE = { w: 212, h: 48, ask: 92 };
@@ -33,6 +33,9 @@ const SCENES = {
   office: () => import('./office.js'),
   base: () => import('./base.js'),
   mountain: () => import('./mountain.js'),
+  space: () => import('./space.js'),
+  garden: () => import('./garden.js'),
+  radar: () => import('./radar.js'),
 };
 
 /** `done` of `total` steps, on at most `max` marks. @param {Actor} a @param {number} max @returns {[number, number]} */
@@ -47,6 +50,15 @@ export const chance = (seed) => () => {
   seed = (seed * 16807) % 2147483647;
   return seed / 2147483647;
 };
+/** A number that belongs to an id, so a session always looks the same. @param {string} id */
+export function seedOf(id) {
+  let n = 2166136261;
+  for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  n = Math.imul(n ^ (n >>> 15), 2246822507);
+  n = Math.imul(n ^ (n >>> 13), 3266489909);
+  return (n ^ (n >>> 16)) >>> 1 || 1;
+}
+
 /** The microphone of the master, around 0,0. @param {number} size */
 export const micMark = (size) =>
   `<g transform="scale(${size / 24}) translate(-12 -12)" fill="none" stroke="var(--ez-accent-fg)" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g>`;

@@ -64,7 +64,10 @@
       "metro": "Metro",
       "office": "Office",
       "base": "Base",
-      "mountain": "Mountain"
+      "mountain": "Mountain",
+      "space": "Space",
+      "garden": "Greenhouse",
+      "radar": "Radar"
     },
     "account": "Account",
     "auto": "Automatic",

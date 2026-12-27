@@ -1,5 +1,43 @@
 :root {
   --sc-light: oklch(95% 0.05 95);
+  --sp-deep: oklch(15% 0.03 275);
+  --sp-white: oklch(97% 0.012 250);
+  --sp-sun: oklch(83% 0.16 70);
+  --sp-ice: oklch(86% 0.05 225);
+  --sp-lava: oklch(72% 0.2 45);
+  --sp-moon: oklch(82% 0.015 265);
+  --gd-sky-top: oklch(23% 0.05 278);
+  --gd-sky: oklch(39% 0.075 300);
+  --gd-hill-far: oklch(31% 0.05 238);
+  --gd-hill: oklch(26% 0.04 195);
+  --gd-disc: oklch(94% 0.025 95);
+  --gd-frame: oklch(47% 0.03 185);
+  --gd-glow: oklch(84% 0.13 78);
+  --gd-wing: oklch(97% 0.012 215);
+  --gd-leaf: oklch(68% 0.15 146);
+  --gd-leaf-dark: oklch(52% 0.12 150);
+  --gd-vein: oklch(94% 0.08 130);
+  --gd-dry: oklch(62% 0.085 75);
+  --gd-dry-dark: oklch(46% 0.07 62);
+  --gd-pot: oklch(61% 0.115 42);
+  --gd-clay: oklch(84% 0.022 85);
+  --gd-wood: oklch(47% 0.075 58);
+  --gd-wood-lit: oklch(64% 0.09 64);
+  --gd-cane: oklch(69% 0.085 88);
+  --gd-cane-off: oklch(50% 0.022 220);
+  --gd-shade: oklch(10% 0.02 265 / 0.3);
+  --gd-pollen: oklch(83% 0.16 86);
+  --gd-seed: oklch(31% 0.055 55);
+  --gd-water: oklch(74% 0.12 230);
+  --rd-desk: oklch(18% 0.014 180);
+  --rd-bezel: oklch(23% 0.016 185);
+  --rd-screen: oklch(17% 0.03 165);
+  --rd-lit: oklch(26% 0.05 162);
+  --rd-line: oklch(82% 0.17 152);
+  --rd-dim: oklch(60% 0.05 160);
+  --rd-amber: oklch(84% 0.15 80);
+  --rd-red: oklch(70% 0.2 32);
+  --rd-shine: oklch(100% 0 0 / 0.1);
   --mt-snow: oklch(96% 0.006 265);
   --mt-moon: oklch(94% 0.02 95);
   --mt-skin: oklch(84% 0.07 65);
@@ -61,6 +99,14 @@
   --px-bad: #ff5b3e;
 }
 :root[data-mode="light"] {
+  --gd-sky-top: oklch(80% 0.075 232);
+  --gd-sky: oklch(94% 0.035 200);
+  --gd-hill-far: oklch(83% 0.06 165);
+  --gd-hill: oklch(74% 0.085 148);
+  --gd-disc: oklch(91% 0.13 92);
+  --gd-frame: oklch(97% 0.006 200);
+  --gd-shade: oklch(25% 0.03 60 / 0.2);
+  --rd-desk: oklch(91% 0.008 200);
   --mt-moon: oklch(86% 0.13 85);
   --px-wall: #dfe3ee;
   --px-wall-top: #cdd3e2;
@@ -97,6 +143,22 @@
 [data-part="scene-world"] text {
   font-size: var(--ez-fs-xs);
 }
+[data-part="scene-world"] .rd-text text {
+  font-size: calc(var(--ez-fs-xs) * 0.75);
+  font-weight: 600;
+}
+:root[data-mode="light"] :is([data-scene="space"], [data-scene="garden"], [data-scene="radar"]) [data-part="scene-world"] {
+  --ez-profile-1: var(--px-shirt-1);
+  --ez-profile-2: var(--px-shirt-2);
+  --ez-profile-3: var(--px-shirt-3);
+  --ez-profile-5: var(--px-shirt-5);
+  --ez-profile-6: var(--px-shirt-6);
+  --ez-profile-7: var(--px-shirt-7);
+  --ez-profile-8: var(--px-shirt-8);
+  --ez-warning: var(--px-ask);
+  --ez-success: var(--px-ok);
+  --ez-danger: var(--px-bad);
+}
 [data-part="scene-plates"] {
   margin: 0;
   padding: 0;
@@ -128,6 +190,9 @@
 [data-part="scene-plate"][data-status="error"],
 [data-part="scene-plate"][data-status="limit"] {
   --tone: var(--ez-danger);
+}
+[data-scene="radar"] [data-part="scene-plate"] {
+  width: 212px;
 }
 [data-part="scene-plate"] p {
   display: flex;
@@ -209,6 +274,7 @@
   top: 0;
   left: 0;
 }
+:root[data-mode="light"] .gd-star,
 :root[data-mode="light"] .mt-stars,
 :root[data-mode="light"] .mt-bite {
   display: none;
@@ -217,7 +283,7 @@
 @media (prefers-reduced-motion: no-preference) {
   /* in a few steps: a scene that repaints sixty times a second is the last thing a busy computer needs */
   [data-part="scene-world"]
-    :is(.sc-hop, .sc-pulse, .sc-blink, .sc-smoke, .sc-wave, .mt-ride, .mt-climb, .bs-lift, .px-type, .px-hand, .px-look) {
+    :is(.sc-hop, .sc-pulse, .sc-blink, .sc-smoke, .sc-wave, .mt-ride, .mt-climb, .bs-lift, .px-type, .px-hand, .px-look, .rd-sweep) {
     transform-box: fill-box;
     animation: 1.2s steps(2, jump-none) infinite alternate;
   }
@@ -263,6 +329,18 @@
   [data-part="scene-world"] .px-look {
     animation-name: px-look;
     animation-duration: 3s;
+  }
+  [data-part="scene-world"] .rd-sweep {
+    transform-box: view-box;
+    animation-name: rd-sweep;
+    animation-duration: 8s;
+    animation-direction: normal;
+    animation-timing-function: steps(48);
+  }
+}
+@keyframes rd-sweep {
+  to {
+    transform: rotate(360deg);
   }
 }
 @keyframes sc-hop {

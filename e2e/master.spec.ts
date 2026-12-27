@@ -88,7 +88,15 @@ test('another view, chosen in the settings: every scene shows the sessions and a
   const steps = await make('with steps', 'plan [todo]');
   await page.goto('/#/master');
   await expect(lane(page, steps.id)).toBeVisible();
-  const views = { metro: 'Metro', office: 'Office', base: 'Base', mountain: 'Mountain' };
+  const views = {
+    metro: 'Metro',
+    office: 'Office',
+    base: 'Base',
+    mountain: 'Mountain',
+    space: 'Space',
+    garden: 'Greenhouse',
+    radar: 'Radar',
+  };
   for (const [view, label] of Object.entries(views)) {
     await page.locator('[data-part="master-settings"]').click();
     await page.locator('[data-part="sheet"] [data-part="master-set-view"]').click();
@@ -109,7 +117,7 @@ test('another view, chosen in the settings: every scene shows the sessions and a
   }
   // the choice outlives a reload, and a plate opens its session
   await page.reload();
-  await expect(page.locator('[data-part="master-scene"]')).toHaveAttribute('data-scene', 'mountain');
+  await expect(page.locator('[data-part="master-scene"]')).toHaveAttribute('data-scene', 'radar');
   await page.locator(`[data-part="scene-plate"][data-session="${steps.id}"] [data-part="plate-title"]`).click();
   await expect(page).toHaveURL(new RegExp(`#/s/${steps.id}$`));
   await page.goto('/#/master');

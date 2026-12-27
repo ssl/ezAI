@@ -23,7 +23,7 @@ const cast = (n) =>
     };
   });
 
-for (const name of ['metro', 'office', 'base', 'mountain'])
+for (const name of ['metro', 'office', 'base', 'mountain', 'space', 'garden', 'radar'])
   test(`${name}: any number of sessions at any width has a place for each, on the scene`, async () => {
     /** @type {import('../../web/components/master/scene.js').Scene} */
     const scene = await import(`../../web/components/master/${name}.js`);
