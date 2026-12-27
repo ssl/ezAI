@@ -105,6 +105,8 @@ interface Client {
   readonly clientId?: string;
   connect(): Promise<void>;
   close(): void;
+  /** Called when the page or the network is back: a connection that died meanwhile is replaced at once. */
+  wake(): void;
   /**
    * Rejects with a RequestError, also when no reply came within `timeoutMs` (default two minutes; 0 waits without limit).
    */

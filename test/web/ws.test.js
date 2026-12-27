@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
-import { EzClient, REQUEST_TIMEOUT_MS } from '../../web/core/ws.js';
+import { CONNECT_TIMEOUT_MS, EzClient, REQUEST_TIMEOUT_MS } from '../../web/core/ws.js';
 import { setGlobal } from './helpers.js';
 
 /** Stands in for the browser's WebSocket: the test plays the daemon. */
@@ -207,4 +207,39 @@ test('close() during the wait for a reconnect leaves the connection closed', asy
   t.mock.timers.tick(60_000);
   assert.equal(FakeSocket.last, socket, 'no new socket was opened');
   assert.equal(client.status, 'closed');
+});
+
+test('a socket that never opens is given up, so the page can try again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const client = new EzClient('ws://test/ws', 'secret');
+  const ready = client.connect();
+  t.mock.timers.tick(CONNECT_TIMEOUT_MS);
+  await assert.rejects(ready, (e) => failure(e).code === 'unavailable');
+  assert.equal(client.status, 'closed');
+});
+
+test('wake: a lost connection is made again at once, one that still answers is left alone, a dead one is replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, socket } = await connected();
+  client.wake();
+  const ask = /** @type {{ id: number, op: string }} */ (socket.sent.at(-1));
+  assert.equal(ask.op, 'hello');
+  socket.receive({ id: ask.id, ok: true, result: {} });
+  t.mock.timers.tick(6000);
+  assert.equal(client.status, 'open');
+  assert.equal(lastSocket(), socket);
+
+  // the phone was away for long: the socket looks open and nothing comes back
+  socket.close = () => {
+    socket.readyState = 2;
+  };
+  client.wake();
+  t.mock.timers.tick(6000);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(client.status, 'closed');
+  client.wake();
+  t.mock.timers.tick(0);
+  assert.notEqual(lastSocket(), socket);
+  assert.equal(client.status, 'connecting');
 });

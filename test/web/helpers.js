@@ -340,7 +340,7 @@ export function fakeClient({ reply = () => ({}), ...overrides } = {}) {
    * @returns {Promise<OpResults[K]>}
    */
   const request = async (op, params = {}) => /** @type {OpResults[K]} */ (reply(op, params));
-  return { status: 'open', scopes: ['admin'], connect: async () => {}, close() {}, on: () => () => {}, request, ...overrides };
+  return { status: 'open', scopes: ['admin'], connect: async () => {}, close() {}, wake() {}, on: () => () => {}, request, ...overrides };
 }
 
 /**

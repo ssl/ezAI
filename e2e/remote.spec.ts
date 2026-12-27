@@ -114,3 +114,52 @@ test('a phone signs in with a one-time code, keeps a device token of its own, an
   await page.reload();
   await expect(page.locator('[data-part="login-error"]')).toHaveText('This sign-in code expired or was used.');
 });
+
+test('a file that does not arrive once: the page says it is there and starts by itself', async ({ page }) => {
+  let missed = 0;
+  await page.route('**/core/sheet.js', (route) => (missed++ ? route.continue() : route.abort()));
+  await page.goto(`/#token=${e2eInfo().token}`, { waitUntil: 'commit' });
+  await expect(page.locator('[data-part="splash"], [data-part="app"]').first()).toBeVisible();
+  await expect(page.locator('[data-part="app"]')).toBeVisible({ timeout: 15_000 });
+  expect(missed).toBeGreaterThan(1);
+});
+
+test('a file that never arrives ends in a message with a way to try again, not in a black page', async ({ page }) => {
+  test.setTimeout(60_000);
+  let gone = true;
+  await page.route('**/core/sheet.js', (route) => (gone ? route.abort() : route.continue()));
+  await page.goto(`/#token=${e2eInfo().token}`, { waitUntil: 'commit' });
+  await expect(page.locator('[data-part="splash-text"]')).toHaveText('ezAI could not start.', { timeout: 30_000 });
+  gone = false;
+  await page.locator('[data-part="splash-retry"]').click();
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
+});
+
+test('a connection that hangs or drops while the app starts is made again, and the phone stays signed in', async ({ page }) => {
+  await page.goto(`/#token=${e2eInfo().token}`);
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
+  let n = 0;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    n++;
+    // the first never answers, the second is refused
+    if (n === 2) ws.close({ code: 1011 });
+    else if (n > 2) ws.connectToServer();
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  await expect(page.locator('[data-part="splash-text"]')).toHaveText(/ezAI cannot be reached/, { timeout: 15_000 });
+  await expect(page.locator('[data-part="app"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-part="login"]')).toHaveCount(0);
+});
+
+test('a phone may keep every file of the app: their address changes with the version', async ({ page }) => {
+  await page.goto(`/#token=${e2eInfo().token}`);
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
+  const modules: string[] = [];
+  page.on('response', (r) => {
+    if (/\/v\/[0-9a-f]{12}\//.test(r.url())) modules.push(r.headers()['cache-control'] ?? '');
+  });
+  await page.reload();
+  await expect(page.locator('[data-part="app"]')).toBeVisible();
+  expect(modules.length).toBeGreaterThan(60);
+  expect(modules.every((c) => c.includes('immutable'))).toBe(true);
+});

@@ -18,6 +18,10 @@ const isReply = (f) => 'id' in f && typeof f.id === 'number';
  * Past this a request counts as lost, so the waiting view can say so.
  */
 export const REQUEST_TIMEOUT_MS = 120_000;
+/** A phone that changes networks can leave a socket opening for minutes without a word. */
+export const CONNECT_TIMEOUT_MS = 8_000;
+/** How long a connection gets to show it is still there, after the page was away. */
+const ALIVE_MS = 5_000;
 
 /**
  * null for text that is not a JSON object: one bad frame must not stop the rest.
@@ -75,12 +79,15 @@ export class EzClient extends EventTarget {
         const ws = new WebSocket(this.url);
         this.ws = ws;
         let authed = false;
+        let over = false;
+        const timer = setTimeout(() => this.drop(), CONNECT_TIMEOUT_MS);
         ws.onopen = () => ws.send(JSON.stringify(this.pair ? { op: 'auth', pair: this.pair } : { op: 'auth', token: this.token }));
         ws.onmessage = (m) => {
           const f = parseFrame(m.data);
           if (!f) return;
           if ('ev' in f && f.ev === 'auth.ok') {
             authed = true;
+            clearTimeout(timer);
             this.retry = 0;
             if (this.pair && f.token) this.token = f.token;
             this.pair = undefined;
@@ -103,6 +110,9 @@ export class EzClient extends EventTarget {
           if ('ev' in f && f.ev) this.fire(f.ev, f);
         };
         ws.onclose = (e) => {
+          if (over) return;
+          over = true;
+          clearTimeout(timer);
           for (const p of this.pending.values()) {
             clearTimeout(p.timer);
             p.reject(Object.assign(new Error('connection closed'), { code: 'unavailable' }));
@@ -123,8 +133,30 @@ export class EzClient extends EventTarget {
     );
   }
 
-  scheduleReconnect() {
-    const delay = Math.min(15000, 500 * 2 ** this.retry++);
+  /** Ends a connection that no longer answers: closing such a socket may not tell anybody. */
+  drop() {
+    const ws = this.ws;
+    ws?.close();
+    ws?.onclose?.(/** @type {CloseEvent} */ ({ code: 1006 }));
+  }
+
+  /** The page is back in front, or the network is: what died meanwhile is replaced now instead of at the next try. */
+  wake() {
+    if (this.closedByUser) return;
+    if (this.status === 'closed') {
+      clearTimeout(this.reconnectTimer);
+      this.retry = 0;
+      this.scheduleReconnect(0);
+    } else if (this.status === 'open') {
+      const { ws } = this;
+      this.request('hello', {}, { timeoutMs: ALIVE_MS }).catch(() => {
+        if (this.ws === ws && this.status === 'open') this.drop();
+      });
+    }
+  }
+
+  /** @param {number} [delay] */
+  scheduleReconnect(delay = Math.min(15000, 500 * 2 ** this.retry++)) {
     this.reconnectTimer = setTimeout(
       () =>
         this.connect()

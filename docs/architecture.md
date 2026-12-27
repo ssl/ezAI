@@ -36,6 +36,10 @@ ezAI asks for little, so it has to keep answering when the agents' builds and te
 
 The web app keeps the newest page of the last 40 sessions and updates it from the events (`web/core/session-cache.js`). Opening one draws that copy, and the answer of `sessions.get` only when it differs.
 
+## Starting on a phone
+
+From far away each of the app's many small files costs a round trip, and any of them can get lost. So the page for a remote browser names all modules the app starts with, and the browser asks for them at once and keeps them (`daemon/src/core/web-files.ts`). The script in `web/index.html` stands apart from the app: it shows the name of the app and a spinner before anything else is in, and when a file does not arrive, the app fails to start or the app is not there after 25 seconds, it waits until `/healthz` answers and loads the page again. After five times it says so and shows a button. A daemon that does not answer never costs the sign-in: the app keeps its token and keeps trying, a socket that does not open in 8 seconds is given up, and a page that comes back to the front checks at once whether its connection is still there.
+
 ## What survives what
 
 | What happens | A running turn of a code session | A waiting approval |

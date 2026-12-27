@@ -111,7 +111,20 @@ interface EzSpeechRecognition extends EventTarget {
 }
 type EzSpeechRecognitionCtor = new () => EzSpeechRecognition;
 
+/**
+ * What the script in index.html does until the app is on screen. It stands apart from the app, so it works when the app does not
+ * arrive: the page then waits for the daemon and loads itself again, a few times, and says so instead of staying black.
+ */
+interface EzaiStart {
+  /** Resolves once every stylesheet is in. */
+  styles: Promise<void>;
+  say(kind: 'slow' | 'offline'): void;
+  done(): void;
+  fail(reason: string): void;
+}
+
 interface Window {
+  ezaiStart?: EzaiStart;
   ezaiDesktop?: EzaiDesktop;
   SpeechRecognition?: EzSpeechRecognitionCtor;
   webkitSpeechRecognition?: EzSpeechRecognitionCtor;

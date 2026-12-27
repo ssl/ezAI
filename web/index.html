@@ -9,24 +9,79 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
-    <link rel="stylesheet" href="styles/base.css">
-    <link rel="stylesheet" href="styles/sidebar.css">
-    <link rel="stylesheet" href="styles/session.css">
-    <link rel="stylesheet" href="styles/views.css">
-    <link rel="stylesheet" href="styles/files.css">
-    <link rel="stylesheet" href="styles/models.css">
-    <link rel="stylesheet" href="styles/usage.css">
-    <link rel="stylesheet" href="styles/routines.css">
-    <link rel="stylesheet" href="styles/agents.css">
-    <link rel="stylesheet" href="styles/memory.css">
-    <link rel="stylesheet" href="styles/mcp.css">
-    <link rel="stylesheet" href="styles/skills.css">
-    <link rel="stylesheet" href="styles/notify.css">
-    <link rel="stylesheet" href="styles/phone.css">
-    <link rel="stylesheet" href="styles/computer.css">
-    <link rel="stylesheet" href="styles/master.css">
-    <link rel="stylesheet" href="styles/master-scenes.css">
-    <link rel="stylesheet" href="styles/highlight.css">
+    <link rel="stylesheet" href="styles/base.css" media="print">
+    <link rel="stylesheet" href="styles/sidebar.css" media="print">
+    <link rel="stylesheet" href="styles/session.css" media="print">
+    <link rel="stylesheet" href="styles/views.css" media="print">
+    <link rel="stylesheet" href="styles/files.css" media="print">
+    <link rel="stylesheet" href="styles/models.css" media="print">
+    <link rel="stylesheet" href="styles/usage.css" media="print">
+    <link rel="stylesheet" href="styles/routines.css" media="print">
+    <link rel="stylesheet" href="styles/agents.css" media="print">
+    <link rel="stylesheet" href="styles/memory.css" media="print">
+    <link rel="stylesheet" href="styles/mcp.css" media="print">
+    <link rel="stylesheet" href="styles/skills.css" media="print">
+    <link rel="stylesheet" href="styles/notify.css" media="print">
+    <link rel="stylesheet" href="styles/phone.css" media="print">
+    <link rel="stylesheet" href="styles/computer.css" media="print">
+    <link rel="stylesheet" href="styles/master.css" media="print">
+    <link rel="stylesheet" href="styles/master-scenes.css" media="print">
+    <link rel="stylesheet" href="styles/highlight.css" media="print">
+    <style>
+    html {
+      background: #1b1c1f;
+    }
+    [data-part="splash"] {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 16px;
+      padding: 24px;
+      color: #e9eaed;
+      font:
+        15px / 1.5 -apple-system,
+        system-ui,
+        sans-serif;
+      text-align: center;
+    }
+    [data-part="splash"] > b {
+      font-size: 22px;
+    }
+    [data-part="splash"] > p {
+      margin: 0;
+      max-width: 34ch;
+      overflow-wrap: anywhere;
+    }
+    [data-part="splash"] > p:empty,
+    [data-part="splash"] > [hidden] {
+      display: none;
+    }
+    [data-part="splash-wait"] {
+      width: 20px;
+      height: 20px;
+      border: 2px solid #ffffff33;
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: splash 0.9s linear infinite;
+    }
+    [data-part="splash"] > button {
+      min-height: 44px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 22px;
+      background: #e9eaed;
+      color: #1b1c1f;
+      font: inherit;
+      font-weight: 600;
+    }
+    @keyframes splash {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    </style>
     <script type="importmap">
     {
       "imports": {
@@ -36,9 +91,121 @@
       }
     }
     </script>
-    <script type="module" src="app.js"></script>
   </head>
   <body>
     <noscript>ezAI needs JavaScript.</noscript>
+    <div data-part="splash">
+      <b>ezAI</b>
+      <span data-part="splash-wait"></span>
+      <p data-part="splash-text" role="status"></p>
+      <button data-part="splash-retry" type="button" hidden></button>
+    </div>
+    <script>
+    (() => {
+      var nl = /^nl/.test(navigator.language);
+      var texts = nl
+        ? { slow: 'Verbinden…', offline: 'ezAI is niet bereikbaar. Opnieuw proberen…', failed: 'ezAI kon niet starten.', retry: 'Opnieuw' }
+        : { slow: 'Connecting…', offline: 'ezAI cannot be reached. Trying again…', failed: 'ezAI could not start.', retry: 'Try again' };
+      var KEY = 'ezai:starts';
+      var MAX = 5;
+      var started = false;
+      var failing = false;
+      var why = '';
+      var find = (part) => document.querySelector(`[data-part="${part}"]`);
+      function tries(set) {
+        try {
+          if (set === undefined) return Number(sessionStorage.getItem(KEY)) || 0;
+          sessionStorage.setItem(KEY, String(set));
+        } catch (e) {}
+        return set === undefined ? MAX : set;
+      }
+      function say(kind) {
+        var text = find('splash-text');
+        if (text) text.textContent = texts[kind] || '';
+      }
+      function giveUp() {
+        if (started || !find('splash')) return;
+        say('failed');
+        if (why) find('splash-text').textContent += ` ${why}`;
+        find('splash-wait').hidden = true;
+        var retry = find('splash-retry');
+        retry.textContent = texts.retry;
+        retry.hidden = false;
+        retry.onclick = () => {
+          tries(0);
+          location.reload();
+        };
+      }
+      function again(wait) {
+        setTimeout(() => {
+          var over = false;
+          var next = (ok) => {
+            if (over) return;
+            over = true;
+            if (ok) return location.reload();
+            say('offline');
+            again(Math.min(wait * 2, 8000));
+          };
+          setTimeout(next, 6000);
+          fetch('healthz', { cache: 'no-store' }).then(
+            (r) => {
+              next(r.ok);
+            },
+            () => {
+              next(false);
+            },
+          );
+        }, wait);
+      }
+      function fail() {
+        if (started || failing) return;
+        failing = true;
+        var n = tries();
+        if (n >= MAX) return giveUp();
+        tries(n + 1);
+        again(300 * 2 ** n);
+      }
+      window.ezaiStart = {
+        say: say,
+        done: () => {
+          started = true;
+          tries(0);
+        },
+        fail: (reason) => {
+          why = String(reason || '');
+          fail();
+        },
+      };
+      window.addEventListener(
+        'error',
+        (e) => {
+          var from = e.target;
+          var own = from === window && String(e.filename).indexOf(location.origin) === 0;
+          if (own) why = String(e.message || '');
+          if (own || from.tagName === 'SCRIPT' || (from.tagName === 'LINK' && from.rel === 'stylesheet')) fail();
+        },
+        true,
+      );
+      setTimeout(() => {
+        if (!started && !failing && !find('splash-text').textContent) say('slow');
+      }, 4000);
+      setTimeout(fail, 25000);
+      var sheets = Array.prototype.slice.call(document.querySelectorAll('link[rel="stylesheet"]'));
+      window.ezaiStart.styles = Promise.all(
+        sheets.map(
+          (link) =>
+            new Promise((resolve) => {
+              if (link.sheet) resolve();
+              else link.addEventListener('load', resolve);
+            }),
+        ),
+      ).then(() => {
+        sheets.forEach((link) => {
+          link.media = 'all';
+        });
+      });
+    })();
+    </script>
+    <script type="module" src="app.js"></script>
   </body>
 </html>

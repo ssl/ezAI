@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync, statSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo, isIPv4, isIPv6 } from 'node:net';
 import { extname, join, normalize, relative, sep } from 'node:path';
@@ -21,6 +21,7 @@ import { isRecord } from '../lib/guards.ts';
 import { PACKAGE_ROOT } from '../lib/package.ts';
 import { type App, type Client, eventFrame, ProtoErr } from './app.ts';
 import { hashToken, tokenEquals, toolTokenSession } from './token.ts';
+import { createWebFiles } from './web-files.ts';
 
 const WEB_ROOT = join(PACKAGE_ROOT, 'web');
 
@@ -31,9 +32,8 @@ const VENDOR: Record<string, string> = {
   'highlight.esm.js': 'node_modules/@highlightjs/cdn-assets/es/highlight.min.js',
 };
 
-/** CSP hashes of the inline scripts in index.html (its import map), so script-src needs no 'unsafe-inline'. */
-function inlineScriptHashes(webRoot: string): string {
-  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+/** CSP hashes of the inline scripts in the page (its import map and what starts it), so script-src needs no 'unsafe-inline'. */
+function inlineScriptHashes(html: string): string {
   return [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
     .map(
       ([, body]) =>
@@ -209,11 +209,11 @@ export function startServer(
   },
 ): Promise<StartedServer> {
   const webRoot = opts.webRoot ?? WEB_ROOT;
-  /** Read again when index.html changes, since an update of only the web app does not restart the daemon. */
-  let scriptSrcFor = { mtime: -1, value: '' };
-  const scriptSrc = (): string => {
-    const mtime = statSync(join(webRoot, 'index.html')).mtimeMs;
-    if (mtime !== scriptSrcFor.mtime) scriptSrcFor = { mtime, value: `'self' ${inlineScriptHashes(webRoot)}`.trim() };
+  const vendorFiles = Object.fromEntries(Object.entries(VENDOR).map(([name, file]) => [name, join(PACKAGE_ROOT, file)]));
+  const web = createWebFiles(webRoot, vendorFiles, (path) => !BUILD_ONLY(path) && !path.split(sep).some((part) => part.startsWith('.')));
+  let scriptSrcFor = { html: '', value: "'self'" };
+  const scriptSrc = (html: string): string => {
+    if (html !== scriptSrcFor.html) scriptSrcFor = { html, value: `'self' ${inlineScriptHashes(html)}`.trim() };
     return scriptSrcFor.value;
   };
   const failures = failureTable();
@@ -375,9 +375,10 @@ export function startServer(
         await pipeline(createReadStream(hit.real, { end: hit.size - 1 }), res).catch(() => res.destroy());
         return;
       }
-      const name = path.startsWith('/vendor/') ? path.slice('/vendor/'.length) : '';
+      const asked = await web.resolve(path);
+      const name = asked.path.startsWith('/vendor/') ? asked.path.slice('/vendor/'.length) : '';
       const vendored = Object.hasOwn(VENDOR, name) ? VENDOR[name] : undefined;
-      let rel = path;
+      let rel = asked.path;
       if (rel.endsWith('/')) rel += 'index.html';
       const file = vendored ? join(PACKAGE_ROOT, vendored) : normalize(join(webRoot, rel));
       if (!vendored && file !== webRoot && !file.startsWith(webRoot + sep)) {
@@ -393,16 +394,32 @@ export function startServer(
         res.end('not found');
         return;
       }
-      const body = req.method === 'HEAD' ? undefined : await readFile(file);
-      res.writeHead(200, {
+      const isPage = file === join(webRoot, 'index.html');
+      const page = await web.page(remote, !isPage);
+      const stamp = isPage ? page.version : `${st.size.toString(36)}-${Math.trunc(st.mtimeMs).toString(36)}`;
+      // on this computer compressing costs more than it saves
+      const accepts = remote ? String(req.headers['accept-encoding'] ?? '') : '';
+      const headers: Record<string, string> = {
         'content-type': MIME[extname(file)] ?? 'application/octet-stream',
-        'cache-control': 'no-cache',
+        // an address with the version in it never gets another answer
+        'cache-control': asked.current && !isPage ? 'private, max-age=31536000, immutable' : 'no-cache',
+        etag: `W/"${stamp}"`,
+        vary: 'accept-encoding',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
         'x-frame-options': 'DENY',
-        'content-security-policy': `default-src 'self'; script-src ${scriptSrc()}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ${connectSrc()}; frame-ancestors 'none'; base-uri 'none'`,
-      });
-      res.end(body);
+        'content-security-policy': `default-src 'self'; script-src ${scriptSrc(page.html)}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ${connectSrc()}; frame-ancestors 'none'; base-uri 'none'`,
+      };
+      if (req.headers['if-none-match'] === headers.etag) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+      const { body, encoding } = await (isPage ? web.text(page.html, accepts) : web.body(file, stamp, accepts));
+      if (encoding) headers['content-encoding'] = encoding;
+      headers['content-length'] = String(body.length);
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : body);
     } catch (e) {
       app.log.error('http error', { e: String(e) });
       if (res.headersSent) res.destroy();

@@ -12,7 +12,7 @@ import { createSecrets } from '../src/core/secrets.ts';
 import { AUTH_TIMEOUT_MS, startServer } from '../src/core/server.ts';
 import { installCrashPolicy } from '../src/daemon.ts';
 import { text } from '../src/modules/sessions/texts.ts';
-import { closeCodeOf, connect, must, type RawReply, startTestDaemon, type TestDaemon } from './helpers.ts';
+import { closeCodeOf, connect, type RawReply, startTestDaemon, type TestDaemon } from './helpers.ts';
 
 let td: TestDaemon;
 before(async () => {
@@ -34,7 +34,7 @@ test('the server serves the web index and /healthz', async () => {
   assert.equal(await head.text(), '');
 });
 
-test('the web libraries come from the installed packages, and the import map is the only inline script allowed', async () => {
+test('the web libraries come from the installed packages, and only the inline scripts of the page itself are allowed', async () => {
   for (const name of ['marked.esm.js', 'purify.es.mjs', 'highlight.esm.js']) {
     const res = await fetch(`${td.url}/vendor/${name}`);
     assert.equal(res.status, 200, name);
@@ -44,10 +44,11 @@ test('the web libraries come from the installed packages, and the import map is 
   for (const name of ['other.js', '__proto__', '../package.json'])
     assert.equal((await fetch(`${td.url}/vendor/${name}`)).status, 404, name);
   const html = await fetch(`${td.url}/`).then((r) => r.text());
-  const map = must(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)?.[1], 'import map');
+  const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => String(m[1]));
+  assert.equal(inline.length, 2, 'the import map and what starts the app');
   const csp = (await fetch(`${td.url}/`)).headers.get('content-security-policy') ?? '';
-  const hash = createHash('sha256').update(map).digest('base64');
-  assert.match(csp, new RegExp(`script-src 'self' 'sha256-${hash.replace(/[+/=]/g, (c) => `\\${c}`)}';`));
+  const allowed = inline.map((text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`).join(' ');
+  assert.ok(csp.includes(`script-src 'self' ${allowed};`), csp);
   assert.doesNotMatch(csp, /unsafe-inline'[^;]*;\s*img-src/);
 });
 

@@ -38,7 +38,16 @@ async function boot() {
   const fromHash = splitToken(location.hash);
   if (fromHash.token || fromHash.pair) history.replaceState(null, '', `${location.pathname}${fromHash.hash}`);
   const wsUrl = config.daemonUrl ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-  const signedIn = await signIn(wsUrl, fromHash.token, fromHash.pair);
+  /** @type {Awaited<ReturnType<typeof signIn>>} */
+  let signedIn;
+  for (let n = 0; ; n++) {
+    signedIn = await signIn(wsUrl, fromHash.token, fromHash.pair);
+    // no word from the daemon says nothing about the token: it stays, and the page keeps trying
+    if (signedIn !== 'login.unreachable') break;
+    window.ezaiStart?.say('offline');
+    await new Promise((resolve) => setTimeout(resolve, Math.min(8000, 500 * 2 ** n)));
+  }
+  await window.ezaiStart?.styles;
   if (!signedIn || typeof signedIn === 'string') return showLogin(config, signedIn ?? undefined);
   const client = signedIn;
   setImageFetcher((ref) => client.request('sessions.image', { ref }));
@@ -83,6 +92,12 @@ async function boot() {
     clearAccount: () => {},
   };
 
+  // asked for side by side: from far away every round trip counts
+  const hello = client
+    .request('hello')
+    .then((r) => r.rev)
+    .catch(() => null);
+  const lists = Promise.all([client.request('profiles.list').catch(() => null), client.request('sessions.list').catch(() => null)]);
   const settings = await client.request('settings.get').catch(() => state.get().settings);
   state.set({ settings });
   await Promise.all([ctx.reloadLanguage(), ctx.reloadTheme()]);
@@ -155,10 +170,7 @@ async function boot() {
   });
 
   /** Commit this page was loaded from; null when the daemon does not say. */
-  let bootRev = await client
-    .request('hello')
-    .then((r) => r.rev)
-    .catch(() => null);
+  let bootRev = await hello;
   /** @type {{ web: boolean, desktop: boolean } | null} an applied update that waits for the daemon to restart */
   let applied = null;
   /** @param {{ web: boolean, desktop: boolean }} changed */
@@ -200,6 +212,10 @@ async function boot() {
     bootRev = rev;
     applied = null;
     if (state.get().updating) state.set({ updating: false });
+    client
+      .request('settings.get')
+      .then(syncSettings)
+      .catch(() => {});
     refreshUpdate();
     refreshProfiles();
     refreshSessions();
@@ -207,7 +223,12 @@ async function boot() {
     refreshPrompts();
     refreshComputer();
   });
-  await Promise.all([refreshProfiles(), refreshSessions()]);
+  const [profiles, sessions] = await lists;
+  if (profiles) state.set({ profiles });
+  if (sessions) {
+    state.set({ sessions });
+    desktop()?.keep?.(sessions.map((x) => x.id));
+  }
   refreshMemory();
   refreshPrompts();
   refreshComputer();
@@ -318,6 +339,10 @@ async function boot() {
     ];
   }
   renderShell();
+  window.ezaiStart?.done();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && client.wake());
+  window.addEventListener('pageshow', (e) => e.persisted && client.wake());
+  window.addEventListener('online', () => client.wake());
 }
 
 /**
@@ -397,10 +422,12 @@ async function showLogin(config, errorKey) {
     h('button', { class: 'ez-btn', 'data-variant': 'primary', type: 'submit' }, t('login.submit')),
   );
   document.body.replaceChildren(h('div', { 'data-part': 'login' }, form));
+  window.ezaiStart?.done();
   input.focus();
 }
 
 boot().catch((e) => {
   console.error(e);
-  document.body.textContent = `ezAI failed to start: ${e?.message ?? e}`;
+  if (window.ezaiStart) window.ezaiStart.fail(e?.message ?? e);
+  else document.body.textContent = `ezAI failed to start: ${e?.message ?? e}`;
 });

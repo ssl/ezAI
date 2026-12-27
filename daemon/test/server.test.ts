@@ -18,6 +18,7 @@ import { connect as connectTcp, createServer as createTcpServer } from 'node:net
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import WebSocket from 'ws';
 import type { Scope } from '../../protocol/index.ts';
 import { COMMANDS } from '../src/cli.ts';
@@ -567,4 +568,69 @@ test('a home that was made with open permissions is private once the daemon runs
   assert.equal(mode(join(home, 'token')), 0o600);
   assert.equal(mode(join(home, 'ezai.db')), 0o600);
   assert.equal(mode(join(home, 'ezai.db-wal')), 0o600);
+});
+
+/** A request as it comes through Tailscale: another name, and the header a proxy adds. */
+const fromAfar = (port: number, path: string, headers: Record<string, string> = {}, method = 'GET') =>
+  new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+    const req = request(
+      { port, path, method, headers: { host: 'mac.tailnet.example', 'x-forwarded-for': '203.0.113.9', ...headers } },
+      (r) => {
+        const parts: Buffer[] = [];
+        r.on('data', (d) => parts.push(d));
+        r.on('end', () => resolve({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(parts) }));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+
+test('a browser elsewhere gets the app under an address with its version, which it may keep, and all modules at once', async () => {
+  const { port } = await boot({ allowedOrigins: ['https://mac.tailnet.example'] });
+  const page = await fromAfar(port, '/');
+  const html = String(page.body);
+  const base = /src="(\/v\/[0-9a-f]{12}\/)app\.js"/.exec(html)?.[1] ?? '';
+  assert.ok(base);
+  assert.equal(page.headers['cache-control'], 'no-cache');
+  assert.doesNotMatch(html, /href="styles\/|"\/vendor\//);
+  // the scripts in the page are the ones the policy allows
+  for (const [, body = ''] of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))
+    assert.ok(String(page.headers['content-security-policy']).includes(createHash('sha256').update(body).digest('base64')));
+
+  const ahead = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => String(m[1]));
+  assert.ok(ahead.length > 60, `${ahead.length} modules`);
+  assert.ok(ahead.includes(`${base}core/ws.js`));
+  assert.ok(!ahead.some((p) => p.endsWith('/master/metro.js')), 'what a view loads by itself later is not asked for');
+  for (const path of [...ahead.slice(0, 5), `${base}styles/base.css`, `${base}vendor/marked.esm.js`]) {
+    const file = await fromAfar(port, path);
+    assert.equal(file.status, 200, path);
+    assert.match(String(file.headers['cache-control']), /immutable/);
+  }
+  // a page of before an update still gets the file, but may not keep it under the old address
+  const old = await fromAfar(port, '/v/000000000000/app.js');
+  assert.equal(old.status, 200);
+  assert.equal(old.headers['cache-control'], 'no-cache');
+  for (const path of [`${base}tsconfig.json`, `${base}../../package.json`, `${base}%2e%2e/%2e%2e/package.json`, `${base}types/model.d.ts`])
+    assert.notEqual((await fromAfar(port, path)).status, 200, path);
+
+  // on this computer the page is as it is on disk
+  assert.match(await (await fetch(`http://127.0.0.1:${port}/`)).text(), /src="app\.js"/);
+});
+
+test('files go compressed to a browser elsewhere, and not again when it has them', async () => {
+  const { port } = await boot({ allowedOrigins: ['https://mac.tailnet.example'] });
+  const plain = await fromAfar(port, '/app.js');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  const br = await fromAfar(port, '/app.js', { 'accept-encoding': 'gzip, deflate, br' });
+  assert.equal(br.headers['content-encoding'], 'br');
+  assert.ok(br.body.length < plain.body.length / 2);
+  assert.deepEqual(brotliDecompressSync(br.body), plain.body);
+  const gz = await fromAfar(port, '/app.js', { 'accept-encoding': 'gzip' });
+  assert.deepEqual(gunzipSync(gz.body), plain.body);
+  const again = await fromAfar(port, '/app.js', { 'if-none-match': String(br.headers.etag) });
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
+  const head = await fromAfar(port, '/app.js', {}, 'HEAD');
+  assert.equal(head.headers['content-length'], String(plain.body.length));
+  assert.equal(head.body.length, 0);
 });
