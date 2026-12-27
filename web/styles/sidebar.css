@@ -79,6 +79,10 @@
 }
 
 @media (min-width: 768px) {
+  /* all fourteen stay in sight in a low window */
+  :is([data-part="nav-link"], [data-part="nav-update"]) {
+    height: clamp(24px, calc((100dvh - 160px) / 14), 40px);
+  }
   /* the label is a tooltip beside the rail */
   [data-part="nav-label"] {
     position: absolute;

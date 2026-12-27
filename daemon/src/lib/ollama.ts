@@ -1,5 +1,6 @@
 // Ollama HTTP client (https://github.com/ollama/ollama/blob/main/docs/api.md).
 
+import { ReadableStream } from 'node:stream/web';
 import type { LocalModel } from '../../../protocol/index.ts';
 import { ProtoErr } from '../core/app.ts';
 import { isRecord } from './guards.ts';
@@ -129,6 +130,54 @@ export class Ollama {
       if (o.error) throw new ProtoErr('internal', String(o.error));
       return { status: typeof o.status === 'string' ? o.status : '', completed: count(o.completed), total: count(o.total) };
     });
+  }
+
+  async hasBlob(digest: string): Promise<boolean> {
+    try {
+      await this.req(`/api/blobs/${digest}`, { method: 'HEAD' });
+      return true;
+    } catch (e) {
+      if (e instanceof ProtoErr && e.code === 'not_found') return false;
+      throw e;
+    }
+  }
+
+  /** Streams a file into Ollama's store, which refuses it when it does not match the digest. */
+  async putBlob(digest: string, size: number, body: AsyncIterable<Uint8Array>, signal: AbortSignal): Promise<void> {
+    let broke: unknown = null;
+    async function* watched() {
+      try {
+        yield* body;
+      } catch (e) {
+        broke = e;
+        throw e;
+      }
+    }
+    try {
+      const init = {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', 'content-length': String(size) },
+        body: ReadableStream.from(watched()),
+        // fetch wants this said for a body that is a stream; its types do not know it
+        duplex: 'half',
+        signal,
+      };
+      await this.req(`/api/blobs/${digest}`, init as RequestInit);
+    } catch (e) {
+      // why the source stopped says more than that the request did
+      throw broke ?? e;
+    }
+  }
+
+  /** Makes a model of files that are in its store. */
+  async create(o: { model: string; files: Record<string, string> } & Record<string, unknown>, signal: AbortSignal): Promise<void> {
+    const res = await this.req('/api/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...o, stream: true }),
+      signal,
+    });
+    for await (const line of ndjson(res, (x) => x)) if (line.error) throw new ProtoErr('internal', String(line.error).slice(0, 300));
   }
 
   async delete(name: string): Promise<void> {

@@ -5,6 +5,8 @@ import type {
   AgentTask,
   Device,
   ErrorCode,
+  ImageJob,
+  ImageStatus,
   MasterEntry,
   MasterSession,
   MasterSettings,
@@ -78,6 +80,11 @@ export interface EventPayloads {
   // models (scope models)
   'models.pull': ModelPullProgress;
   'models.setup': { line: string; done: boolean; error?: string };
+  /** A picture on its way: every step, and once more when it is done, failed or cancelled. */
+  'images.job': ImageJob;
+  /** After every change of what `images.status` tells, and while a model downloads (about 5 a second). */
+  'images.updated': { status: ImageStatus };
+  'images.deleted': { id: string };
 
   // routines, tasks, agents
   'routine.updated': { routine: Routine };

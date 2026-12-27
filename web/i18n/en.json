@@ -41,6 +41,7 @@
     "session": "Session",
     "files": "Files",
     "models": "Models",
+    "images": "Images",
     "agents": "Agents",
     "routines": "Routines",
     "usage": "Usage",
@@ -298,11 +299,26 @@
       "model": "Model",
       "modelOption": "{name}, {size}: {note}",
       "models": {
-        "base": { "name": "Base", "note": "fastest, rough" },
-        "small": { "name": "Small", "note": "fast, fair" },
-        "medium": { "name": "Medium", "note": "good, slower" },
-        "large-v3-turbo": { "name": "Large v3 Turbo", "note": "best balance, recommended" },
-        "large-v3": { "name": "Large v3", "note": "most accurate, slowest" }
+        "base": {
+          "name": "Base",
+          "note": "fastest, rough"
+        },
+        "small": {
+          "name": "Small",
+          "note": "fast, fair"
+        },
+        "medium": {
+          "name": "Medium",
+          "note": "good, slower"
+        },
+        "large-v3-turbo": {
+          "name": "Large v3 Turbo",
+          "note": "best balance, recommended"
+        },
+        "large-v3": {
+          "name": "Large v3",
+          "note": "most accurate, slowest"
+        }
       },
       "download": "Download",
       "remove": "Remove",

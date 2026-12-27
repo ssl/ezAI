@@ -1,0 +1,41 @@
+{
+  "describe": "Beschrijf een plaatje",
+  "change": "Wat moet er anders?",
+  "make": "Maken",
+  "addPicture": "Plaatje toevoegen om te bewerken",
+  "source": "Plaatje om te bewerken",
+  "removeSource": "Plaatje weghalen",
+  "shape": "Vorm",
+  "shapes": {
+    "square": "Vierkant",
+    "wide": "Liggend",
+    "tall": "Staand"
+  },
+  "model": "Model",
+  "none": "Nog geen plaatjes.",
+  "older": "Ouder",
+  "open": "Openen",
+  "edit": "Bewerken",
+  "save": "Opslaan",
+  "deleteTitle": "Plaatje verwijderen?",
+  "failed": "Dat lukte niet",
+  "step": "Stap {n} van {total}",
+  "states": {
+    "queued": "Wacht",
+    "loading": "Model laden",
+    "finishing": "Afronden"
+  },
+  "moreModels": "Meer modellen",
+  "makes": "maakt",
+  "makesAndEdits": "maakt en bewerkt",
+  "current": "In gebruik",
+  "use": "Gebruiken",
+  "stop": "Stoppen",
+  "unsupported": "Draait niet op deze computer.",
+  "sessions": "Claude kan plaatjes maken",
+  "variants": "Varianten op Hugging Face",
+  "tools": {
+    "make": "Plaatje maken",
+    "edit": "Plaatje bewerken"
+  }
+}

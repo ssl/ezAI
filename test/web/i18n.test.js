@@ -124,6 +124,12 @@ const DYNAMIC = [
   'models.store.uses.', // model-store.js: the use filters and the use of a pick
   'models.store.fit.', // model-store.js: ModelFit
   'models.store.caps.', // model-store.js: ModelCapability
+  'models.kinds.', // models.js: text or images
+  'models.sources.', // models.js: ollama or hf
+  'models.hf.sorts.', // hf-store.js: HfSort
+  'images.shapes.', // images.js: Shape
+  'images.states.', // images.js: ImageJobState
+  'images.tools.', // toolcall.js: the picture tools
   ...['usage.usage-range', 'usage.usage-group'], // usage.js: t(`usage.${part}`), the label of a group of pills
   'usage.range.', // usage.js: t(`usage.${key}.${v}`)
   'usage.group.', // the same, and the first column of the table

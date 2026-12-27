@@ -24,6 +24,7 @@ import {
   type HelloOkFrame,
   HOST_PROTO,
   type HostEvent,
+  IMAGE_RESTART_RESULT,
   isDaemonFrame,
   isHello,
   isShutdown,
@@ -274,6 +275,18 @@ export async function runHost(opts: HostOptions): Promise<void> {
     });
   }
 
+  function imageTool(name: string, args: unknown): Promise<ToolResult> {
+    return new Promise((resolve, reject) => {
+      ask({ t: 'req', id: nextRequest++, method: 'image.tool', params: { name, args } }, (a) => {
+        if (a.why === 'lost') resolve(IMAGE_RESTART_RESULT);
+        else if (a.why === 'cancelled') reject(new Error('the turn ended'));
+        else if (!a.res.ok) reject(new Error(a.res.error.message));
+        else if (reqResultGuards['image.tool'](a.res.result)) resolve(a.res.result);
+        else reject(new Error('the daemon answered the picture tool with something else'));
+      });
+    });
+  }
+
   function browserTool(name: string, args: unknown): Promise<ToolResult> {
     return new Promise((resolve, reject) => {
       ask({ t: 'req', id: nextRequest++, method: 'browser.tool', params: { name, args } }, (a) => {
@@ -390,6 +403,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       ...(wire.kind === 'code' ? { mcpServers } : {}),
       ...(wire.browser ? { browserServer: () => browserServer(browserTool) } : {}),
       ...(wire.computer ? { computerTool } : {}),
+      ...(wire.drawing ? { imageTool } : {}),
     };
     // inside a promise chain, so a runtime that throws before its first await ends the turn as well
     Promise.resolve()

@@ -167,10 +167,12 @@ export function loadWhenNear(img, ref) {
 }
 
 /**
- * Shows an image at full size in a modal dialog; Escape, the button and a click anywhere close it.
+ * Shows an image at full size in a modal dialog; Escape, the button and a click outside `bar` close it.
  * @param {string} src
+ * @param {{ bar?: HTMLElement | null, label?: string }} [o] `bar` stands under the image
+ * @returns {() => void} closes it
  */
-export function openLightbox(src) {
+export function openLightbox(src, { bar = null, label = t('session.image') } = {}) {
   const opener = /** @type {HTMLElement | null} */ (document.activeElement);
   const shut = h(
     'button',
@@ -187,8 +189,9 @@ export function openLightbox(src) {
   );
   const box = h(
     'div',
-    { 'data-part': 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('session.image') },
-    h('img', { src, alt: t('session.image') }),
+    { 'data-part': 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': label },
+    h('img', { src, alt: label }),
+    bar,
     shut,
   );
   const close = () => {
@@ -203,13 +206,17 @@ export function openLightbox(src) {
       e.stopPropagation();
       close();
     } else if (e.key === 'Tab') {
-      // the button is the only stop, so Tab stays on it
       e.preventDefault();
-      shut.focus();
+      const stops = [...box.querySelectorAll('button')];
+      const at = stops.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+      stops.at((at + (e.shiftKey ? -1 : 1)) % stops.length)?.focus();
     }
   };
-  box.addEventListener('click', close);
+  box.addEventListener('click', (e) => {
+    if (!bar?.contains(/** @type {Node} */ (e.target))) close();
+  });
   document.addEventListener('keydown', onKey, true);
   document.body.append(box);
   shut.focus();
+  return close;
 }

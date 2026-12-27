@@ -637,6 +637,7 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
     },
     browserTool: (sid, name, args) => app.service('browser').callTool(sid, name, args),
     computerTool: (sid, name, args) => app.service('computer').callTool(sid, name, args),
+    imageTool: (sid, name, args) => app.service('images').callTool(sid, name, args),
     settle: (sid, err) => lives.get(sid)?.finish(err),
     resume: (sid) => {
       if (ctx.stopping || lives.has(sid) || !store.get(sid)) return null;

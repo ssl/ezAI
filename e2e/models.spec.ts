@@ -142,3 +142,29 @@ test('new session: a Claude account lists its models as Claude Code does, the ol
   await picker.locator('[data-model="claude-opus-5-6"]').click();
   await expect(page.locator('[data-part="ns-model"]')).toHaveAttribute('data-value', 'claude-opus-5-6');
 });
+
+test('Hugging Face: search, choose a build and see what it would be', async ({ page }) => {
+  await ollamaCtl({ up: true, models: ['hf.co/acme/chat-GGUF:Q8_0'] });
+  try {
+    await page.goto('/#/models');
+    await page.locator('[data-part="models-from"] [data-value="hf"]').click();
+    await expect(page.locator('[data-section="store"]')).toBeHidden();
+    const search = page.locator('[data-section="more"] [data-part="hf-search"]');
+    await search.fill('nothing like it');
+    await expect(page.locator('[data-section="more"] [data-part="store-empty"]')).toBeVisible();
+    await search.fill('https://huggingface.co/acme/chat-GGUF');
+    const row = page.locator('[data-part="hf-item"][data-repo="acme/chat-GGUF"]');
+    await expect(row).toContainText('9B, 128K context, vision, 5K downloads, acme-license');
+    await expect(page).toHaveURL(/from=hf.*hq=/);
+    await row.locator('[data-part="hf-open"]').click();
+    await expect(row.locator('[data-part="hf-build"]')).toContainText('Q4_K_M');
+    await expect(row.locator('[data-part="hf-fit"]')).toHaveText('Runs well');
+    await expect(row.locator('[data-part="hf-get"]')).toHaveText('Download');
+    await row.locator('[data-part="hf-build"]').click();
+    await page.locator('[data-part="choice-menu"]').getByText('Q8_0').click();
+    await expect(row.locator('[data-part="hf-get"]')).toHaveText('Installed');
+    await expect(row.locator('[data-part="hf-get"]')).toBeDisabled();
+  } finally {
+    await ollamaCtl({ up: false, models: [] });
+  }
+});

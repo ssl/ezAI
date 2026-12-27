@@ -28,6 +28,8 @@
 * **Shared memory.** Notes every session gets, such as how you write commits.
 * **Skills.** Write your own, import a folder, or browse and install from skills.sh, switched off until you have looked.
 * **Local models that fit.** A library of Ollama models marked for how well each runs on your computer, with the best picks for chat, code and small, one click to download.
+* **Hugging Face built in.** Search all of its GGUF models, pick a build that fits your computer, and use it like any other local model.
+* **Pictures on your own machine.** Describe one or change one with FLUX or Z-Image, free and offline; Claude can make them too, from any code session.
 * **MCP servers.** Add a server once and give it to the accounts you pick.
 * **Sessions talk to each other.** A code session can read another, send it a message or ask it and wait for the answer, with your approval.
 * **Saved prompts.** Call your own text with `/name` in any session.

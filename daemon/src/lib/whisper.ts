@@ -107,9 +107,15 @@ export async function transcribeLocal(
 
 const lastLine = (s: string): string => s.trim().split(/\r?\n/).at(-1)?.slice(0, 300) ?? '';
 
+async function request(url: string, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
+  const res = await fetch(url, { signal });
+  if (!res.ok || !res.body) throw new Error(`the download answered ${res.status}`);
+  return res.body;
+}
+
 /**
  * Downloads a model to `dest`, through `dest.part`, and keeps it only when its size and sha256 are the expected ones.
- * `onProgress` gets the bytes so far.
+ * `onProgress` gets the bytes so far. `from` brings the bytes when a plain request is not enough.
  */
 export async function downloadModel(
   url: string,
@@ -117,12 +123,11 @@ export async function downloadModel(
   expected: { size: number; sha256: string },
   signal: AbortSignal,
   onProgress: (received: number) => void,
+  from?: AsyncIterable<Uint8Array>,
 ): Promise<void> {
   const part = `${dest}.part`;
   try {
-    const res = await fetch(url, { signal });
-    if (!res.ok || !res.body) throw new Error(`the download answered ${res.status}`);
-    const body = res.body;
+    const body = from ?? (await request(url, signal));
     const hash = createHash('sha256');
     let received = 0;
     async function* counted() {

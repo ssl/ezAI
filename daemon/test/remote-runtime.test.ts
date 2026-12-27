@@ -40,6 +40,7 @@ function runtime(
     mcp: async () => [],
     browserTool,
     computerTool: browserTool,
+    imageTool: browserTool,
     settle() {},
     resume: () => null,
     interrupted() {},

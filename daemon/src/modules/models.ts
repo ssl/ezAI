@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import type { CatalogModel, ModelCatalogResult, ModelPullProgress } from '../../../protocol/index.ts';
+import type { CatalogModel, HfKind, HfSort, ModelCatalogResult, ModelPullProgress } from '../../../protocol/index.ts';
 import { S } from '../../../protocol/schema.ts';
 import type { App, Module } from '../core/app.ts';
 import { ProtoErr } from '../core/app.ts';
 import { findOnPath, searchPath } from '../lib/bin-path.ts';
 import { CLAUDE_MODELS } from '../lib/claude-models.ts';
 import { errText } from '../lib/errors.ts';
+import { hubName, pullFromHub } from '../lib/hf-pull.ts';
+import { repoBuilds, searchHub } from '../lib/huggingface.ts';
 import { CATALOG_CHECKED, MODEL_CATALOG } from '../lib/model-catalog-data.ts';
 import { isLoopbackHost } from '../lib/model-server.ts';
 import { fitOf, picksFor, refreshCatalog } from '../lib/model-store.ts';
@@ -157,6 +159,27 @@ export const modelsModule: Module = {
       },
     });
 
+    const hfHub = { url: app.engines.images.hub, families: app.engines.images.families };
+    const kind = S.str({ enum: ['text', 'image'] satisfies HfKind[] });
+    app.op('models.hfSearch', {
+      scope: 'models',
+      params: S.obj({
+        kind,
+        q: S.optStr({ maxLength: 200 }),
+        sort: S.optStr({ enum: ['trending', 'downloads', 'new'] satisfies HfSort[] }),
+      }),
+      handler: (p: { kind: HfKind; q?: string; sort?: HfSort }) =>
+        searchHub(hfHub, { kind: p.kind, q: p.q ?? '', sort: p.sort ?? 'trending' }),
+    });
+    app.op('models.hfBuilds', {
+      scope: 'models',
+      params: S.obj({ kind, repo: S.str({ minLength: 3, maxLength: 200 }) }),
+      handler: async (p: { kind: HfKind; repo: string }) => {
+        const here = p.kind === 'image' || isLoopbackHost(new URL(app.config.ollamaUrl).hostname);
+        return repoBuilds(hfHub, { ...p, hardware: here ? await app.engines.hardware() : null });
+      },
+    });
+
     app.op('models.claude', { scope: 'models', handler: () => CLAUDE_MODELS });
 
     app.op('models.pull', {
@@ -171,7 +194,8 @@ export const modelsModule: Module = {
           let last = 0;
           try {
             emit({ name: n, status: 'starting', done: false });
-            for await (const c of ollama().pull(n, ctl.signal)) {
+            const steps = hubName(n) ? pullFromHub(ollama(), app.engines.images.hub, n, ctl.signal) : ollama().pull(n, ctl.signal);
+            for await (const c of steps) {
               const t = Date.now();
               if (c.status === 'success' || t - last >= 200) {
                 last = t;

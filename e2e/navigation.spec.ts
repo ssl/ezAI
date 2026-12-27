@@ -41,3 +41,11 @@ test('a link that carries the token opens the page it names, and the token leave
   await expect(page).toHaveURL(/#\/settings$/);
   expect(await page.evaluate(() => history.state?.ezAt)).toBe(0);
 });
+
+test('the rail shows every screen, Settings included, in a low window', async ({ page }) => {
+  await login(page);
+  for (const height of [900, 720, 560]) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect(page.locator('[data-part="nav-link"][href="#/settings"]')).toBeInViewport({ ratio: 1 });
+  }
+});

@@ -2,6 +2,7 @@ import type { PendingApproval, PermissionMode } from '../../../../protocol/index
 import { ProtoErr } from '../../core/app.ts';
 import { isBrowserTool, NAVIGATION_BROWSER_TOOLS, READ_ONLY_BROWSER_TOOLS } from '../../sessions/browser-tools.ts';
 import { isComputerTool, READ_ONLY_COMPUTER_TOOLS } from '../../sessions/computer-tools.ts';
+import { isImageTool } from '../../sessions/image-tools.ts';
 import type { ApprovalDecision, ApprovalRequest } from '../../sessions/runtime.ts';
 import { isSessionTool } from '../../sessions/session-tools.ts';
 import { getSettings } from '../core-modules.ts';
@@ -63,7 +64,7 @@ export function requestApproval(
   const { app, store } = ctx;
   return new Promise<ApprovalDecision>((resolveP) => {
     const row = store.get(id);
-    if (!opts.own && isSessionTool(req.tool)) return resolveP({ allow: true });
+    if ((!opts.own && isSessionTool(req.tool)) || isImageTool(req.tool)) return resolveP({ allow: true });
     // the mode is read per request, so a change during the turn holds for the next tool call
     const verdict = browserVerdict(row?.permissionMode, req.tool) ?? computerVerdict(row?.permissionMode, req.tool);
     if (verdict !== null) return resolveP({ allow: verdict });

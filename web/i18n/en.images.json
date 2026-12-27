@@ -1,0 +1,41 @@
+{
+  "describe": "Describe a picture",
+  "change": "What should change?",
+  "make": "Make",
+  "addPicture": "Add a picture to change",
+  "source": "Picture to change",
+  "removeSource": "Remove the picture",
+  "shape": "Shape",
+  "shapes": {
+    "square": "Square",
+    "wide": "Landscape",
+    "tall": "Portrait"
+  },
+  "model": "Model",
+  "none": "No pictures yet.",
+  "older": "Older",
+  "open": "Open",
+  "edit": "Change",
+  "save": "Save",
+  "deleteTitle": "Delete picture?",
+  "failed": "That didn't work",
+  "step": "Step {n} of {total}",
+  "states": {
+    "queued": "Waiting",
+    "loading": "Loading model",
+    "finishing": "Finishing"
+  },
+  "moreModels": "More models",
+  "makes": "makes",
+  "makesAndEdits": "makes and changes",
+  "current": "In use",
+  "use": "Use",
+  "stop": "Stop",
+  "unsupported": "Doesn't run on this computer.",
+  "sessions": "Claude can make pictures",
+  "variants": "Variants on Hugging Face",
+  "tools": {
+    "make": "Make picture",
+    "edit": "Change picture"
+  }
+}

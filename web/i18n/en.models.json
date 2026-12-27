@@ -61,5 +61,30 @@
     "forModels": "{size} for models",
     "free": "{size} free",
     "none": "No models match."
+  },
+  "kind": "Kind",
+  "kinds": {
+    "text": "Text",
+    "images": "Images"
+  },
+  "source": "Source",
+  "sources": {
+    "ollama": "Ollama",
+    "hf": "Hugging Face"
+  },
+  "hf": {
+    "search": "Search Hugging Face",
+    "sort": "Sort",
+    "sorts": {
+      "trending": "Trending",
+      "downloads": "Most downloaded",
+      "new": "New"
+    },
+    "open": "Choose",
+    "build": "Build",
+    "downloads": "{n} downloads",
+    "gated": "Only with an account at Hugging Face.",
+    "split": "Too large: comes in parts, which Ollama can't download.",
+    "noBuilds": "No file that runs here."
   }
 }

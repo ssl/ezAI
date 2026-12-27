@@ -4,10 +4,14 @@ import { copyButton } from '../core/copy.js';
 import { confirmDialog } from '../core/dialogs.js';
 import { errText } from '../core/errors.js';
 import { fmtBytes } from '../core/format.js';
-import { emptyState, pageShell, primaryAction } from '../core/page.js';
+import { readQuery, writeQuery } from '../core/hash-query.js';
+import { emptyState, listRow, pageShell, primaryAction, rowList, rowSwitch } from '../core/page.js';
+import { pillGroup } from '../core/pills.js';
 import { keepFocus } from '../core/refocus.js';
 import { field, openSheet, sheetFoot } from '../core/sheet.js';
 import { h, icon, t } from '../core/ui.js';
+import { hfStore } from './hf-store.js';
+import { downloadText, imageModels } from './image-models.js';
 import { modelStore } from './model-store.js';
 
 /**
@@ -111,10 +115,18 @@ export function modelsView(_params, outlet, ctx) {
   /** @param {boolean} v */
   const setDown = (v) => {
     down = v;
-    downBox.hidden = !v;
-    localSec.hidden = v;
-    store.show(!v);
-    pullOpen.hidden = v;
+    layout();
+  };
+  /** What shows: the images, or the text models with one of the two places to get more. */
+  const layout = () => {
+    const text = kind === 'text';
+    downBox.hidden = !text || !down;
+    localSec.hidden = !text || down;
+    pullOpen.hidden = !text || down;
+    moreSec.hidden = !text || down;
+    store.show(text && !down && from === 'ollama');
+    hf.show(text && !down && from === 'hf');
+    images.show(!text);
     syncPulls();
   };
 
@@ -250,7 +262,7 @@ export function modelsView(_params, outlet, ctx) {
   /** @type {Map<string, PullRow>} one row per download, by model name */
   const rows = new Map();
   const syncPulls = () => {
-    pullsSec.hidden = down || !rows.size;
+    pullsSec.hidden = kind !== 'text' || down || !rows.size;
   };
   /** @param {string} name */
   const dropRow = (name) => {
@@ -298,6 +310,9 @@ export function modelsView(_params, outlet, ctx) {
   const onPull = (e) => {
     if (!alive) return;
     store.progress(e);
+    if (e.done) pulling.delete(e.name.toLowerCase());
+    else pulling.set(e.name.toLowerCase(), e.total ? `${Math.floor(((e.completed ?? 0) / e.total) * 100)}%` : '…');
+    hf.repaint();
     // a download that starts again does not continue in the row of the one that ended
     if (!e.done && rows.get(e.name)?.el.dataset.state) dropRow(e.name);
     const r = ensureRow(e.name);
@@ -336,6 +351,132 @@ export function modelsView(_params, outlet, ctx) {
     ensureRow(name);
   };
   const store = modelStore({ client, pull: startPull });
+
+  /** @type {Map<string, string>} name -> how far its download is */
+  const pulling = new Map();
+  /** @type {Set<string>} */
+  let onDisk = new Set();
+  const hf = hfStore({
+    client,
+    kind: 'text',
+    get: (_repo, build) => startPull(build.install),
+    state: (_repo, build) => {
+      const name = build.install.toLowerCase();
+      const full = name.includes(':') ? name : `${name}:latest`;
+      return pulling.get(name) ?? (onDisk.has(full) ? t('models.store.installed') : null);
+    },
+  });
+  /** @type {'text' | 'images'} */
+  let kind = readQuery().get('kind') === 'images' ? 'images' : 'text';
+  /** @type {'ollama' | 'hf'} */
+  let from = readQuery().get('from') === 'hf' ? 'hf' : 'ollama';
+  const kinds = pillGroup({
+    part: 'models-kind',
+    label: t('models.kind'),
+    options: /** @type {const} */ (['text', 'images']).map((value) => ({ value, label: t(`models.kinds.${value}`) })),
+    value: kind,
+    onPick: (v) => {
+      kind = v;
+      writeQuery({ kind: v === 'text' ? null : v });
+      layout();
+    },
+  });
+  const moreSec = h(
+    'section',
+    { 'data-part': 'page-section', 'data-section': 'more' },
+    pillGroup({
+      part: 'models-from',
+      label: t('models.source'),
+      options: /** @type {const} */ (['ollama', 'hf']).map((value) => ({ value, label: t(`models.sources.${value}`) })),
+      value: from,
+      onPick: (v) => {
+        from = v;
+        writeQuery({ from: v === 'ollama' ? null : v });
+        layout();
+      },
+    }),
+    store.el,
+    hf.el,
+  );
+  const images = imagesPart();
+
+  function imagesPart() {
+    /** @type {ImageStatus | null} */
+    let status = null;
+    const models = imageModels({ client });
+    const hub = hfStore({
+      client,
+      kind: 'image',
+      get: async (repo, build) => {
+        await client.request('images.add', { repo, file: build.install });
+      },
+      state: (repo, build) => {
+        const own = status?.models.find((m) => m.main === `${repo}/${build.install}`);
+        if (!status || !own) return null;
+        return downloadText(status, own.id) ?? (own.installed ? t('models.store.installed') : null);
+      },
+    });
+    const forClaude = h('div');
+    const el = h(
+      'div',
+      { 'data-part': 'models-images', hidden: true },
+      h('section', { 'data-part': 'page-section', 'data-section': 'image-models' }, models.el, forClaude),
+      h(
+        'section',
+        { 'data-part': 'page-section', 'data-section': 'image-variants' },
+        h('div', { 'data-part': 'section-head' }, h('h2', {}, t('images.variants'))),
+        hub.el,
+      ),
+    );
+    /** @param {ImageStatus} s */
+    const update = (s) => {
+      if (!alive) return;
+      const switched = status?.sessions !== s.sessions;
+      status = s;
+      models.update(s);
+      hub.repaint();
+      if (!switched) return;
+      forClaude.replaceChildren(
+        rowList(
+          'images-claude',
+          listRow({
+            part: 'images-sessions',
+            tag: 'div',
+            lead: rowSwitch({
+              part: 'images-sessions-switch',
+              label: t('images.sessions'),
+              checked: s.sessions,
+              toggle: (on) => client.request('images.set', { sessions: on }),
+              fail: (e) => {
+                actionErr.textContent = errText(e);
+              },
+            }),
+            title: h('strong', {}, t('images.sessions')),
+          }),
+        ),
+      );
+    };
+    const load = async () => {
+      try {
+        update(await client.request('images.status'));
+      } catch (e) {
+        actionErr.textContent = errText(e);
+      }
+    };
+    const offs = [client.on('images.updated', (e) => update(e.status)), client.on('reconnected', () => !el.hidden && load())];
+    return {
+      el,
+      /** @param {boolean} v */
+      show(v) {
+        el.hidden = !v;
+        hub.show(v);
+        if (v && !status) load();
+      },
+      off: () => {
+        for (const off of offs) off();
+      },
+    };
+  }
 
   function openPull() {
     const picks = store.picks();
@@ -422,6 +563,8 @@ export function modelsView(_params, outlet, ctx) {
       shown = next;
       renderLocal(list, ps);
       store.setInstalled(list);
+      onDisk = new Set(list.map((m) => m.name.toLowerCase()));
+      hf.repaint();
     } catch (e) {
       if (stale()) return;
       shown = '';
@@ -448,7 +591,7 @@ export function modelsView(_params, outlet, ctx) {
   refresh();
 
   const page = pageShell(ctx, { key: 'models', title: t('nav.models'), actions: [pullOpen] });
-  page.append(downBox, actionErr, pullsSec, localSec, store.el);
+  page.append(kinds, actionErr, downBox, pullsSec, localSec, moreSec, images.el);
   outlet.append(page);
   return () => {
     alive = false;
@@ -456,5 +599,6 @@ export function modelsView(_params, outlet, ctx) {
     off?.();
     offRe?.();
     offSetup?.();
+    images.off();
   };
 }

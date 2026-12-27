@@ -97,7 +97,7 @@ test('picking a value in a select field tells its listener once, with the field 
       onchange: (e: Event) => seen.push({ target: e.target === field, bubbles: e.bubbles }),
     });
     Object.assign(window, { __seen: seen });
-    document.querySelector('[data-part="app"]')?.append(field);
+    document.querySelector('[data-part="view"]')?.prepend(field);
   });
   await choose(page, 'probe-select', 'work');
   await expect(page.locator('[data-part="probe-select"]')).toHaveAttribute('data-value', 'work');

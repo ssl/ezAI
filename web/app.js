@@ -3,6 +3,7 @@
 import { accountsView } from './components/accounts-view.js';
 import { agentsView } from './components/agents.js';
 import { filesView } from './components/files.js';
+import { imagesView } from './components/images.js';
 import { masterView } from './components/master.js';
 import { mcpView } from './components/mcp.js';
 import { memoryView } from './components/memory.js';
@@ -50,7 +51,9 @@ async function boot() {
   await window.ezaiStart?.styles;
   if (!signedIn || typeof signedIn === 'string') return showLogin(config, signedIn ?? undefined);
   const client = signedIn;
-  setImageFetcher((ref) => client.request('sessions.image', { ref }));
+  setImageFetcher((ref) =>
+    ref.startsWith('picture:') ? client.request('images.get', { id: ref.slice(8) }) : client.request('sessions.image', { ref }),
+  );
   const store = createStore(config.store ?? 'daemon', client);
   const state = createState(
     /** @type {AppState} */ ({
@@ -313,6 +316,7 @@ async function boot() {
       route('/s/:id', (p, o) => sessionView(p, o, ctx));
       route('/master', (p, o) => masterView(p, o, ctx));
       route('/files', (p, o) => filesView(p, o, ctx));
+      route('/images', (p, o) => imagesView(p, o, ctx));
       route('/models', (p, o) => modelsView(p, o, ctx));
       route('/agents', (p, o) => agentsView(p, o, ctx));
       route('/routines', (p, o) => routinesView(p, o, ctx));

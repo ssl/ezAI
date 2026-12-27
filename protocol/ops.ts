@@ -15,7 +15,11 @@ import type {
   FolderListing,
   FolderRoot,
   HelloResult,
+  HfBuilds,
+  HfModel,
   ImageData,
+  ImageJob,
+  ImageStatus,
   LocalModel,
   MasterEntry,
   MasterSettings,
@@ -30,6 +34,7 @@ import type {
   ModelOption,
   OllamaStatusResult,
   PairingCode,
+  PictureList,
   Profile,
   ProfileLimits,
   ProfileTestResult,
@@ -148,10 +153,27 @@ export interface OpResults {
   'mcp.test': McpTestResult;
   'mcp.update': McpServer;
 
+  /** Installs a variant of an image model from Hugging Face. */
+  'images.add': ImageStatus;
+  'images.cancel': Empty;
+  'images.delete': Empty;
+  /** One picture, whole. */
+  'images.get': ImageData;
+  'images.install': ImageStatus;
+  'images.list': PictureList;
+  /** Answers at once; the picture comes with `images.job`. */
+  'images.make': ImageJob;
+  'images.remove': ImageStatus;
+  'images.set': ImageStatus;
+  'images.status': ImageStatus;
+  'images.stopInstall': ImageStatus;
+
   'models.catalog': ModelCatalogResult;
   'models.claude': ModelOption[];
   'models.delete': Empty;
   'models.hardware': ModelHardware;
+  'models.hfBuilds': HfBuilds;
+  'models.hfSearch': HfModel[];
   'models.list': LocalModel[];
   'models.ollamaSetup': Empty;
   'models.ollamaStatus': OllamaStatusResult;

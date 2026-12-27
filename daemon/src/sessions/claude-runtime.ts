@@ -33,6 +33,7 @@ import {
   userContent,
 } from './claude-sdk-mapping.ts';
 import { buildComputerMcp } from './computer-tools.ts';
+import { buildImageMcp } from './image-tools.ts';
 import {
   chatSystemPrompt,
   memoryKey,
@@ -185,6 +186,7 @@ function processKey(i: TurnInput): string {
     i.effort,
     i.browser,
     i.computer === true,
+    i.drawing === true,
     i.additionalDirectories,
     i.attachments ?? null,
     i.credentialVersion ?? 0,
@@ -256,9 +258,11 @@ class ClaudeProcess {
     const env = { ...(await input.env()), ...compactEnv(input) };
     const browser = input.kind === 'code' && input.browser && input.browserServer ? await input.browserServer() : null;
     const computer = input.kind === 'code' && input.computer && input.computerTool ? await buildComputerMcp(input.computerTool) : null;
+    const images = input.kind === 'code' && input.drawing && input.imageTool ? await buildImageMcp(input.imageTool) : null;
     const ezaiMcp = {
       ...(browser ? { browser: browser as McpSdkServerConfigWithInstance } : {}),
       ...(computer ? { computer: computer as McpSdkServerConfigWithInstance } : {}),
+      ...(images ? { images: images as McpSdkServerConfigWithInstance } : {}),
     };
     const userMcp = input.kind === 'code' && input.mcpServers ? sdkMcpServers(await input.mcpServers()) : {};
     const claudeBin = sdkClaudeBinary(env.PATH);

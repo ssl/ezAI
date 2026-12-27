@@ -155,10 +155,11 @@ export function cachedHardware(read: () => Promise<ModelHardware> = readHardware
   };
 }
 
+type Sized = Pick<CatalogModel, 'size' | 'sizeMax'>;
 /** The bytes a model needs: its largest build, plus room for the context. */
-export const need = (m: CatalogModel): number => (m.sizeMax ?? m.size) * OVERHEAD;
+export const need = (m: Sized): number => (m.sizeMax ?? m.size) * OVERHEAD;
 
-export function fitOf(m: CatalogModel, hw: ModelHardware): ModelFit {
+export function fitOf(m: Sized, hw: ModelHardware): ModelFit {
   if (hw.diskFree !== null && (m.sizeMax ?? m.size) > hw.diskFree) return 'no_space';
   const n = need(m);
   return n <= hw.fast ? 'runs' : n <= hw.max ? 'tight' : 'too_big';
@@ -190,7 +191,7 @@ export function manifestSize(body: unknown): number | null {
   return model && size > 0 && Number.isSafeInteger(size) ? size : null;
 }
 
-const MANIFEST = 'application/vnd.docker.distribution.manifest.v2+json';
+export const MANIFEST = 'application/vnd.docker.distribution.manifest.v2+json';
 
 /** One tag in the registry: its size, 'gone' when the registry does not have it, null when it could not tell. */
 export async function checkTag(registry: string, name: string, stop?: AbortSignal): Promise<number | 'gone' | null> {

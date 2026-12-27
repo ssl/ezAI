@@ -144,6 +144,8 @@ Skills from skills.sh or GitHub are code from strangers: a skill can hold script
 
 The model store on the Models page asks `registry.ollama.ai` for the manifest of each model in its list, at most once a day: the same rules (no cookies, no redirects, a deadline, a size cap, unknown shapes ignored), and nothing about the user or the computer is sent. Downloads themselves go through Ollama.
 
+The Hugging Face browser on the same page asks `huggingface.co` under the same rules; what you type in its search field goes there. No account and no token is used, so repositories that need one are left out. A model for Ollama passes through the daemon into Ollama's store without touching the disk elsewhere, over the hub's redirects to its CDN, and Ollama refuses a file that does not match the digest in the manifest. Models are data, not programs, but anyone can publish one: what it answers is as untrusted as any model's.
+
 The model picker of a Claude account reads the model catalog Anthropic publishes for Claude Code from `downloads.claude.ai`, at most every 6 hours, under the same rules; no token goes with it. What the account itself may use comes from its own Claude Code, which ezAI asks without spending tokens.
 
 Saved prompts (section 4.12) are text the app puts in a message before sending; they add nothing a client that can send prompts could not send itself, so they need scope `sessions` too. The audit log records a prompt's name, never its text.
@@ -178,6 +180,14 @@ Computer use ([protocol](protocol.md), section 10) lets a Claude code session se
 * **The helper.** Events are posted by a small Swift program ezAI compiles from its own source with the system `swiftc`, into `computer/` in the ezAI home (mode 700), named by a hash of the source; nothing is downloaded. It gets its command on stdin, so text it types is not visible in a process list. Screenshots go through a private temporary folder that is removed after each one.
 * **What a screenshot shows.** The whole main display, including notifications, other apps and anything secret on screen, goes to the model provider. A page or a document on screen can carry instructions (prompt injection) that the agent may follow; keep sessions with computer use in `ask`.
 * **Not covered.** ezAI does not hide other apps or limit the agent to chosen apps, and only the main display is captured. Once an action is allowed it runs as if you did it: a click on a dialog that grants rights, or typing into a terminal, is not checked further.
+
+## Images
+
+* **The engine** is a program ezAI downloads and runs: `sd-server` of stable-diffusion.cpp, one fixed release from GitHub. Its address, size and sha256 are in `daemon/src/lib/image-engine.ts`; a file that differs is thrown away before it is unpacked, and only plain files with plain names are taken out of the archive. It is not signed by Apple or by ezAI. It is fetched only when you download an image model.
+* **It listens on no port**, only on a unix socket in a new folder of mode 700, so other users and web pages cannot reach it. It runs as you, without the daemon's environment (no tokens, no keys), with its file viewer and downloads off.
+* **The models** come from Hugging Face. Those ezAI offers are pinned to a commit, a size and a sha256 in `daemon/src/lib/image-models.ts`; for a variant you pick yourself the hub's own hash at that moment is kept and checked. Read the licence of a model before you use its pictures: the Models page links to it.
+* **Prompts and pictures** stay on this computer, in `images/` in the ezAI home and in its database. A picture Claude makes or changes goes to Anthropic with the conversation, like any tool result.
+* **Claude's tools** (`mcp__images__make` and `mcp__images__edit`) run without asking. They write only new files in `images/pictures/`, and read only pictures of at most 5 MB in the session's working folder or in that folder; a link that leads elsewhere is refused. A switch on the Models page takes them away.
 
 ## Desktop app
 

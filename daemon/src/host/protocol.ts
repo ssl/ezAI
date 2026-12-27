@@ -35,7 +35,7 @@ import type {
 export const HOST_PROTO = 1;
 
 /** A turn's input without the members that are functions, which the host builds itself. */
-export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers' | 'computerTool'>;
+export type WireTurnInput = Omit<TurnInput, 'env' | 'host' | 'browserServer' | 'mcpServers' | 'computerTool' | 'imageTool'>;
 
 export interface WireError {
   code?: ErrorCode;
@@ -73,6 +73,7 @@ export interface ReqParams {
   env: Record<string, never>;
   'browser.tool': { name: string; args: unknown };
   'computer.tool': { name: string; args: unknown };
+  'image.tool': { name: string; args: unknown };
   mcp: Record<string, never>;
 }
 export interface ReqResults {
@@ -81,6 +82,7 @@ export interface ReqResults {
   env: Record<string, string>;
   'browser.tool': ToolResult;
   'computer.tool': ToolResult;
+  'image.tool': ToolResult;
   /** Holds the secrets of the user's MCP servers, kept nowhere either. */
   mcp: McpLaunch[];
 }
@@ -192,6 +194,12 @@ export function spillPathFor(socket: string): string {
 /** What a computer tool call answers when the daemon went away while it ran: a click cannot safely be done twice. */
 export const COMPUTER_RESTART_RESULT: ToolResult = {
   content: [{ type: 'text', text: 'ezAI restarted during this action; take a screenshot and retry' }],
+  isError: true,
+};
+
+/** What a picture tool call answers when the daemon went away while it ran. */
+export const IMAGE_RESTART_RESULT: ToolResult = {
+  content: [{ type: 'text', text: 'ezAI restarted while the picture was being made; try again' }],
   isError: true,
 };
 
@@ -364,6 +372,7 @@ const isTurnInput = obj<WireTurnInput>({
   effort: among(EFFORTS),
   browser: isBoolean,
   computer: opt(isBoolean),
+  drawing: opt(isBoolean),
   autoAllowTools: opt(list(isString)),
   additionalDirectories: list(isString),
   attachments: opt(isString),
@@ -426,6 +435,12 @@ const isReq = variants<'method', ReqFrame>('method', {
     method: exactly('computer.tool'),
     params: obj({ name: isString, args: isAnything }),
   }),
+  'image.tool': obj({
+    t: exactly('req'),
+    id: isCount,
+    method: exactly('image.tool'),
+    params: obj({ name: isString, args: isAnything }),
+  }),
   mcp: obj({ t: exactly('req'), id: isCount, method: exactly('mcp'), params: isEmpty }),
 });
 /** What the host accepts as the answer to each of its requests. */
@@ -434,6 +449,7 @@ export const reqResultGuards: { [M in ReqMethod]: Guard<ReqResults[M]> } = {
   env: isStringMap,
   'browser.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
   'computer.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
+  'image.tool': obj<ToolResult>({ content: list(isToolContent), isError: opt(isBoolean) }),
   mcp: list(
     either(
       obj<McpStdioLaunch>({

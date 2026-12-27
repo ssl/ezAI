@@ -47,6 +47,10 @@ export interface TurnInput {
   computer?: boolean;
   /** Runs one computer tool in the daemon, which owns the screen, mouse and keyboard. */
   computerTool?: (name: string, args: unknown) => Promise<ToolResult>;
+  /** Pictures from the model on this computer are exposed to Claude as mcp__images__*. */
+  drawing?: boolean;
+  /** Runs one picture tool in the daemon. */
+  imageTool?: (name: string, args: unknown) => Promise<ToolResult>;
   /** Tools Claude may use without asking. */
   autoAllowTools?: string[];
   additionalDirectories: string[];

@@ -1,4 +1,4 @@
-// How the daemon reaches Claude Code, its model catalog, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models, the screen, mouse and keyboard of computer use and live dictation; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
+// How the daemon reaches Claude Code, its model catalog, Ollama, API providers, skills.sh, GitHub, the Ollama registry, this computer's hardware, the side browser's Chrome, the whisper.cpp models, the image models on Hugging Face, the screen, mouse and keyboard of computer use and live dictation; `startDaemon({ engines })` replaces parts of it for tests. Codex and ACP start an executable chosen in lib/providers.ts.
 
 import type { ModelHardware } from '../../../protocol/index.ts';
 import type { ApiTarget } from '../lib/api-presets.ts';
@@ -6,6 +6,9 @@ import { type ControlMcp, type ControlModels, controlMcp, controlModels } from '
 import { CLAUDE_CATALOG_URL } from '../lib/claude-models.ts';
 import type { ComputerDriver } from '../lib/computer/driver.ts';
 import { computerDriverFor } from '../lib/computer/mac.ts';
+import { HF_URL } from '../lib/huggingface.ts';
+import type { EngineBuild } from '../lib/image-engine.ts';
+import { IMAGE_FAMILIES, type ImageFamily } from '../lib/image-models.ts';
 import { type LiveSpeech, liveSpeechFor } from '../lib/live-speech.ts';
 import { cachedHardware, MODEL_REGISTRY } from '../lib/model-store.ts';
 import type { Ollama } from '../lib/ollama.ts';
@@ -38,6 +41,8 @@ export interface Engines {
   browserChannel: string;
   /** Where the whisper.cpp models are downloaded from, and the size and hash each must have; tests serve small stand-ins. */
   whisper: { url: string; models: readonly WhisperModelFile[] };
+  /** The image models, where Hugging Face is, and the engine's download (absent: the one for this computer; null: none). Tests serve small stand-ins. */
+  images: { hub: string; families: readonly ImageFamily[]; build?: EngineBuild | null };
   /** Mouse, keyboard and screen of this computer for computer use; null where it is not supported (anything but macOS). Tests give a fake. */
   computer: ComputerDriver | null;
   /** Live dictation on this computer; null where it is not supported (anything before macOS 26). Tests give a fake. */
@@ -56,6 +61,7 @@ export const defaultEngines: Engines = {
   hardware: cachedHardware(),
   browserChannel: 'chrome',
   whisper: { url: WHISPER_MODEL_URL, models: WHISPER_MODELS },
+  images: { hub: HF_URL, families: IMAGE_FAMILIES },
   computer: computerDriverFor(),
   liveSpeech: liveSpeechFor(),
 };

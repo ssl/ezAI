@@ -58,6 +58,7 @@ const MAX_OUT = 50000;
 const fieldsOf = (input) => (input && typeof input === 'object' ? /** @type {Record<string, unknown>} */ (input) : {});
 
 const COMPUTER = 'mcp__computer__';
+const IMAGES = 'mcp__images__';
 /** @param {string} name */
 const computerAction = (name) => (name.startsWith(COMPUTER) ? name.slice(COMPUTER.length) : null);
 
@@ -79,10 +80,11 @@ function computerPreview(f) {
 }
 
 /**
- * The name a tool call shows: a computer action in words, anything else as the engine calls it.
+ * The name a tool call shows: a computer action or a picture in words, anything else as the engine calls it.
  * @param {string} name
  */
 export function toolName(name) {
+  if (name.startsWith(IMAGES)) return t(`images.tools.${name.slice(IMAGES.length)}`);
   const action = computerAction(name);
   return action ? t(`computer.tools.${action}`) : name;
 }
@@ -243,6 +245,7 @@ function toolIcon(name) {
   if (name === 'Bash') return icon('terminal');
   if (FILE_TOOLS.has(name)) return icon('file');
   if (computerAction(name)) return icon('monitor');
+  if (name.startsWith(IMAGES)) return icon('image');
   return icon('cpu');
 }
 

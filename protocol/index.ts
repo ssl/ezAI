@@ -568,6 +568,107 @@ export interface ModelCatalogResult {
   checked: string;
 }
 
+/** `text`: a model Ollama runs. `image`: a variant of an image model the image engine knows. */
+export type HfKind = 'text' | 'image';
+export type HfSort = 'trending' | 'downloads' | 'new';
+/** A model repository on Hugging Face, as `models.hfSearch` lists it. */
+export interface HfModel {
+  repo: string;
+  downloads: number;
+  likes: number;
+  license?: string;
+  /** Number of weights. */
+  params?: number;
+  context?: number;
+  vision?: boolean;
+  /** The image model it is a variant of. */
+  family?: string;
+}
+/** One build of a repository, smallest first. */
+export interface HfBuild {
+  /** `Q4_K_M`, or the file when its name says no quantization. */
+  label: string;
+  /** What installs it: a name for `models.pull` (text), a file for `images.add` (image). */
+  install: string;
+  size: number;
+  fit: ModelFit;
+}
+/** Result of `models.hfBuilds`. */
+export interface HfBuilds {
+  repo: string;
+  license?: string;
+  /** Only for people the owner lets in: neither Ollama nor ezAI can download it. */
+  gated: boolean;
+  builds: HfBuild[];
+  /** The build to take when in doubt: the best one up to Q4_K_M that runs well. */
+  pick: string | null;
+  /** It has only builds in several files, which Ollama cannot download. */
+  split: boolean;
+}
+
+// images: stable-diffusion.cpp on this computer
+export interface ImageModel {
+  id: string;
+  name: string;
+  license: string;
+  licenseUrl: string;
+  /** It can change a picture, not only make one. */
+  edits: boolean;
+  /** Bytes of all its files. */
+  size: number;
+  fit: ModelFit;
+  installed: boolean;
+  /** Its main file on Hugging Face: `owner/name/file.gguf`. */
+  main: string;
+}
+/** `images.status` */
+export interface ImageStatus {
+  /** `unsupported`: there is no build of the engine for this computer. */
+  engine: 'ready' | 'missing' | 'unsupported';
+  /** The model pictures are made with; null while none is installed. */
+  model: string | null;
+  models: ImageModel[];
+  /** The model that downloads now, with the engine when that is missing too. */
+  download: { id: string; received: number; total: number } | null;
+  /** Why the last download failed; null after one that worked. */
+  error: string | null;
+  /** Claude's code sessions may make pictures (mcp__images__*). */
+  sessions: boolean;
+}
+export interface Picture {
+  id: string;
+  prompt: string;
+  /** The name of the model that made it. */
+  model: string;
+  width: number;
+  height: number;
+  /** It was made from another picture. */
+  edited: boolean;
+  seconds: number;
+  createdAt: string;
+}
+export type ImageJobState = 'queued' | 'loading' | 'drawing' | 'finishing' | 'done' | 'failed' | 'cancelled';
+/** A picture being made. */
+export interface ImageJob {
+  id: string;
+  prompt: string;
+  width: number;
+  height: number;
+  state: ImageJobState;
+  step?: number;
+  steps?: number;
+  /** A small PNG of how far it is, in base64. */
+  preview?: string;
+  picture?: Picture;
+  error?: string;
+}
+/** `images.list`: newest first. */
+export interface PictureList {
+  pictures: Picture[];
+  jobs: ImageJob[];
+  more: boolean;
+}
+
 // usage
 export interface SystemStats {
   at: string;

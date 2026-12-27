@@ -10,6 +10,7 @@ export const NAV = [
     ['files', '/files', 'folder'],
     ['routines', '/routines', 'clock'],
     ['agents', '/agents', 'code'],
+    ['images', '/images', 'image'],
   ],
   [
     ['memory', '/memory', 'book'],

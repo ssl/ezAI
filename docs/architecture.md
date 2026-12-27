@@ -112,5 +112,6 @@ A turn that is cut off again while it is being continued is not continued a seco
 | `~/.ezai/<type>-<id>/` | the config dir of a ChatGPT, Google or API account; for Codex its `config.toml` |
 | `~/.ezai/logs/hosts/<session>.log` | the log of the hosts of one session; removed with the session |
 | `~/.ezai/open-*.html` | the page `ezai open` hands the browser, which redirects to the app with the token; removed after 10 seconds |
+| `~/.ezai/images/` | the image engine (`engine/`), its models (`models/`) and the pictures made (`pictures/`) |
 | `~/.agents/skills/` | the shared skills folder (`skills` in `EZAI_HOME` when that is set, or `EZAI_SKILLS_DIR`) |
 | `~/.ezai/skills-staged/<name>` | a skill installed from skills.sh or GitHub that was never turned on; moved into the skills folder when it is |

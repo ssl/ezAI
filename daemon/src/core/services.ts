@@ -4,6 +4,7 @@ import type { BrowserService } from '../modules/browser.ts';
 import type { ComputerService } from '../modules/computer.ts';
 import type { DevicesService } from '../modules/devices.ts';
 import type { PreviewService } from '../modules/files.ts';
+import type { ImagesService } from '../modules/images.ts';
 import type { McpService } from '../modules/mcp.ts';
 import type { MemoryService } from '../modules/memory.ts';
 import type { ProfilesService } from '../modules/profiles.ts';
@@ -20,6 +21,7 @@ export interface Services {
   routines: RoutinesService;
   browser: BrowserService;
   computer: ComputerService;
+  images: ImagesService;
   preview: PreviewService;
   update: UpdateService;
   memory: MemoryService;

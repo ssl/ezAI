@@ -2,6 +2,7 @@
 
 import { errText } from '../core/errors.js';
 import { fmtBytes, fmtDownload, fmtMemory, fmtNumber, fmtTokens } from '../core/format.js';
+import { readQuery, writeQuery } from '../core/hash-query.js';
 import { joinMeta, listRow, rowIcon, rowList } from '../core/page.js';
 import { keepFocus } from '../core/refocus.js';
 import { h, t } from '../core/ui.js';
@@ -9,7 +10,7 @@ import { h, t } from '../core/ui.js';
 const USES = /** @type {const} */ (['all', 'chat', 'code', 'vision', 'small']);
 /** @typedef {typeof USES[number]} UseFilter */
 /** @type {Record<ModelFit, string | null>} */
-const TONE = { runs: 'success', tight: 'warning', too_big: 'danger', no_space: 'danger', unknown: null };
+export const FIT_TONE = { runs: 'success', tight: 'warning', too_big: 'danger', no_space: 'danger', unknown: null };
 /** @type {Record<ModelFit, number>} */
 const RANK = { runs: 0, tight: 1, unknown: 1, too_big: 2, no_space: 3 };
 
@@ -37,20 +38,12 @@ function shows(m, f) {
 
 /** The filters in the address, so a reload or a link keeps them. */
 function readFilters() {
-  const p = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const p = readQuery();
   const use = /** @type {UseFilter} */ (p.get('use') ?? 'all');
   return { use: USES.includes(use) ? use : 'all', fit: p.get('fit') === '1', q: (p.get('q') ?? '').slice(0, 100) };
 }
 /** @param {{ use: UseFilter, fit: boolean, q: string }} f */
-function writeFilters(f) {
-  const p = new URLSearchParams();
-  if (f.use !== 'all') p.set('use', f.use);
-  if (f.fit) p.set('fit', '1');
-  if (f.q.trim()) p.set('q', f.q.trim());
-  const path = location.hash.replace(/^#/, '').split('?')[0];
-  const qs = p.toString();
-  history.replaceState(history.state, '', `#${path}${qs ? `?${qs}` : ''}`);
-}
+const writeFilters = (f) => writeQuery({ use: f.use === 'all' ? null : f.use, fit: f.fit ? '1' : null, q: f.q.trim() });
 
 /**
  * @param {{ client: ViewContext['client'], pull: (name: string) => Promise<void> }} o `pull` starts a download and throws what failed
@@ -164,7 +157,7 @@ export function modelStore({ client, pull }) {
     const fit =
       m.fit === 'unknown'
         ? null
-        : h('span', { class: 'ez-badge', 'data-tone': TONE[m.fit], 'data-part': 'store-fit-state' }, t(`models.store.fit.${m.fit}`));
+        : h('span', { class: 'ez-badge', 'data-tone': FIT_TONE[m.fit], 'data-part': 'store-fit-state' }, t(`models.store.fit.${m.fit}`));
     return listRow({
       part,
       tag: 'div',

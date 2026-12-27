@@ -61,5 +61,30 @@
     "forModels": "{size} voor modellen",
     "free": "{size} vrij",
     "none": "Geen modellen gevonden."
+  },
+  "kind": "Soort",
+  "kinds": {
+    "text": "Tekst",
+    "images": "Beeld"
+  },
+  "source": "Bron",
+  "sources": {
+    "ollama": "Ollama",
+    "hf": "Hugging Face"
+  },
+  "hf": {
+    "search": "Zoeken op Hugging Face",
+    "sort": "Volgorde",
+    "sorts": {
+      "trending": "Populair nu",
+      "downloads": "Meest gedownload",
+      "new": "Nieuw"
+    },
+    "open": "Kiezen",
+    "build": "Versie",
+    "downloads": "{n} downloads",
+    "gated": "Alleen met een account bij Hugging Face.",
+    "split": "Te groot: komt in delen, die kan Ollama niet downloaden.",
+    "noBuilds": "Geen bestand dat hier draait."
   }
 }

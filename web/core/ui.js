@@ -55,6 +55,7 @@ export const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 3.5-3.5L20 17"/>',
   terminal: '<path d="m5 8 4 4-4 4M12 17h7"/>',
   folder: '<path d="M4 6h5l2 2h9v10H4z"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
@@ -117,6 +118,7 @@ export const I18N_NAMESPACES = [
   'mcp',
   'computer',
   'master',
+  'images',
 ];
 /** @typedef {Record<string, unknown>} I18nDict */
 /** @type {I18nDict} */

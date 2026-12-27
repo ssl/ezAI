@@ -235,6 +235,11 @@ const { startFakeWhisperModels } = await import('../daemon/test/fakes/fake-whisp
 const whisperModels = await startFakeWhisperModels({ base: 256 * 1024, small: 512 * 1024, 'large-v3-turbo': 768 * 1024 });
 process.env.EZAI_FAKE_WHISPER_MS = '400';
 
+// Hugging Face and the image engine: a stand-in with small files; a picture takes a moment, so its steps can be seen
+const { startFakeHub } = await import('../daemon/test/fakes/fake-hub.ts');
+const hub = await startFakeHub();
+hub.chunkDelayMs = 40;
+
 const d = await startDaemon({
   config,
   port: E2E_PORT,
@@ -246,6 +251,7 @@ const d = await startDaemon({
     skillHub: skillHub.urls,
     modelRegistry: registry.url,
     hardware: async () => fakeMac(24),
+    images: { hub: hub.url, families: hub.families, build: hub.build },
     whisper: { url: whisperModels.url, models: whisperModels.models },
   },
   update: { run: updateRun, root: home },
@@ -269,6 +275,7 @@ const stop = async () => {
   await skillHub.close();
   await registry.close();
   await whisperModels.close();
+  await hub.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);
