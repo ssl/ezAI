@@ -179,6 +179,7 @@ export function registerSessionTools(ctx: SessionsCtx): void {
             kind: r.kind,
             folder: r.cwd,
             status: r.status,
+            ...(r.workers ? { workers: r.workers } : {}),
             ...(r.id === me.id ? { self: true } : {}),
           }),
         );

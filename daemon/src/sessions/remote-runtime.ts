@@ -487,6 +487,7 @@ export class RemoteRuntime implements Runtime {
     port.hello = null;
     const cut = port.cut;
     port.cut = false;
+    if (!this.halted) this.deps.sessionHost(sid).process(null);
     if (turn || run?.answered) {
       // a turn died with its host
       const stopped = (turn ?? run)?.signal.aborted ?? false;

@@ -3,7 +3,7 @@ import type { AgentTask, SessionMessage } from '../../../../protocol/index.ts';
 import { catalogLabel } from '../../lib/claude-models.ts';
 import type { SessionHost } from '../../sessions/runtime.ts';
 import { getSettings } from '../core-modules.ts';
-import { emitUpdated, nowIso, type SessionsCtx } from './context.ts';
+import { emitUpdated, nowIso, type SessionsCtx, workersOf } from './context.ts';
 import { text } from './texts.ts';
 import { beginTurn } from './turns.ts';
 
@@ -14,15 +14,19 @@ const modelName = (m: string) => (/^claude-[a-z]+-\d/.test(m) ? catalogLabel(m.r
 
 export function hostFor(ctx: SessionsCtx, id: string): SessionHost {
   const { app, store, lives, tasks, goals, procs } = ctx;
+  const task = (t: AgentTask) => {
+    if (ctx.stopping || !store.get(id)) return;
+    const before = workersOf(ctx, id);
+    const m = tasks.get(id) ?? new Map<string, AgentTask>();
+    m.set(t.id, t);
+    if (m.size > MAX_TASKS_KEPT) for (const k of [...m.keys()].slice(0, m.size - MAX_TASKS_KEPT)) m.delete(k);
+    tasks.set(id, m);
+    ctx.emit('session.task', { sid: id, task: t }, 'sessions');
+    // the lists of sessions show who has workers, and follow no tasks
+    if (workersOf(ctx, id) !== before) emitUpdated(ctx, id);
+  };
   return {
-    task: (t) => {
-      if (ctx.stopping || !store.get(id)) return;
-      const m = tasks.get(id) ?? new Map<string, AgentTask>();
-      m.set(t.id, t);
-      if (m.size > MAX_TASKS_KEPT) for (const k of [...m.keys()].slice(0, m.size - MAX_TASKS_KEPT)) m.delete(k);
-      tasks.set(id, m);
-      ctx.emit('session.task', { sid: id, task: t }, 'sessions');
-    },
+    task,
     part: (part) => {
       if (ctx.stopping || !store.get(id)) return;
       // the turn is over, so the part goes to the message that holds the parent tool_use
@@ -57,10 +61,14 @@ export function hostFor(ctx: SessionsCtx, id: string): SessionHost {
       ctx.emit('session.model', { sid: id, from, to, reason: 'refusal', category: category ?? null, messageId: note.id }, 'sessions');
       emitUpdated(ctx, id);
     },
+    note: (line) => app.log.info(line, { session: id }),
     process: (ctl) => {
       if (ctl) procs.set(id, ctl);
       else {
         procs.delete(id);
+        // its workers went with it, whether or not it could still say so
+        for (const t of [...(tasks.get(id)?.values() ?? [])])
+          if (!t.endedAt && t.status !== 'completed') task({ ...t, status: 'stopped', endedAt: nowIso() });
         if (goals.delete(id) && !ctx.stopping && store.get(id)) ctx.emit('session.goal', { sid: id, goal: null }, 'sessions');
       }
       if (!ctx.stopping && store.get(id)) ctx.emit('session.process', { sid: id, alive: !!ctl }, 'sessions');

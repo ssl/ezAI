@@ -2,7 +2,7 @@
 // the plate with the name, the state, the tool and the buttons is the same everywhere and is laid over it here.
 import { keepFocus } from '../../core/refocus.js';
 import { h, t } from '../../core/ui.js';
-import { laneOrder, laneState, mark, toolName } from './lane-state.js';
+import { doing, laneOrder, laneState, mark, stateText, toolName } from './lane-state.js';
 
 /** @type {MasterView[]} */
 export const VIEWS = ['lanes', 'metro', 'office', 'base', 'mountain', 'space', 'garden', 'radar'];
@@ -113,7 +113,7 @@ export function createScene(name, { profiles, answer }) {
 
   /** @param {MasterSession} s @param {Actor} a */
   function plate(s, a) {
-    const what = a.state === 'wait' ? s.approvals[0] : a.state === 'run' ? s.action : null;
+    const what = a.state === 'wait' ? s.approvals[0] : a.state === 'run' ? doing(s) : null;
     const account = profiles().find((p) => p.id === s.profileId)?.label ?? s.profileId;
     const title = [`${account}, ${s.model}`, ...s.workers.map((w) => w.description || w.subagentType || w.type)].join('\n');
     return h(
@@ -123,13 +123,13 @@ export function createScene(name, { profiles, answer }) {
         'p',
         {},
         h('a', { 'data-part': 'plate-title', href: `#/s/${encodeURIComponent(s.id)}` }, s.title || t('sidebar.untitled')),
-        h('span', { 'data-part': 'plate-status' }, mark(a.state), h('span', {}, t(`master.status.${a.state}`))),
+        h('span', { 'data-part': 'plate-status' }, mark(a.state), h('span', {}, stateText(s, a.state))),
       ),
       what || a.total
         ? h(
             'p',
             { 'data-part': 'plate-doing' },
-            what ? h('b', {}, toolName(what.tool)) : null,
+            what?.tool ? h('b', {}, toolName(what.tool)) : null,
             what?.detail ? h('span', { class: 'ez-mono' }, what.detail) : null,
             a.total
               ? h(

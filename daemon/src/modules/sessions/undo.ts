@@ -4,7 +4,7 @@ import { S } from '../../../../protocol/schema.ts';
 import { ProtoErr } from '../../core/app.ts';
 import { planFork } from '../../sessions/claude-fork.ts';
 import type { PendingFork } from '../../sessions/store.ts';
-import { emitUpdated, mustGet, type SessionsCtx, sessionInfo } from './context.ts';
+import { emitUpdated, mustGet, type SessionsCtx, sessionInfo, workersOf } from './context.ts';
 import { ownsTranscript } from './lifecycle.ts';
 import { type IdP, idProps, refId } from './op-params.ts';
 
@@ -28,11 +28,10 @@ function inOrder(dropped: SessionMessage[], earlier: PendingFork | null): Sessio
 }
 
 export function undoTo(ctx: SessionsCtx, id: string, mid?: string): UndoResult {
-  const { store, lives, tasks, procs, profiles } = ctx;
+  const { store, lives, procs, profiles } = ctx;
   const cur = mustGet(ctx, id);
   if (lives.has(id)) throw busy('running', 'session is running; interrupt it first');
-  if ([...(tasks.get(id)?.values() ?? [])].some((t) => t.status === 'running' || t.status === 'pending'))
-    throw busy('tasks_running', 'background tasks are still running; stop them first');
+  if (workersOf(ctx, id)) throw busy('tasks_running', 'background tasks are still running; stop them first');
   const target = targetOf(ctx, id, mid);
   const all = store.messages(id);
   const at = all.findIndex((m) => m.id === target.id);

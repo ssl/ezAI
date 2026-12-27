@@ -387,6 +387,7 @@ export async function runHost(opts: HostOptions): Promise<void> {
       emit({ t: 'process', alive: ctl !== null });
       settle();
     },
+    note: log,
   };
 
   function start(id: string, wire: WireTurnInput): void {

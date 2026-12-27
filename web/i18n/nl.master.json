@@ -87,5 +87,7 @@
       "always": "Altijd",
       "never": "Nooit"
     }
-  }
+  },
+  "worker": "1 worker bezig",
+  "workers": "{n} workers bezig"
 }

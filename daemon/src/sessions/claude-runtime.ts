@@ -17,7 +17,7 @@ import type {
   SDKUserMessage,
   PermissionMode as SdkPermissionMode,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentTask, ImageData, MessagePart, PermissionMode } from '../../../protocol/index.ts';
+import type { AgentTask, Effort, ImageData, MessagePart, PermissionMode } from '../../../protocol/index.ts';
 import { ezaiHome } from '../core/config.ts';
 import { findOnPath } from '../lib/bin-path.ts';
 import { errText as thrownText } from '../lib/errors.ts';
@@ -123,6 +123,7 @@ type SdkQuery = AsyncIterable<SDKMessage | SDKActiveGoalMessage> &
     | 'interrupt'
     | 'setModel'
     | 'setPermissionMode'
+    | 'applyFlagSettings'
     | 'stopTask'
     | 'close'
     | 'rewindFiles'
@@ -176,28 +177,29 @@ interface Turn {
 
 const noopHost: SessionHost = { task() {}, part() {}, autoTurn: () => null, process() {} };
 
-/** Process key: anything that needs a restart when it changes (model and permission mode are switched live). */
-function processKey(i: TurnInput): string {
-  return JSON.stringify([
-    i.profileId,
-    i.kind,
-    i.cwd,
-    i.configDir,
-    i.effort,
-    i.browser,
-    i.computer === true,
-    i.drawing === true,
-    i.additionalDirectories,
-    i.attachments ?? null,
-    i.credentialVersion ?? 0,
-    i.envModel ?? null,
-    memoryKey(i.memory),
-    i.mcpKey ?? null,
-    i.skills ?? null,
-    // the window is left out, like the others: Claude Code reports it only after the first turn
-    i.compact ? [i.compact.auto, i.compact.percent] : null,
-  ]);
-}
+/** What a process was started with. Model, permission mode and effort are switched live; a change of anything here needs a new one. */
+const startSettings = (i: TurnInput) => ({
+  account: [i.profileId, i.kind, i.configDir],
+  'sign-in': i.credentialVersion ?? 0,
+  folder: i.cwd,
+  browser: i.browser,
+  'computer use': i.computer === true,
+  pictures: i.drawing === true,
+  'extra folders': [i.additionalDirectories, i.attachments ?? null],
+  'model in the environment': i.envModel ?? null,
+  memory: memoryKey(i.memory),
+  'MCP servers': i.mcpKey ?? null,
+  skills: i.skills ?? null,
+  // the window is left out, like the others: Claude Code reports it only after the first turn
+  compacting: i.compact ? [i.compact.auto, i.compact.percent] : null,
+});
+type StartSettings = ReturnType<typeof startSettings>;
+type StartSetting = keyof StartSettings;
+/** These cannot wait for the background tasks: the process would go on as someone else, or somewhere else. */
+const AT_ONCE: ReadonlySet<StartSetting> = new Set(['account', 'sign-in', 'folder']);
+
+const changedSettings = (a: StartSettings, b: StartSettings): StartSetting[] =>
+  (Object.keys(a) as StartSetting[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 
 /**
  * Claude Code compacts on its own by default; the settings switch that off or move its threshold. The window is passed only
@@ -230,7 +232,9 @@ export const INTERRUPT_GRACE_MS = 5000;
 
 /** One long-lived Claude Code process for one ezAI session (streaming input). */
 class ClaudeProcess {
-  readonly key: string;
+  private settings: StartSettings;
+  private effort: Effort;
+  private released = false;
   interruptGraceMs = INTERRUPT_GRACE_MS;
   private q: SdkQuery;
   private queue: InputQueue;
@@ -332,12 +336,13 @@ class ClaudeProcess {
     this.onClosed = onClosed;
     this.queue = queue;
     this.q = q;
-    this.key = processKey(input);
+    this.settings = startSettings(input);
+    this.effort = input.effort;
     this.model = input.model;
     this.chat = input.kind === 'chat';
     this.mode = this.chat ? 'default' : (MODE_MAP[input.permissionMode] ?? 'default');
     this.sdkSessionId = input.sdkSessionId;
-    this.host.process({ stopTask: (id) => this.q.stopTask(id), close: () => this.close() });
+    this.host.process({ stopTask: (id) => this.q.stopTask(id), close: () => this.close('asked to') });
     void this.pump();
   }
 
@@ -358,6 +363,18 @@ class ClaudeProcess {
     return d.allow ? { behavior: 'allow', updatedInput: d.updatedInput ?? toolInput } : { behavior: 'deny', message: 'Denied by the user' };
   };
 
+  /** Why a turn with `input` needs a new process; null when this one can take it. */
+  mustGo(input: TurnInput): string | null {
+    if (this.closed) return 'it has ended';
+    if (input.fork) return 'the conversation goes back to an earlier message';
+    const changed = changedSettings(this.settings, startSettings(input));
+    if (!changed.length) return null;
+    const n = this.runningTasks;
+    if (!n || changed.some((k) => AT_ONCE.has(k))) return `changed: ${changed.join(', ')}`;
+    this.host.note?.(`keeping the engine for ${n} running tasks; new settings wait for them: ${changed.join(', ')}`);
+    return null;
+  }
+
   get busy(): boolean {
     return !!this.cur;
   }
@@ -373,6 +390,7 @@ class ClaudeProcess {
       this.idle = null;
     }
     await this.configure({ model: input.model, ...(this.chat ? {} : { permissionMode: input.permissionMode }) });
+    await this.setEffort(input.effort);
     // stopped while the process was starting or being configured: a prompt queued now would still run
     if (signal.aborted) {
       this.scheduleIdle();
@@ -414,7 +432,7 @@ class ClaudeProcess {
           if (this.cur === t) {
             this.cur = null;
             t.resolve();
-            this.close();
+            this.close('it did not stop when it was interrupted');
           }
         }, this.interruptGraceMs);
       };
@@ -456,6 +474,18 @@ class ClaudeProcess {
     }
   }
 
+  private async setEffort(effort: Effort): Promise<void> {
+    if (this.closed || this.chat || effort === this.effort) return;
+    try {
+      await this.q.applyFlagSettings({ effortLevel: effort === 'default' ? null : effort });
+      this.host.note?.(`effort ${this.effort} -> ${effort}`);
+      this.effort = effort;
+    } catch (e) {
+      // the turn goes on at the old effort, and the next one tries again
+      this.host.note?.(`could not switch the effort to ${effort}: ${thrownText(e)}`);
+    }
+  }
+
   private lastCost = 0;
   /** total_cost_usd is cumulative for the process; report what this turn added. */
   private costDelta(total: unknown): { costUsd?: number } {
@@ -489,9 +519,12 @@ class ClaudeProcess {
     return true;
   }
 
-  close(): void {
+  /** `why` goes to the log, with the tasks that end with the process. */
+  close(why: string): void {
     if (this.closed) return;
     this.closed = true;
+    const n = this.runningTasks;
+    this.host.note?.(`closing the engine: ${why}${n ? `; ${n} running tasks stop with it` : ''}`);
     if (this.idle) clearTimeout(this.idle);
     this.queue.end();
     try {
@@ -501,11 +534,27 @@ class ClaudeProcess {
     }
   }
 
+  /**
+   * Tells the session that this process and its tasks are over, once. A process that is replaced tells it before the new one
+   * starts: closing can take long, and said afterwards it would take the controls of the new process away.
+   */
+  release(): void {
+    if (this.released) return;
+    this.released = true;
+    try {
+      for (const task of this.tasks.values())
+        if (task.status === 'running' || task.status === 'pending' || task.status === 'paused')
+          this.upsertTask(task.id, { status: 'stopped' });
+    } finally {
+      this.host.process(null);
+    }
+  }
+
   private scheduleIdle(): void {
     if (this.closed || this.cur || this.runningTasks > 0) return;
     if (this.idle) clearTimeout(this.idle);
     this.idle = setTimeout(() => {
-      if (!this.cur && this.runningTasks === 0) this.close();
+      if (!this.cur && this.runningTasks === 0) this.close('nothing to do for a while');
     }, processIdleMs());
     this.idle.unref?.();
   }
@@ -522,6 +571,11 @@ class ClaudeProcess {
       ...prev,
       ...patch,
     };
+    // a task that is resumed keeps its id, and its new run its own times
+    if (prev?.endedAt && (patch.status === 'running' || patch.status === 'pending')) {
+      delete t.endedAt;
+      t.startedAt = new Date().toISOString();
+    }
     if (t.status !== 'running' && t.status !== 'pending' && t.status !== 'paused' && !t.endedAt) t.endedAt = new Date().toISOString();
     this.tasks.set(id, t);
     this.host.task(t);
@@ -584,10 +638,33 @@ class ClaudeProcess {
         });
         break;
       case 'background_tasks_changed':
-        for (const t of m.tasks ?? [])
-          if (this.tasks.get(t.task_id)?.background === false) this.upsertTask(t.task_id, { background: true });
+        this.setBackgroundTasks(m.tasks ?? []);
         break;
     }
+  }
+
+  /**
+   * The whole list of live background tasks, sent at every change. It holds what the start and end messages may miss, such as
+   * a subagent that was resumed; a task that left it without a word has ended.
+   */
+  private setBackgroundTasks(live: Extract<SystemMessage, { subtype: 'background_tasks_changed' }>['tasks']): void {
+    const ids = new Set(live.map((t) => t.task_id));
+    for (const t of live) {
+      const known = this.tasks.get(t.task_id);
+      // a watcher that is no activity must not keep the process alive
+      if (t.ambient && !known) continue;
+      if (known?.background && (known.status === 'running' || known.status === 'pending')) continue;
+      this.upsertTask(t.task_id, {
+        status: 'running',
+        background: true,
+        type: known?.type ?? t.task_type,
+        description: known?.description || t.description,
+        ...(t.subagent_type ? { subagentType: t.subagent_type } : {}),
+      });
+    }
+    for (const t of [...this.tasks.values()])
+      if (t.background && !ids.has(t.id) && (t.status === 'running' || t.status === 'pending'))
+        this.upsertTask(t.id, { status: 'stopped' });
   }
 
   private ensureTurn(): Turn | null {
@@ -625,6 +702,8 @@ class ClaudeProcess {
     let err: unknown = null;
     try {
       for await (const m of this.q) {
+        // replaced: what it still says as it ends is for nobody
+        if (this.released) continue;
         if (typeof m.session_id === 'string' && m.session_id && m.session_id !== this.sdkSessionId) {
           this.sdkSessionId = m.session_id;
           this.cur?.sink.sdkSession(m.session_id);
@@ -669,6 +748,9 @@ class ClaudeProcess {
     }
     // the stream ended or a handler threw: the child process has to go too
     if (!this.closed) {
+      this.host.note?.(
+        `the engine ended on its own${err ? `: ${thrownText(err)}` : ''}${this.stderrTail ? `: ${this.stderrTail.trim().slice(-300)}` : ''}`,
+      );
       this.queue.end();
       try {
         this.q.close();
@@ -683,9 +765,6 @@ class ClaudeProcess {
     // nobody awaits the pump, so what a callback of the session throws ends the turn instead of escaping
     let failed: unknown = null;
     try {
-      for (const task of this.tasks.values())
-        if (task.status === 'running' || task.status === 'pending' || task.status === 'paused')
-          this.upsertTask(task.id, { status: 'stopped' });
       if (t?.limitMsg && !t.interrupted && !t.signal.aborted) t.sink.limit(t.limitMsg);
     } catch (e) {
       failed = e;
@@ -701,7 +780,7 @@ class ClaudeProcess {
         );
     }
     try {
-      this.host.process(null);
+      this.release();
     } catch {
       /* the session could not record that the process ended; there is nobody left to tell */
     }
@@ -783,7 +862,7 @@ class ClaudeProcess {
       else if (!t.interrupted && !t.signal.aborted) {
         t.reject(new Error(errText || 'Claude Code run failed'));
         // a refused fork leaves a process that loaded nothing: the next turn resumes in a new one
-        if (errText.includes(RESUME_REJECTED)) this.close();
+        if (errText.includes(RESUME_REJECTED)) this.close('it refused to go back to the earlier message');
         return;
       }
     }
@@ -827,14 +906,16 @@ export class ClaudeRuntime implements Runtime {
       try {
         await p.turn(current, sink, signal);
       } finally {
-        p.close();
+        p.close('its one turn is over');
       }
       return;
     }
     let p = this.procs.get(input.sid);
     // a fork is taken when Claude Code starts: a process that runs has the whole conversation in memory
-    if (p && (p.closed || p.key !== processKey(input) || input.fork)) {
-      p.close();
+    const why = p ? p.mustGo(input) : null;
+    if (p && why) {
+      p.close(why);
+      p.release();
       this.procs.delete(input.sid);
       p = undefined;
     }
@@ -882,9 +963,9 @@ export class ClaudeRuntime implements Runtime {
     if (p && !p.closed) await p.configure(c);
   }
   close(sid: string): void {
-    this.procs.get(sid)?.close();
+    this.procs.get(sid)?.close('asked to');
   }
   closeAll(): void {
-    for (const p of this.procs.values()) p.close();
+    for (const p of this.procs.values()) p.close('the host stops');
   }
 }

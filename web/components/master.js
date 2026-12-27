@@ -8,7 +8,7 @@ import { keepFocus } from '../core/refocus.js';
 import { selectField } from '../core/select.js';
 import { field, openSheet } from '../core/sheet.js';
 import { h, icon, profileColorVar, t } from '../core/ui.js';
-import { laneOrder, laneState, mark, toolName, WINDOW_MS } from './master/lane-state.js';
+import { inTurn, laneOrder, laneState, mark, stateText, toolName, WINDOW_MS } from './master/lane-state.js';
 import { createScene, VIEWS } from './master/scene.js';
 
 const TICK_MS = 2000;
@@ -45,7 +45,8 @@ export function masterView(_params, outlet, ctx) {
   /** @param {MasterSession} s @param {number} now */
   function bars(s, now) {
     const state = laneState(s, now);
-    const active = state === 'run' || state === 'wait';
+    // the bar is the session's own turn: it ends there, also when its workers go on
+    const active = inTurn(s);
     /** @type {HTMLElement[]} */
     const out = [];
     const from = s.turnStartedAt ?? s.turnEndedAt;
@@ -63,7 +64,7 @@ export function masterView(_params, outlet, ctx) {
           },
           what ? h('b', {}, toolName(what.tool)) : null,
           what?.detail ? h('span', { class: 'ez-mono' }, what.detail) : null,
-          !what && state !== 'run' ? h('span', {}, t(`master.status.${state}`)) : null,
+          !what && !active ? h('span', {}, t(`master.status.${state === 'run' ? 'done' : state}`)) : null,
         ),
       );
     }
@@ -98,7 +99,7 @@ export function masterView(_params, outlet, ctx) {
         'div',
         { 'data-part': 'lane-plate' },
         h('a', { 'data-part': 'lane-title', href: `#/s/${encodeURIComponent(s.id)}` }, s.title || t('sidebar.untitled')),
-        h('span', { 'data-part': 'lane-status' }, mark(state), t(`master.status.${state}`)),
+        h('span', { 'data-part': 'lane-status' }, mark(state), stateText(s, state)),
         h(
           'p',
           { 'data-part': 'lane-meta' },

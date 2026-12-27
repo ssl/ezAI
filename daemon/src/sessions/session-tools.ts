@@ -128,7 +128,7 @@ function listText(sessions: ToolSession[]): string {
   return sessions
     .map(
       (s) =>
-        `${s.id}  "${s.title}"  ${s.kind}, ${s.account}, ${s.status}${s.folder ? `, ${s.folder}` : ''}${s.self ? '  (self: this session)' : ''}`,
+        `${s.id}  "${s.title}"  ${s.kind}, ${s.account}, ${s.status}${s.workers ? ` with ${s.workers} at work in the background` : ''}${s.folder ? `, ${s.folder}` : ''}${s.self ? '  (self: this session)' : ''}`,
     )
     .join('\n');
 }

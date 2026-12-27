@@ -398,6 +398,7 @@ function recordingSdk(launches: Options[]): () => Promise<QueryFn> {
         interrupt: async () => undefined,
         setModel: async () => undefined,
         setPermissionMode: async () => undefined,
+        applyFlagSettings: async () => {},
         stopTask: async () => {},
         close() {},
         rewindFiles: async () => ({ canRewind: false }),

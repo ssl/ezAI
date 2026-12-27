@@ -127,12 +127,20 @@ test('another view, chosen in the settings: every scene shows the sessions and a
 
 test('workers show under their session, and a task list as steps', async ({ page }) => {
   await login(page);
-  const worker = await make('with a worker', 'start [bg]');
-  const steps = await make('with steps', 'plan [todo]');
   await page.goto('/#/master');
+  const worker = await make('with a worker', 'start [bg] [6s]');
+  // the turn is over, its worker is not: the lane and the tab say so
+  await expect(lane(page, worker.id)).toHaveAttribute('data-status', 'run');
+  await expect(lane(page, worker.id).locator('[data-part="lane-status"]')).toHaveText('1 worker busy');
+  const tab = page.locator(`[data-part="session-item"][data-session="${worker.id}"] [data-part="session-status"]`);
+  await expect(tab).toHaveAttribute('data-status', 'workers');
+  await expect(tab).toHaveAttribute('aria-label', '1 worker busy');
   const bar = lane(page, worker.id).locator('[data-part="lane-worker"]');
   await expect(bar).toHaveText('sleep 1.5 (fake)');
   await expect(bar).toHaveAttribute('data-status', 'completed', { timeout: 10_000 });
+  await expect(lane(page, worker.id)).toHaveAttribute('data-status', 'done');
+  await expect(tab).toHaveCount(0);
+  const steps = await make('with steps', 'plan [todo]');
   await expect(lane(page, steps.id).locator('[data-part="lane-steps"]')).toHaveText('1/3');
   await expect(lane(page, steps.id).locator('[data-part="lane-steps"] i[data-on]')).toHaveCount(1);
 });

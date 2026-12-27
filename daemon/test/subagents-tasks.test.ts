@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import type { AgentTask } from '../../protocol/index.ts';
+import type { SessionsCtx } from '../src/modules/sessions/context.ts';
+import { hostFor } from '../src/modules/sessions/process-host.ts';
 import { connect, isToolUse, startTestDaemon, type TestClient, type TestDaemon, useFakeEngines } from './helpers.ts';
 
 useFakeEngines();
@@ -49,6 +52,38 @@ test('a background task outlives the turn and completes', async () => {
   assert.equal(g.tasks[0]?.background, true);
   const done = await c.waitEvent('session.task', (e) => e.sid === s.id && e.task.status === 'completed', 5000);
   assert.ok(done.task.endedAt);
+});
+
+test('an idle session says how many workers it has, until the last one ended', async () => {
+  const s = await c.request('sessions.create', { kind: 'code', profileId: 'a', cwd, prompt: 'start [bg]' });
+  await idle(s.id);
+  assert.equal((await c.request('sessions.get', { id: s.id })).session.workers, 1);
+  await c.waitEvent('session.updated', (e) => e.session.id === s.id && e.session.status === 'idle' && !('workers' in e.session), 5000);
+  assert.equal('workers' in (await c.request('sessions.get', { id: s.id })).session, false);
+});
+
+test('a process that is gone without a word takes its workers along', () => {
+  const told: string[] = [];
+  const task: AgentTask = {
+    id: 't',
+    type: 'agent',
+    description: 'x',
+    status: 'running',
+    background: true,
+    startedAt: new Date().toISOString(),
+  };
+  const ctx = {
+    store: { get: (id: string) => ({ id }) },
+    tasks: new Map([['s', new Map([['t', task]])]]),
+    lives: new Map(),
+    goals: new Map(),
+    procs: new Map(),
+    stopping: false,
+    app: { bus: { emit() {} } },
+    emit: (ev: string, d: { task?: AgentTask }) => told.push([ev, d.task?.status ?? ''].join(' ').trim()),
+  };
+  hostFor(ctx as unknown as SessionsCtx, 's').process(null);
+  assert.deepEqual(told, ['session.task stopped', 'session.updated', 'session.process']);
 });
 
 test('stopTask stops a running task; unknown task is not_found; close ends the process', async () => {

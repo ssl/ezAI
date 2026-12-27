@@ -87,5 +87,7 @@
       "always": "Always",
       "never": "Never"
     }
-  }
+  },
+  "worker": "1 worker busy",
+  "workers": "{n} workers busy"
 }

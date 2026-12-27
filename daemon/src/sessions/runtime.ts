@@ -88,6 +88,8 @@ export interface SessionHost {
   modelSwitched?(sw: { from: string; to: string; reason: 'refusal'; category?: string | null }): void;
   /** Controls of the live process (null when it ended). */
   process(ctl: { stopTask(taskId: string): Promise<void>; close(): void } | null): void;
+  /** A line for the log: why the process was started, kept or closed. */
+  note?(line: string): void;
 }
 
 export interface UsageData {

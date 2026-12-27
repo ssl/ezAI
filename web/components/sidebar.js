@@ -98,11 +98,20 @@ export function mountSidebar(el, ctx, top, conn, account) {
     const p = profiles.find((x) => x.id === s.profileId);
     const active = s.id === activeId;
     const mark = STATE_MARK[s.status];
-    const label = s.status in STATE_MARK ? t(`sidebar.status.${s.status}`) : null;
+    // between turns its workers may still be busy
+    const workers = s.status === 'idle' ? (s.workers ?? 0) : 0;
+    const label =
+      s.status in STATE_MARK
+        ? t(`sidebar.status.${s.status}`)
+        : workers
+          ? workers === 1
+            ? t('sidebar.worker')
+            : t('sidebar.workers', { n: workers })
+          : null;
     const status = label
       ? h(
           'span',
-          { 'data-part': 'session-status', 'data-status': s.status, title: label, role: 'img', 'aria-label': label },
+          { 'data-part': 'session-status', 'data-status': workers ? 'workers' : s.status, title: label, role: 'img', 'aria-label': label },
           mark ? icon(mark) : h('span', { class: 'ez-spin' }),
         )
       : null;
@@ -147,7 +156,7 @@ export function mountSidebar(el, ctx, top, conn, account) {
     const keyOf = (s) => {
       const p = profiles.find((x) => x.id === s.profileId);
       const free = p && usable(p) && metered(p) ? headroom(limits.limits.get(p.id)) : null;
-      return JSON.stringify([s.id, s.title, s.status, s.id === activeId, p?.label, p?.color, free]);
+      return JSON.stringify([s.id, s.title, s.status, s.workers, s.id === activeId, p?.label, p?.color, free]);
     };
     const keys = new Map([...items, ...(showArchive ? archived : [])].map((s) => [s.id, keyOf(s)]));
     const now = new Date();

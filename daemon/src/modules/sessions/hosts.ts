@@ -28,7 +28,7 @@ import { errText } from '../../lib/errors.ts';
 import { yielding, yieldPid } from '../../lib/priority.ts';
 import { type Engine, engineOf } from '../../lib/providers.ts';
 import { type HostLinks, RemoteRuntime } from '../../sessions/remote-runtime.ts';
-import { mustGet, type SessionsCtx } from './context.ts';
+import { mustGet, type SessionsCtx, workersOf } from './context.ts';
 import { recoverInterrupted } from './lifecycle.ts';
 import { hostFor } from './process-host.ts';
 import { sessionMcp } from './session-mcp.ts';
@@ -645,7 +645,7 @@ export function wireSessionHosts(ctx: SessionsCtx): () => Promise<void> {
       return { sink: begun.sink, signal: begun.live.ctl.signal, end: begun.finish };
     },
     interrupted: (sid) => recoverInterrupted(ctx, sid),
-    tasksRunning: (sid) => [...(ctx.tasks.get(sid)?.values() ?? [])].some((t) => t.status === 'running' || t.status === 'pending'),
+    tasksRunning: (sid) => workersOf(ctx, sid) > 0,
     settled: (sid) => {
       if (late.delete(sid)) recoverIfCut(sid);
     },

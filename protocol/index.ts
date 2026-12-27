@@ -283,6 +283,7 @@ export interface SessionInfo {
   computer?: boolean; // computer use switched on for this session; it acts only while computer use is on in settings
   autoCompact?: boolean | null; // compacts on its own near the end of the context window; null: as settings.autoCompact says
   context?: ContextFill | null; // context fill after the last turn
+  workers?: number; // subagents and background tasks at work now, also between turns; absent when none
 }
 export interface ContextFill {
   used: number;
@@ -452,6 +453,8 @@ export interface ToolSession {
   kind: SessionKind;
   folder: string | null;
   status: SessionStatus;
+  /** Subagents and background tasks at work, also while it is idle itself. */
+  workers?: number;
   self?: boolean;
 }
 /** What `sessionTools.ask` got: the text of the turn's last answer; null with `timedOut`, or when the turn ended without one. */

@@ -221,10 +221,19 @@ export function imageByRef(ctx: SessionsCtx, ref: string): ImageData {
   return { mediaType: im.mediaType, data: im.data };
 }
 
+/** How many subagents and background tasks of a session are at work. */
+export const workersOf = (ctx: SessionsCtx, id: string): number =>
+  [...(ctx.tasks.get(id)?.values() ?? [])].filter((t) => t.status === 'running' || t.status === 'pending').length;
+
 /** The client is told when the running turn still uses another mode than the one the session is set to. */
 export function sessionInfo(ctx: SessionsCtx, r: SessionRow): SessionInfo {
   const fixed = ctx.lives.get(r.id)?.fixedMode;
-  return { ...toInfo(r), ...(fixed && fixed !== r.permissionMode ? { turnPermissionMode: fixed } : {}) };
+  const workers = workersOf(ctx, r.id);
+  return {
+    ...toInfo(r),
+    ...(fixed && fixed !== r.permissionMode ? { turnPermissionMode: fixed } : {}),
+    ...(workers ? { workers } : {}),
+  };
 }
 
 export function emitUpdated(ctx: SessionsCtx, id: string): SessionInfo | null {

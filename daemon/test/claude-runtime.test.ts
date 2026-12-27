@@ -50,6 +50,7 @@ function fakeSdk(setModel: () => Promise<void> = async () => {}): () => Promise<
         interrupt: async () => undefined,
         setModel,
         setPermissionMode: async () => undefined,
+        applyFlagSettings: async () => {},
         stopTask: async () => {},
         close() {},
         rewindFiles: async () => ({ canRewind: false }),
@@ -177,6 +178,7 @@ test("allowing for the session never hands the SDK's suggested permission update
       interrupt: async () => undefined,
       setModel: async () => {},
       setPermissionMode: async () => undefined,
+      applyFlagSettings: async () => {},
       stopTask: async () => {},
       close() {},
       rewindFiles: async () => ({ canRewind: false }),
@@ -257,6 +259,7 @@ test('a chat runs Claude Code with no tools, settings, MCP or skills, and resume
         modes.push(m);
         return undefined;
       },
+      applyFlagSettings: async () => {},
       stopTask: async () => {},
       close() {},
       rewindFiles: async () => ({ canRewind: false }),
@@ -398,6 +401,7 @@ test('a fork starts a new process that resumes at its entry; a refused fork fail
       interrupt: async () => undefined,
       setModel: async () => {},
       setPermissionMode: async () => undefined,
+      applyFlagSettings: async () => {},
       stopTask: async () => {},
       close() {},
       rewindFiles: async () => ({ canRewind: false }),
@@ -452,4 +456,145 @@ test('a code session with computer use gets the computer server and its unasked 
   } finally {
     rt.closeAll();
   }
+});
+
+/** Claude Code as the bookkeeping sees it: every start is kept, says what the test tells it to, and ends when `end` is called. */
+function scripted() {
+  const starts: Array<{ say(m: object): void; end(): void; closed: boolean; efforts: unknown[] }> = [];
+  const load =
+    async (): Promise<QueryFn> =>
+    ({ prompt }) => {
+      const waiting: SDKMessage[] = [];
+      let wake = () => {};
+      let over = false;
+      const me = {
+        closed: false,
+        efforts: [] as unknown[],
+        say(m: object) {
+          waiting.push(m as SDKMessage);
+          wake();
+        },
+        end() {
+          over = true;
+          wake();
+        },
+      };
+      starts.push(me);
+      void (async () => {
+        for await (const _ of prompt) me.say({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+      })();
+      async function* stream(): AsyncGenerator<SDKMessage, void> {
+        for (;;) {
+          const m = waiting.shift();
+          if (m) yield m;
+          else if (over) return;
+          else
+            await new Promise<void>((r) => {
+              wake = r;
+            });
+        }
+      }
+      return Object.assign(stream(), {
+        interrupt: async () => undefined,
+        setModel: async () => {},
+        setPermissionMode: async () => undefined,
+        applyFlagSettings: async (s: object) => void me.efforts.push(s),
+        stopTask: async () => {},
+        close() {
+          me.closed = true;
+        },
+        rewindFiles: async () => ({ canRewind: false }),
+        mcpServerStatus: async () => [],
+        supportedCommands: async () => [],
+        toggleMcpServer: async () => {},
+      });
+    };
+  const told: string[] = [];
+  const watching: SessionHost = {
+    ...host,
+    task: (t) => told.push(`${t.id} ${t.status}`),
+    process: (ctl) => told.push(ctl ? 'up' : 'down'),
+    note: (line) => told.push(line),
+  };
+  return { starts, told, watching, rt: new ClaudeRuntime(load) };
+}
+const tick = () => new Promise((r) => setTimeout(r, 10));
+const started = (id: string) => ({ type: 'system', subtype: 'task_started', task_id: id, description: id, is_backgrounded: true });
+const live = (...ids: string[]) => ({
+  type: 'system',
+  subtype: 'background_tasks_changed',
+  tasks: ids.map((task_id) => ({ task_id, task_type: 'local_agent', description: task_id })),
+});
+
+test('a new effort is switched in the running process', async () => {
+  const { starts, told, watching, rt } = scripted();
+  const go = (over: Partial<TurnInput>) => soon(rt.run(input({ host: watching, ...over }), sink, new AbortController().signal));
+  await go({ effort: 'high' });
+  await go({ effort: 'medium' });
+  await go({ effort: 'medium' });
+  await go({ effort: 'default' });
+  assert.equal(starts.length, 1);
+  assert.deepEqual(starts[0]?.efforts, [{ effortLevel: 'medium' }, { effortLevel: null }]);
+  assert.deepEqual(told, ['up', 'effort high -> medium', 'effort medium -> default']);
+});
+
+test('running agents keep their process when a setting changes; it restarts with the first message after them', async () => {
+  const { starts, told, watching, rt } = scripted();
+  const go = (over: Partial<TurnInput> = {}) => soon(rt.run(input({ host: watching, ...over }), sink, new AbortController().signal));
+  await go();
+  starts[0]?.say(started('a1'));
+  await tick();
+  await go({ memory: 'new text', mcpKey: 'k' });
+  assert.equal(starts.length, 1);
+  assert.ok(told.includes('keeping the engine for 1 running tasks; new settings wait for them: memory, MCP servers'), told.join('\n'));
+  starts[0]?.say({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed' });
+  await tick();
+  await go({ memory: 'new text', mcpKey: 'k' });
+  assert.equal(starts.length, 2);
+  assert.equal(starts[0]?.closed, true);
+  assert.ok(told.includes('closing the engine: changed: memory, MCP servers'), told.join('\n'));
+});
+
+test('another account does not wait for agents, and the log says what stopped', async () => {
+  const { starts, told, watching, rt } = scripted();
+  const go = (over: Partial<TurnInput> = {}) => soon(rt.run(input({ host: watching, ...over }), sink, new AbortController().signal));
+  await go();
+  starts[0]?.say(started('a1'));
+  await tick();
+  await go({ credentialVersion: 2 });
+  assert.equal(starts.length, 2);
+  assert.ok(told.includes('closing the engine: changed: sign-in; 1 running tasks stop with it'), told.join('\n'));
+});
+
+test('a replaced process that ends late does not take the new one away', async () => {
+  const { starts, told, watching, rt } = scripted();
+  const go = (over: Partial<TurnInput> = {}) => soon(rt.run(input({ host: watching, ...over }), sink, new AbortController().signal));
+  await go();
+  await go({ memory: 'new' });
+  starts[1]?.say(started('b1'));
+  await tick();
+  starts[0]?.say(started('late'));
+  starts[0]?.end();
+  await tick();
+  assert.deepEqual(
+    told.filter((l) => !l.startsWith('closing')),
+    ['up', 'down', 'up', 'b1 running'],
+  );
+});
+
+test('the list of live background tasks counts a resumed agent, and one that left without a word has stopped', async () => {
+  const { starts, told, watching, rt } = scripted();
+  const go = (over: Partial<TurnInput> = {}) => soon(rt.run(input({ host: watching, ...over }), sink, new AbortController().signal));
+  await go();
+  const say = async (...m: object[]) => {
+    for (const x of m) starts[0]?.say(x);
+    await tick();
+  };
+  await say(started('a1'), live('a1'), { type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed' }, live());
+  await say(live('a1', 'a2'));
+  assert.deepEqual(told.slice(1), ['a1 running', 'a1 completed', 'a1 running', 'a2 running']);
+  await go({ memory: 'new' });
+  assert.equal(starts.length, 1, 'the resumed agents keep the process');
+  await say(live('a2'));
+  assert.equal(told.at(-1), 'a1 stopped');
 });

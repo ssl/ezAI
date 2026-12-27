@@ -66,7 +66,9 @@
     "today": "Vandaag",
     "yesterday": "Gisteren",
     "earlier": "Eerder",
-    "archive": "Archief"
+    "archive": "Archief",
+    "worker": "1 worker bezig",
+    "workers": "{n} workers bezig"
   },
   "newSession": {
     "title": "Wat gaan we doen?",

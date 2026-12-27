@@ -304,7 +304,7 @@ export class FakeRuntime implements Runtime {
       proc.host.task(t);
       proc.timers.set(
         taskId,
-        setTimeout(() => this.endTask(input.sid, taskId, 'completed'), 1500),
+        setTimeout(() => this.endTask(input.sid, taskId, 'completed'), prompt.includes('[6s]') ? 6000 : 1500),
       );
       await this.reply(input, sink, signal, 'Started a background task.', delay);
       return;
